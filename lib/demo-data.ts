@@ -2,11 +2,11 @@
 import type { Container } from './types';
 import type { TagKey } from './config';
 
-export const demoStaff = [
-  { id: 'demo-tom', name: 'Tom', pin: '1234', can_move: true },
-  { id: 'demo-yard1', name: 'Yard 1', pin: '1234', can_move: true },
-  { id: 'demo-yard2', name: 'Yard 2', pin: '1234', can_move: true },
-  { id: 'demo-office', name: 'Office (view only)', pin: '1234', can_move: false },
+export const demoStaff: { id: string; name: string; pin: string; can_move: boolean; is_admin: boolean; active?: boolean }[] = [
+  { id: 'demo-tom', name: 'Tom', pin: '1234', can_move: true, is_admin: true },
+  { id: 'demo-yard1', name: 'Yard 1', pin: '1234', can_move: true, is_admin: false },
+  { id: 'demo-yard2', name: 'Yard 2', pin: '1234', can_move: true, is_admin: false },
+  { id: 'demo-office', name: 'Office (view only)', pin: '1234', can_move: false, is_admin: false },
 ];
 
 type Row = [id: string, line: string, customer: string | null, board: string, zone: string, slot: string, tag?: TagKey | null, eta?: string, reused?: string];

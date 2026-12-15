@@ -9,6 +9,7 @@ import type { SyncStatus } from './App';
 import Sheet from './Sheet';
 import GateIn from './GateIn';
 import SheetSync from './SheetSync';
+import StaffAdmin from './StaffAdmin';
 
 export type Toast = { key: string; text: string; bad?: boolean; ms?: number; action?: { label: string; run: () => void } };
 
@@ -69,6 +70,7 @@ export default function Board(p: Props) {
   const [lq, setLq] = useState('');
   const [viewOpen, setViewOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [staffOpen, setStaffOpen] = useState(false);
   const [logAll, setLogAll] = useState(false);
   const lastDrag = useRef(0);
   const today = todayISO();
@@ -217,6 +219,7 @@ export default function Board(p: Props) {
           ☀ Sunlight
         </button>
         <span className="who">{p.me.name}{p.me.canMove ? '' : ' (view only)'}</span>
+        {p.me.isAdmin && <button className="hbtn" onClick={() => setStaffOpen(true)}>Staff</button>}
         <button className="hbtn" onClick={p.signOut}>Sign out</button>
       </header>
       {p.demo && <div className="demo-banner">Demo mode: sample data, not connected to the database. Changes reset when the server restarts.</div>}
@@ -369,6 +372,7 @@ export default function Board(p: Props) {
           }}
         />
       )}
+      {staffOpen && <StaffAdmin me={p.me.name} onClose={() => setStaffOpen(false)} />}
       {sheetOpen && <SheetSync onClose={() => setSheetOpen(false)} onDone={() => p.toast({ text: 'Board updated from the containers sheet' })} />}
       {confirmOut && (
         <div className="modal-wrap" onClick={(e) => e.target === e.currentTarget && setConfirmOut(null)}>

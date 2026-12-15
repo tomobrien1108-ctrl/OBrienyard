@@ -11,13 +11,17 @@ export default function Login({ onIn, logo }: { onIn: () => void; logo: string }
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [loadErr, setLoadErr] = useState('');
 
   useEffect(() => {
     fetch('/api/staff', { cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => {
+        if (d.error) return setLoadErr(d.error);
         setStaff(d.staff);
         setDemo(d.demo);
+        setNeedsSetup(!!d.needsSetup);
       })
       .catch(() => setOffline(true));
   }, []);
@@ -67,7 +71,10 @@ export default function Login({ onIn, logo }: { onIn: () => void; logo: string }
         <img src={logo} alt="O'Brien Logistics" />
         <h1>Sign in to the yard board</h1>
         {offline && <p className="err">No signal. Sign in needs signal the first time each shift.</p>}
-        {!who ? (
+        {loadErr && <p className="err">{loadErr} Try again in a minute.</p>}
+        {needsSetup ? (
+          <FirstPerson onIn={onIn} />
+        ) : !who ? (
           <>
             <p className="lp">Who are you?</p>
             <div className="names">
@@ -100,6 +107,34 @@ export default function Login({ onIn, logo }: { onIn: () => void; logo: string }
         )}
         {demo && <p className="lp" style={{ fontSize: 14, marginTop: 18 }}>Demo mode: every PIN is 1234.</p>}
       </div>
+    </div>
+  );
+}
+
+// Shown once, when nobody has been set up yet. That person becomes a manager and can add everyone else.
+function FirstPerson({ onIn }: { onIn: () => void }) {
+  const [name, setName] = useState('');
+  const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [err, setErr] = useState('');
+  async function save() {
+    if (!name.trim()) return setErr('Enter your name.');
+    if (!/^\d{4}$/.test(pin)) return setErr('Choose a 4-number PIN.');
+    if (pin !== pin2) return setErr("The two PINs don't match.");
+    const r = await fetch('/api/staff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, pin }) }).catch(() => null);
+    const d = await r?.json().catch(() => null);
+    if (!r?.ok) return setErr(d?.error || 'Could not save. Check the signal and try again.');
+    onIn();
+  }
+  const inp = { className: 'inp', style: { width: '100%', height: 60, fontSize: 22, marginBottom: 10 } };
+  return (
+    <div style={{ textAlign: 'left' }}>
+      <p className="lp">First time setup. You'll be the manager, and you can add everyone else from the board.</p>
+      <input {...inp} placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
+      <input {...inp} placeholder="Choose a 4-number PIN" inputMode="numeric" type="password" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+      <input {...inp} placeholder="Type the PIN again" inputMode="numeric" type="password" maxLength={4} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} />
+      <p className="err" role="alert">{err}</p>
+      <button className="big" style={{ width: '100%' }} onClick={save}>Set up and sign in</button>
     </div>
   );
 }

@@ -2,21 +2,22 @@ import 'server-only';
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import type { Session } from './types';
+import { hasDatabase, sessionSecret } from './env';
 
 const COOKIE = 'yard_session';
 const HOURS = 14; // one long shift
 
 function secret() {
-  const s = process.env.SESSION_SECRET;
+  const s = sessionSecret();
   if (!s) {
-    if (process.env.SUPABASE_URL) throw new Error('SESSION_SECRET must be set when a database is connected');
+    if (hasDatabase()) throw new Error('No session secret available');
     return new TextEncoder().encode('demo-mode-only-not-secret');
   }
   return new TextEncoder().encode(s);
 }
 
 export async function createSession(s: Session) {
-  const token = await new SignJWT({ name: s.name, canMove: s.canMove })
+  const token = await new SignJWT({ name: s.name, canMove: s.canMove, isAdmin: s.isAdmin })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(s.sub)
     .setIssuedAt()
@@ -30,7 +31,7 @@ export async function getSession(): Promise<Session | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret());
-    return { sub: String(payload.sub), name: String(payload.name), canMove: payload.canMove === true };
+    return { sub: String(payload.sub), name: String(payload.name), canMove: payload.canMove === true, isAdmin: payload.isAdmin === true };
   } catch {
     return null;
   }

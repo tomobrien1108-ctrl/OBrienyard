@@ -9,7 +9,7 @@ import type { BoardState, Container, Op, OpResult } from './types';
 const QUEUE_KEY = 'yard-queue-v1';
 const CACHE_KEY = 'yard-cache-v1';
 
-export type Me = { name: string; canMove: boolean };
+export type Me = { name: string; canMove: boolean; isAdmin?: boolean };
 export type Cached = BoardState & { me: Me; fetchedAt: string };
 
 export function loadQueue(): Op[] {

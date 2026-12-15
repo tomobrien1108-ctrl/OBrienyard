@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { findZone, isValidPlace } from './config';
 import type { BoardState, Container, Movement, Op, OpResult, Staff } from './types';
 import { demoContainers, demoStaff } from './demo-data';
+import { supabaseServiceKey, supabaseUrl } from './env';
 
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 5;
@@ -12,6 +13,9 @@ const LOG_LIMIT = 500;
 export interface Store {
   demo: boolean;
   listStaff(): Promise<Staff[]>;
+  // Add someone, or change their PIN/permissions if the name already exists.
+  saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean): Promise<void>;
+  removeStaff(id: string): Promise<void>;
   checkPin(staffId: string, pin: string): Promise<{ ok: true; staff: Staff } | { ok: false; error: 'locked' | 'wrong' }>;
   getState(): Promise<BoardState>;
   apply(op: Op, staffName: string): Promise<OpResult>;
@@ -41,9 +45,23 @@ class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
 
   async listStaff() {
-    const { data, error } = await this.db.from('staff').select('id,name,can_move').eq('active', true).order('name');
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin').eq('active', true).order('name');
     if (error) throw error;
     return data as Staff[];
+  }
+
+  async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean) {
+    const row: Record<string, unknown> = { name, can_move: canMove, is_admin: isAdmin, active: true };
+    if (pin) Object.assign(row, { pin_hash: await bcrypt.hash(pin, 10), failed_attempts: 0, locked_until: null });
+    const { data: existing } = await this.db.from('staff').select('id').eq('name', name).maybeSingle();
+    if (!existing && !pin) throw new Error('A new person needs a PIN');
+    const { error } = existing ? await this.db.from('staff').update(row).eq('id', existing.id) : await this.db.from('staff').insert(row);
+    if (error) throw error;
+  }
+
+  async removeStaff(id: string) {
+    const { error } = await this.db.from('staff').update({ active: false }).eq('id', id);
+    if (error) throw error;
   }
 
   async checkPin(staffId: string, pin: string) {
@@ -61,7 +79,7 @@ class SupabaseStore implements Store {
       return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
     }
     if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', staffId);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin } };
   }
 
   async getState(): Promise<BoardState> {
@@ -110,11 +128,23 @@ class MemoryStore implements Store {
   }
 
   async listStaff() {
-    return demoStaff.map(({ id, name, can_move }) => ({ id, name, can_move }));
+    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin }) => ({ id, name, can_move, is_admin }));
+  }
+
+  async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean) {
+    const s = demoStaff.find((x) => x.name === name);
+    if (s) Object.assign(s, { can_move: canMove, is_admin: isAdmin, active: true }, pin ? { pin } : {});
+    else if (pin) demoStaff.push({ id: 'demo-' + Math.random().toString(36).slice(2), name, pin, can_move: canMove, is_admin: isAdmin });
+    else throw new Error('A new person needs a PIN');
+  }
+
+  async removeStaff(id: string) {
+    const s = demoStaff.find((x) => x.id === id);
+    if (s) s.active = false;
   }
 
   async checkPin(staffId: string, pin: string) {
-    const s = demoStaff.find((x) => x.id === staffId);
+    const s = demoStaff.find((x) => x.id === staffId && x.active !== false);
     const f = this.fails.get(staffId) ?? { n: 0, until: 0 };
     if (f.until > Date.now()) return { ok: false as const, error: 'locked' as const };
     if (!s || pin !== s.pin) {
@@ -127,7 +157,7 @@ class MemoryStore implements Store {
       return { ok: false as const, error: f.until > Date.now() ? ('locked' as const) : ('wrong' as const) };
     }
     this.fails.delete(staffId);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin } };
   }
 
   async getState(): Promise<BoardState> {
@@ -195,8 +225,8 @@ class MemoryStore implements Store {
 const g = globalThis as unknown as { __yardStore?: Store };
 export function getStore(): Store {
   if (g.__yardStore) return g.__yardStore;
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = supabaseUrl();
+  const key = supabaseServiceKey();
   g.__yardStore = url && key ? new SupabaseStore(createClient(url, key, { auth: { persistSession: false } })) : new MemoryStore();
   return g.__yardStore;
 }

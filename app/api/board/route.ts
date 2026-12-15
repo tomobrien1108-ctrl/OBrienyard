@@ -8,5 +8,5 @@ export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
   const state = await getStore().getState();
-  return NextResponse.json({ ...state, me: { name: session.name, canMove: session.canMove } }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ ...state, me: { name: session.name, canMove: session.canMove, isAdmin: session.isAdmin } }, { headers: { 'Cache-Control': 'no-store' } });
 }

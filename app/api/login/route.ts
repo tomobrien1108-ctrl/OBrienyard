@@ -12,6 +12,6 @@ export async function POST(req: Request) {
     const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong PIN. Try again.';
     return NextResponse.json({ error: msg }, { status: 401 });
   }
-  await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move });
+  await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
   return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move });
 }
