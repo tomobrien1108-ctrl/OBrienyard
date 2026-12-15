@@ -63,7 +63,7 @@ export function applyPending(containers: Container[], queue: Op[], me: string): 
       Object.assign(c, { board: op.board, zone: op.zone, slot: op.slot, updated_at: now, updated_by: me });
       if (op.zone === 'export' && !c.reused_at) c.reused_at = op.at.slice(0, 10);
     } else if (op.type === 'gate-in' && !c) {
-      map.set(id, { id, board: op.board, zone: op.zone, slot: op.slot, customer: op.customer ?? null, line: op.line ?? null, tag: op.tag ?? null, eta: op.eta ?? null, reused_at: null, notes: null, updated_at: now, updated_by: me });
+      map.set(id, { id, board: op.board, zone: op.zone, slot: op.slot, customer: op.customer ?? null, line: op.line ?? null, tag: op.tag ?? null, eta: op.eta ?? null, reused_at: null, notes: null, size: op.size ?? null, import_weight: op.import_weight ?? null, export_weight: null, updated_at: now, updated_by: me });
     } else if (op.type === 'gate-out') {
       map.delete(id);
     } else if (op.type === 'update' && c) {
