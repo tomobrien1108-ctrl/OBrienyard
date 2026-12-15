@@ -71,6 +71,8 @@ export default function Board(p: Props) {
   // Import until it's reused (from the containers sheet, or moved to Export); then Export.
   const [hiddenSides, setHiddenSides] = usePref<string[]>('yard-hidden-sides', []);
   const [hiddenLoads, setHiddenLoads] = usePref<string[]>('yard-hidden-loads', []);
+  // Stripe colours switched off on this tablet ('sides' = Import/Export, 'loads' = Full/Empty). Containers still show.
+  const [stripesOff, setStripesOff] = usePref<string[]>('yard-stripes-off', []);
   const [coloursOff, setColoursOff] = usePref<string[]>('yard-colours-off', []);
   // Which Key & filters sections are dropped down (closed by default to keep the panel short).
   const [openGroups, setOpenGroups] = usePref<string[]>('yard-open-groups', []);
@@ -284,7 +286,7 @@ export default function Board(p: Props) {
   const syncText = p.status === 'offline' ? (p.queued ? `No signal · ${p.queued} waiting` : 'No signal') : p.queued ? `Sending ${p.queued}…` : p.status === 'error' ? 'Server problem, retrying' : 'All saved';
 
   const tile = (c: Container) => (
-    <Tile key={c.id} c={c} colours={B.colourTags} off={coloursOff} days={B.dayCounts} today={today} canMove={p.me.canMove} pending={p.pendingIds.has(c.id)} hit={hit === c.id} onOpen={open} />
+    <Tile key={c.id} c={c} colours={B.colourTags} off={coloursOff} stripesOff={stripesOff} days={B.dayCounts} today={today} canMove={p.me.canMove} pending={p.pendingIds.has(c.id)} hit={hit === c.id} onOpen={open} />
   );
 
   return (
@@ -346,20 +348,22 @@ export default function Board(p: Props) {
             </Group>
           )}
           {B.colourTags && (
-          <Group label="Import / Export" open={openGroups.includes('sides')} flagged={hiddenSides.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'sides'))}>
+          <Group label="Import / Export" open={openGroups.includes('sides')} flagged={hiddenSides.length > 0 || stripesOff.includes('sides')} onToggle={() => setOpenGroups(toggle(openGroups, 'sides'))}>
             {(['import', 'export'] as const).map((side) => (
               <button key={side} className={`tg side-${side}`} aria-pressed={!hiddenSides.includes(side)} onClick={() => setHiddenSides(toggle(hiddenSides, side))}>
                 {side === 'import' ? 'Import' : 'Export'} · {onBoard.filter((c) => sideOf(c) === side).length}
               </button>
             ))}
+            <button className="tg" onClick={() => setStripesOff(toggle(stripesOff, 'sides'))}>{stripesOff.includes('sides') ? 'Colours on' : 'Colours off'}</button>
           </Group>
           )}
-          <Group label="Full / Empty" open={openGroups.includes('loads')} flagged={hiddenLoads.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'loads'))}>
+          <Group label="Full / Empty" open={openGroups.includes('loads')} flagged={hiddenLoads.length > 0 || stripesOff.includes('loads')} onToggle={() => setOpenGroups(toggle(openGroups, 'loads'))}>
             {(Object.keys(LOADS) as LoadKey[]).map((k) => (
               <button key={k} className={`tg ld-${k}`} aria-pressed={!hiddenLoads.includes(k)} onClick={() => setHiddenLoads(toggle(hiddenLoads, k))}>
                 {LOADS[k].label} · {onBoard.filter((c) => loadOf(c) === k).length}
               </button>
             ))}
+            <button className="tg" onClick={() => setStripesOff(toggle(stripesOff, 'loads'))}>{stripesOff.includes('loads') ? 'Colours on' : 'Colours off'}</button>
           </Group>
           <Group label="Customers" open={openGroups.includes('cust')} flagged={hiddenCust.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'cust'))}>
             {custList.map((k) => (
@@ -457,7 +461,7 @@ export default function Board(p: Props) {
         </section>
       </div>
 
-      <DragOverlay dropAnimation={null}>{drag ? <TileView c={drag} colours={B.colourTags} off={coloursOff} days={B.dayCounts} today={today} className="overlay" /> : null}</DragOverlay>
+      <DragOverlay dropAnimation={null}>{drag ? <TileView c={drag} colours={B.colourTags} off={coloursOff} stripesOff={stripesOff} days={B.dayCounts} today={today} className="overlay" /> : null}</DragOverlay>
 
       {selected && (
         <Sheet c={selected} board={B} movements={p.movements.filter((m) => m.container_id === selected.id)} canMove={p.me.canMove} enqueue={send} onClose={() => setSel(null)} onGateOut={() => setConfirmOut(selected.id)} />
@@ -603,12 +607,12 @@ function GateOutDrop() {
   );
 }
 
-type TileProps = { c: Container; colours: boolean; off: string[]; days: boolean; today: string };
+type TileProps = { c: Container; colours: boolean; off: string[]; stripesOff: string[]; days: boolean; today: string };
 
-function TileView({ c, colours, off, days, today, className = '', ref, ...rest }: TileProps & { className?: string; ref?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
+function TileView({ c, colours, off, stripesOff, days, today, className = '', ref, ...rest }: TileProps & { className?: string; ref?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
   const t = colours && isTag(c.tag) && !off.includes(c.tag) ? TAGS[c.tag] : null;
   return (
-    <div ref={ref} className={`c ${days ? `side-${sideOf(c)}` : ''} load-${loadOf(c)} ${className}`} style={{ background: t?.bg ?? 'var(--plain-bg)', color: t?.fg ?? 'var(--plain-fg)' }} {...rest}>
+    <div ref={ref} className={`c ${days && !stripesOff.includes('sides') ? `side-${sideOf(c)}` : ''} ${stripesOff.includes('loads') ? '' : `load-${loadOf(c)}`} ${className}`} style={{ background: t?.bg ?? 'var(--plain-bg)', color: t?.fg ?? 'var(--plain-fg)' }} {...rest}>
       <b>{c.id}</b>
       <span className="cr">
         <span>{c.customer || ''}</span>
