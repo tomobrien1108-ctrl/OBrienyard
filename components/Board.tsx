@@ -333,21 +333,6 @@ export default function Board(p: Props) {
 
         <div className={`view ${viewOpen ? 'open' : ''}`} id="view-panel" aria-label="Key and filters">
           {B.colourTags && (
-            <Group label="Loading" open={openGroups.includes('loading')} flagged={coloursOff.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'loading'))}>
-              {(Object.keys(TAGS) as TagKey[]).map((k) => {
-                const isOff = coloursOff.includes(k);
-                return (
-                  <button key={k} className="tg" aria-pressed={!isOff} onClick={() => setColoursOff(toggle(coloursOff, k))} style={isOff ? undefined : { background: TAGS[k].bg, color: TAGS[k].fg, borderColor: TAGS[k].bg }}>
-                    {TAGS[k].label} · {onBoard.filter((c) => c.tag === k).length}
-                  </button>
-                );
-              })}
-              <button className="tg" onClick={() => setColoursOff(coloursOff.length >= Object.keys(TAGS).length ? [] : Object.keys(TAGS))}>
-                {coloursOff.length >= Object.keys(TAGS).length ? 'Colours on' : 'Colours off'}
-              </button>
-            </Group>
-          )}
-          {B.colourTags && (
           <Group label="Import / Export" open={openGroups.includes('sides')} flagged={hiddenSides.length > 0 || stripesOff.includes('sides')} onToggle={() => setOpenGroups(toggle(openGroups, 'sides'))}>
             {(['import', 'export'] as const).map((side) => (
               <button key={side} className={`tg side-${side}`} aria-pressed={!hiddenSides.includes(side)} onClick={() => setHiddenSides(toggle(hiddenSides, side))}>
@@ -372,6 +357,21 @@ export default function Board(p: Props) {
               </button>
             ))}
           </Group>
+          {B.colourTags && (
+            <Group label="Loading" open={openGroups.includes('loading')} flagged={coloursOff.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'loading'))}>
+              {(Object.keys(TAGS) as TagKey[]).map((k) => {
+                const isOff = coloursOff.includes(k);
+                return (
+                  <button key={k} className="tg" aria-pressed={!isOff} onClick={() => setColoursOff(toggle(coloursOff, k))} style={isOff ? undefined : { background: TAGS[k].bg, color: TAGS[k].fg, borderColor: TAGS[k].bg }}>
+                    {TAGS[k].label} · {onBoard.filter((c) => c.tag === k).length}
+                  </button>
+                );
+              })}
+              <button className="tg" onClick={() => setColoursOff(coloursOff.length >= Object.keys(TAGS).length ? [] : Object.keys(TAGS))}>
+                {coloursOff.length >= Object.keys(TAGS).length ? 'Colours on' : 'Colours off'}
+              </button>
+            </Group>
+          )}
           <Group label="Columns" open={openGroups.includes('cols')} flagged={H.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'cols'))}>
             {B.zones.map((z) => (
               <button key={z.id} className="tg" aria-pressed={!H.includes(z.id)} onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: toggle(H, z.id) })}>

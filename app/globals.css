@@ -307,3 +307,6 @@ html[data-look='split']:not([data-theme='sun']) body { background: #ffffff; }
 .tg.ld-empty[aria-pressed='true'], .seg .ld-empty[aria-pressed='true'] { background: #78909c; border-color: #78909c; color: #fff; }
 .tg.ld-full[aria-pressed='false'] { border: 2px dashed #e65100; }
 .tg.ld-empty[aria-pressed='false'] { border: 2px dashed #78909c; }
+.c.load-full, .c.load-empty { padding-right: 10px; }
+.c.side-import, .c.side-export { padding-left: 10px; }
+.c.load-full b, .c.load-empty b { font-size: clamp(10px, 12.5cqw, 18px); }
