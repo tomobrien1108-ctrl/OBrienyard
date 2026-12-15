@@ -19,7 +19,7 @@ const rows: Row[] = [
   ['FFAU5491635', 'OOCL', 'Mars', 'import-export', 'on-vessel', 'not-yet-at-mit', null, '2026-12-09'],
   ['OOLU6799000', 'OOCL', 'Mars', 'import-export', 'on-vessel', 'not-yet-at-mit', null, '2026-12-09'],
   ['TRHU5795845', 'OOCL', 'Mars', 'import-export', 'mit', 'at-mit', null, '2026-11-28'],
-  ['QUBU9101250', 'ANL', 'GEO', 'import-export', 'import', 'bay-1', null, '2026-12-01'],
+  ['QUBU9101250', 'ANL', 'GEO', 'interstate', 'unloaded', 'bay-1', null, '2026-12-01'],
   ['OOCU6323280', 'OOCL', 'Mars', 'import-export', 'import', 'bay-2', 'this', '2026-11-28', '2026-12-07'],
   ['FFAU6377592', 'OOCL', 'Mars', 'import-export', 'import', 'bay-2', 'this', '2026-11-28', '2026-12-04'],
   ['OOCU8684425', 'OOCL', 'Mars', 'import-export', 'import', 'bay-2', 'this', '2026-11-28', '2026-12-04'],
