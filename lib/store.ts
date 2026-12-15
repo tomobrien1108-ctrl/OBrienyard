@@ -21,6 +21,8 @@ export interface Store {
   apply(op: Op, staffName: string): Promise<OpResult>;
   // Containers gated out on the board (id + ETA of that trip), so the sheet doesn't add them back.
   gatedOut(): Promise<{ id: string; eta: string | null }[]>;
+  getSetting<T>(key: string): Promise<T | null>;
+  setSetting(key: string, value: unknown): Promise<void>;
 }
 
 function normalise(op: Op): Op {
@@ -93,6 +95,17 @@ class SupabaseStore implements Store {
     if (c.error) throw c.error;
     if (m.error) throw m.error;
     return { containers: c.data as Container[], movements: m.data as Movement[], demo: false };
+  }
+
+  async getSetting<T>(key: string): Promise<T | null> {
+    const { data, error } = await this.db.from('settings').select('value').eq('key', key).maybeSingle();
+    if (error) throw error;
+    return (data?.value as T) ?? null;
+  }
+
+  async setSetting(key: string, value: unknown) {
+    const { error } = await this.db.from('settings').upsert({ key, value, updated_at: new Date().toISOString() });
+    if (error) throw error;
   }
 
   async gatedOut() {
@@ -169,6 +182,14 @@ class MemoryStore implements Store {
       movements: [...this.movements].sort((a, b) => b.at.localeCompare(a.at)).slice(0, LOG_LIMIT),
       demo: true,
     };
+  }
+
+  settings = new Map<string, unknown>();
+  async getSetting<T>(key: string) {
+    return (this.settings.get(key) as T) ?? null;
+  }
+  async setSetting(key: string, value: unknown) {
+    this.settings.set(key, value);
   }
 
   async gatedOut() {

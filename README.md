@@ -15,7 +15,7 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
 - **Key & filters:** turn loading colours off, hide customers, hide columns. Remembered on each device.
 - **Offline:** the sync box in the header shows "All saved", "Sending…", or "No signal · N waiting". If a queued move can't be applied (for example someone else filled that dock first) you get a message and the board shows where the container really is.
 - **View-only staff** can see everything but can't move anything.
-- **Update from the containers sheet** (Key & filters > Sheet): upload the latest CONTAINERS 2026 workbook. It shows what will change first, then:
+- **Containers sheet** (Key & filters > Sheet): a manager pastes the OneDrive share link to the CONTAINERS 2026 workbook (set to "Anyone with the link can view"). While the board is open it re-reads the sheet every 10 minutes; the panel shows when it last read it and any problem. You can also upload the file by hand. Each read:
   - adds new open containers (STATUS not COMPLETE),
   - keeps ETA, shipping line and customer in step with the sheet,
   - moves containers along On Vessel → MIT → To place as the sheet's dates fill in,
