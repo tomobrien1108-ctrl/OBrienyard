@@ -9,7 +9,7 @@ import type { Container, Op } from './types';
 // Asphalt 1 and 2, Docks 1-5, GEO, Linfox, Export, Visy 20'). We take the latest day's tab
 // (not a future one) and put each container in the matching spot on the board.
 
-export type BunkerSpot = { id: string; zone: string; slot: string; line: string | null; tag: TagKey | null; cell: string };
+export type BunkerSpot = { id: string; board: string; zone: string; slot: string; line: string | null; tag: TagKey | null; cell: string };
 export type BunkerParse = { tab: string; spots: BunkerSpot[] };
 
 const SUFFIX_LINE: Record<string, string> = { OC: 'OOCL', OOCL: 'OOCL', CMA: 'CMA CGM', MSK: 'MAERSK', MAERSK: 'MAERSK', ANL: 'ANL' };
@@ -58,7 +58,7 @@ function spotFromLabel(t: string): [string, string] | null {
   if (t === 'LINFOX') return ['at-customer', 'linfox'];
   if (t === 'GEO') return ['at-customer', 'geofabrics'];
   if (t === 'EXPORT') return ['export', 'packed'];
-  if (/VISY|^20['"”’]*$/.test(t)) return ['export', 'visy-20'];
+  if (/VISY|^20['"”’]*$/.test(t)) return ['visy', 'visy-20']; // interstate
   return null;
 }
 
@@ -108,7 +108,7 @@ export function parseBunker(buf: ArrayBuffer | Buffer, today: string): BunkerPar
       if (!spot) continue;
       seen.add(m[1]);
       const cell = ws[addr] as XLSX.CellObject & { s?: { fgColor?: { rgb?: string }; patternType?: string } };
-      spots.push({ id: m[1], zone: spot[0], slot: spot[1], line: m[2] ? SUFFIX_LINE[m[2]] ?? null : null, tag: tagFromRgb(cell?.s?.fgColor?.rgb), cell: addr });
+      spots.push({ id: m[1], board: spot[0] === 'visy' ? 'interstate' : 'import-export', zone: spot[0], slot: spot[1], line: m[2] ? SUFFIX_LINE[m[2]] ?? null : null, tag: tagFromRgb(cell?.s?.fgColor?.rgb), cell: addr });
     }
   return { tab, spots };
 }
@@ -127,21 +127,22 @@ export function planBunker(spots: BunkerSpot[], board: Container[]): BunkerPlan 
   for (const s of spots) {
     const c = have.get(s.id);
     if (!c) {
-      moves.push({ ...op(), type: 'gate-in', container: s.id, board: 'import-export', zone: s.zone, slot: s.slot, line: s.line, tag: s.tag });
+      moves.push({ ...op(), type: 'gate-in', container: s.id, board: s.board, zone: s.zone, slot: s.slot, line: s.line, tag: s.board === 'import-export' ? s.tag : null });
       plan.added++;
       continue;
     }
-    if (c.board !== 'import-export') {
+    // Interstate containers already on that board somewhere else are left where staff put them.
+    if (c.board !== s.board && c.board !== 'import-export') {
       plan.otherBoard.push(s.id);
       continue;
     }
-    if (c.zone === s.zone && c.slot === s.slot) plan.already++;
+    if (c.board === s.board && (c.zone === s.zone || s.board === 'interstate') && (c.slot === s.slot || s.board === 'interstate')) plan.already++;
     else {
-      moves.push({ ...op(), type: 'move', container: s.id, board: c.board, zone: s.zone, slot: s.slot });
+      moves.push({ ...op(), type: 'move', container: s.id, board: s.board, zone: s.zone, slot: s.slot });
       plan.placed++;
     }
     const fields: Extract<Op, { type: 'update' }>['fields'] = {};
-    if (s.tag && s.tag !== c.tag) fields.tag = s.tag;
+    if (s.tag && s.tag !== c.tag && s.board === 'import-export') fields.tag = s.tag;
     if (s.line && !c.line) fields.line = s.line;
     if (Object.keys(fields).length) {
       plan.ops.push({ ...op(), type: 'update', container: s.id, fields });
@@ -150,7 +151,7 @@ export function planBunker(spots: BunkerSpot[], board: Container[]): BunkerPlan 
   }
   const onSheet = new Set(spots.map((s) => s.id));
   for (const c of board)
-    if (c.board === 'import-export' && MIRRORED.has(c.zone) && !onSheet.has(c.id)) {
+    if (((c.board === 'import-export' && MIRRORED.has(c.zone)) || (c.board === 'interstate' && c.zone === 'visy')) && !onSheet.has(c.id)) {
       moves.push({ ...op(), type: 'move', container: c.id, board: c.board, zone: 'tray', slot: 'tray' });
       plan.toPlace++;
     }

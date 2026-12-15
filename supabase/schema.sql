@@ -161,3 +161,12 @@ create table if not exists settings (
   updated_at timestamptz not null default now()
 );
 alter table settings enable row level security;
+
+-- One-off (safe to re-run): Visy 20' containers belong on the Interstate board.
+with moved as (
+  update containers set board = 'interstate', zone = 'visy', slot = 'visy-20', updated_at = now(), updated_by = 'Board update'
+  where board = 'import-export' and zone = 'export' and slot = 'visy-20'
+  returning id
+)
+insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
+select gen_random_uuid(), id, 'interstate', 'move', 'export/visy-20', 'visy/visy-20', 'Visy 20'' is interstate', 'Board update', now() from moved;
