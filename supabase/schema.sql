@@ -88,7 +88,7 @@ begin
     v_to := (p_op->>'zone') || '/' || (p_op->>'slot');
     if p_capacity is not null then
       select count(*) into v_count from containers
-        where active and board = p_op->>'board' and zone = p_op->>'zone' and slot = p_op->>'slot' and id <> v_id;
+        where active and zone = p_op->>'zone' and slot = p_op->>'slot' and id <> v_id; -- physical spot: counts both boards
       if v_count >= p_capacity then
         return jsonb_build_object('ok', false, 'error', 'slot-full');
       end if;
@@ -198,12 +198,29 @@ select gen_random_uuid(), id, 'import-export', 'move', 'unloaded/bay-1', 'import
 
 -- One-off (safe to re-run): QUBU (GEO interstate) containers in Import Bay 1 belong in Interstate/Rail Bay 1.
 with moved as (
-  update containers set board = 'interstate', zone = 'unloaded', slot = 'bay-1', updated_at = now(), updated_by = 'Board update'
+  update containers set board = 'interstate', zone = 'import', slot = 'bay-1', updated_at = now(), updated_by = 'Board update'
   where active and board = 'import-export' and zone = 'import' and slot = 'bay-1' and id like 'QUBU%'
   returning id
 )
 insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
-select gen_random_uuid(), id, 'interstate', 'move', 'import/bay-1', 'unloaded/bay-1', 'QUBU go in Interstate/Rail Bay 1', 'Board update', now() from moved;
+select gen_random_uuid(), id, 'interstate', 'move', 'import/bay-1', 'import/bay-1', 'QUBU go in Interstate/Rail Bay 1', 'Board update', now() from moved;
 
 -- One-off (safe to re-run): Last week (blue) and Dehire (red) are no longer loading colours.
 update containers set tag = null, updated_at = now(), updated_by = 'Board update' where tag in ('last', 'dehire');
+
+-- One-off (safe to re-run): Interstate/Rail now has the core yard columns. Its Bay 1 (was "Unloaded") becomes
+-- Import > Bay 1, and anything in the old placeholder columns goes to "To place".
+with moved as (
+  update containers set zone = 'import', slot = 'bay-1', updated_at = now(), updated_by = 'Board update'
+  where active and board = 'interstate' and zone = 'unloaded'
+  returning id
+)
+insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
+select gen_random_uuid(), id, 'interstate', 'move', 'unloaded/bay-1', 'import/bay-1', 'Interstate/Rail has the yard columns', 'Board update', now() from moved;
+with moved as (
+  update containers set zone = 'tray', slot = 'tray', updated_at = now(), updated_by = 'Board update'
+  where active and board = 'interstate' and zone in ('inbound', 'yard', 'outbound', 'departed')
+  returning id, zone, slot
+)
+insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
+select gen_random_uuid(), id, 'interstate', 'move', null, 'tray/tray', 'Old Interstate column removed', 'Board update', now() from moved;

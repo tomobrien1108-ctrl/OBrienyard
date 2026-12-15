@@ -16,6 +16,20 @@ export type BoardDef = { id: string; name: string; colourTags: boolean; dayCount
 
 const s = (...labels: string[]): SlotDef[] => labels.map((l) => ({ id: l.toLowerCase().replace(/[^a-z0-9]+/g, '-'), label: l }));
 
+// The physical yard (Bays, Docks, Asphalt, At Customer). Both boards show these, and a spot holds the same
+// containers whichever board they're on (a full dock is full on both).
+const CORE_ZONES: ZoneDef[] = [
+  // Matches the yard layout on the Bunker daily operations sheet.
+  { id: 'import', side: 'import', name: 'Import', slots: [
+    { id: 'bay-1', label: 'Bay 1' },
+    { id: 'bay-2', label: 'Bay 2 · Export full' },
+    { id: 'bay-3', label: 'Bay 3 · Import full' },
+  ] },
+  { id: 'dock', side: 'import', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3', 'Dock 4', 'Dock 5'), capacity: 1, slim: true },
+  { id: 'asphalt', side: 'import', name: 'Empty', slots: s('Asphalt 1', 'Asphalt 2') }, // M/T on the Bunker sheet
+  { id: 'at-customer', side: 'import', name: 'At Customer', list: true, slots: [{ id: 'geofabrics', label: 'GEO' }, { id: 'linfox', label: 'Linfox' }] },
+];
+
 export const BOARDS: BoardDef[] = [
   {
     id: 'import-export',
@@ -25,15 +39,7 @@ export const BOARDS: BoardDef[] = [
     zones: [
       { id: 'on-vessel', side: 'import', name: 'On Vessel', list: true, slots: s('Not yet at MIT') },
       { id: 'mit', side: 'import', name: 'MIT', list: true, slots: s('At MIT') },
-      // Matches the yard layout on the Bunker daily operations sheet.
-      { id: 'import', side: 'import', name: 'Import', slots: [
-        { id: 'bay-1', label: 'Bay 1' },
-        { id: 'bay-2', label: 'Bay 2 · Export full' },
-        { id: 'bay-3', label: 'Bay 3 · Import full' },
-      ] },
-      { id: 'dock', side: 'import', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3', 'Dock 4', 'Dock 5'), capacity: 1, slim: true },
-      { id: 'asphalt', side: 'import', name: 'Empty', slots: s('Asphalt 1', 'Asphalt 2') }, // M/T on the Bunker sheet
-      { id: 'at-customer', side: 'import', name: 'At Customer', list: true, slots: [{ id: 'geofabrics', label: 'GEO' }, { id: 'linfox', label: 'Linfox' }] },
+      ...CORE_ZONES,
       { id: 'export', side: 'export', name: 'Export', list: true, slots: s('Packed') },
       { id: 'mit-exports', side: 'export', name: 'MIT Exports', list: true, slots: s('At MIT') },
       { id: 'vessel', side: 'export', name: 'Vessel', list: true, slots: s('Loaded') },
@@ -44,17 +50,10 @@ export const BOARDS: BoardDef[] = [
     name: 'Interstate/Rail Containers',
     colourTags: false,
     dayCounts: false,
-    note: 'Staff add interstate containers by hand with Gate in. These columns are placeholders until confirmed.',
-    // TODO(Tom): replace with the real Interstate columns.
     zones: [
+      ...CORE_ZONES.map((z) => ({ ...z, side: undefined })),
       // From the Bunker sheet: QUBU (GEO) containers in Bay 1, and Visy 20', are interstate.
-      { id: 'unloaded', name: 'Unloaded', list: true, slots: [{ id: 'bay-1', label: 'Bay 1' }] },
       { id: 'visy', name: "Visy 20'", list: true, slots: [{ id: 'visy-20', label: "Visy 20'" }] },
-      { id: 'inbound', name: 'Inbound', list: true, slots: s('On the road') },
-      { id: 'yard', name: 'Yard', slots: s('1', '2', '3', '4') },
-      { id: 'dock', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3'), capacity: 1, slim: true },
-      { id: 'outbound', name: 'Outbound', slots: s('1', '2', '3') },
-      { id: 'departed', name: 'Departed', list: true, slots: s('Today') },
     ],
   },
 ];

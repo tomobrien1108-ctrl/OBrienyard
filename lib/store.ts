@@ -275,7 +275,7 @@ class MemoryStore implements Store {
     if (op.type === 'move' || op.type === 'gate-in') {
       const cap = capacityFor(op);
       if (cap != null) {
-        const n = [...this.containers.values()].filter((x) => x.active && x.board === op.board && x.zone === op.zone && x.slot === op.slot && x.id !== op.container).length;
+        const n = [...this.containers.values()].filter((x) => x.active && x.zone === op.zone && x.slot === op.slot && x.id !== op.container).length;
         if (n >= cap) return fail('slot-full');
       }
     }

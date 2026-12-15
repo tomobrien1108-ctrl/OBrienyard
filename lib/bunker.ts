@@ -1,7 +1,7 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
-import type { TagKey } from './config';
+import { isValidPlace, type TagKey } from './config';
 import type { Container, Op } from './types';
 
 // Reads the "Bunker daily operations" workbook: one tab per day (named like 15-12-26), each with a
@@ -48,7 +48,7 @@ function tagFromRgb(rgb: string | undefined): TagKey | null {
   return null;
 }
 
-const INTERSTATE_ZONES = new Set(['visy', 'unloaded']);
+const INTERSTATE_ONLY = new Set(['visy']); // spots that only exist on the Interstate/Rail board
 const norm = (v: unknown) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
 
 // The spot named in the cell next to a container (ASPHALT 1, DOCK 4, LINFOX, GEO, EXPORT, VISY 20").
@@ -66,7 +66,7 @@ function spotFromLabel(t: string): [string, string] | null {
 // The spot named by a box's header (IMPORT FULL | BAY 3, UNLOADED | BAY 1, LINFOX, VISY 20' ...).
 function spotFromHeader(left: string, right: string): [string, string] | null {
   const bay = right.match(/^BAY\s*([1-3])$/);
-  if (bay) return bay[1] === '1' ? ['unloaded', 'bay-1'] : ['import', `bay-${bay[1]}`]; // Bay 1: QUBU go interstate, see below
+  if (bay) return ['import', `bay-${bay[1]}`]; // Bay 1: QUBU go interstate, see below
   if (right === 'M/T' || right === 'MT') return ['asphalt', ''];
   if (right === 'DOCK') return ['dock', ''];
   return spotFromLabel(left);
@@ -107,11 +107,11 @@ export function parseBunker(buf: ArrayBuffer | Buffer, today: string): BunkerPar
       let spot = spotFromLabel(text(r, c + 1));
       if (!spot && head && head[1]) spot = head;
       if (!spot) continue;
-      // Bay 1 is on both boards: QUBU (GEO interstate) containers go to Interstate, the rest stay on Import.
-      if (spot[0] === 'unloaded' && !m[1].startsWith('QUBU')) spot = ['import', 'bay-1'];
+      // QUBU (GEO interstate) containers in Bay 1, and Visy 20', are interstate. Everything else is Import/Export.
+      const interstate = INTERSTATE_ONLY.has(spot[0]) || (spot[0] === 'import' && spot[1] === 'bay-1' && m[1].startsWith('QUBU'));
       seen.add(m[1]);
       const cell = ws[addr] as XLSX.CellObject & { s?: { fgColor?: { rgb?: string }; patternType?: string } };
-      spots.push({ id: m[1], board: INTERSTATE_ZONES.has(spot[0]) ? 'interstate' : 'import-export', zone: spot[0], slot: spot[1], line: m[2] ? SUFFIX_LINE[m[2]] ?? null : null, tag: tagFromRgb(cell?.s?.fgColor?.rgb), cell: addr });
+      spots.push({ id: m[1], board: interstate ? 'interstate' : 'import-export', zone: spot[0], slot: spot[1], line: m[2] ? SUFFIX_LINE[m[2]] ?? null : null, tag: tagFromRgb(cell?.s?.fgColor?.rgb), cell: addr });
     }
   return { tab, spots };
 }
@@ -134,9 +134,11 @@ export function planBunker(spots: BunkerSpot[], board: Container[]): BunkerPlan 
       plan.added++;
       continue;
     }
-    if (c.board === s.board && c.zone === s.zone && c.slot === s.slot) plan.already++;
+    // A container already on the Interstate/Rail board stays there if that board has this spot too.
+    const target = c.board === 'interstate' && isValidPlace('interstate', s.zone, s.slot) ? 'interstate' : s.board;
+    if (c.board === target && c.zone === s.zone && c.slot === s.slot) plan.already++;
     else {
-      moves.push({ ...op(), type: 'move', container: s.id, board: s.board, zone: s.zone, slot: s.slot });
+      moves.push({ ...op(), type: 'move', container: s.id, board: target, zone: s.zone, slot: s.slot });
       plan.placed++;
     }
     const fields: Extract<Op, { type: 'update' }>['fields'] = {};
@@ -149,7 +151,7 @@ export function planBunker(spots: BunkerSpot[], board: Container[]): BunkerPlan 
   }
   const onSheet = new Set(spots.map((s) => s.id));
   for (const c of board)
-    if (((c.board === 'import-export' && MIRRORED.has(c.zone)) || (c.board === 'interstate' && INTERSTATE_ZONES.has(c.zone))) && !onSheet.has(c.id)) {
+    if (((c.board === 'import-export' && MIRRORED.has(c.zone)) || (c.board === 'interstate' && (MIRRORED.has(c.zone) || INTERSTATE_ONLY.has(c.zone)))) && !onSheet.has(c.id)) {
       moves.push({ ...op(), type: 'move', container: c.id, board: c.board, zone: 'tray', slot: 'tray' });
       plan.toPlace++;
     }
