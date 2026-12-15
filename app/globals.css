@@ -281,9 +281,9 @@ html[data-look='split']:not([data-theme='sun']) body { background: #ffffff; }
 .hdr .gear { margin-left: auto; }
 
 /* Import (purple) and Export (teal): filter buttons, and a matching stripe on each container. */
-.tg.side-import, .tg.side-import[aria-pressed='false'] { background: #6d3fc0; border: 2px solid #6d3fc0; color: #fff; text-decoration: none; }
-.tg.side-export, .tg.side-export[aria-pressed='false'] { background: #00838f; border: 2px solid #00838f; color: #fff; text-decoration: none; }
-.tg.side-import[aria-pressed='true'], .tg.side-export[aria-pressed='true'] { outline: 3px solid var(--text); outline-offset: 2px; }
+.tg.side-import { background: #6d3fc0; border: 2px solid #6d3fc0; color: #fff; text-decoration: none; }
+.tg.side-export { background: #00838f; border: 2px solid #00838f; color: #fff; text-decoration: none; }
+.tg.side-import[aria-pressed='false'], .tg.side-export[aria-pressed='false'] { background: transparent; color: var(--muted); border-style: dashed; text-decoration: line-through; }
 .c.side-import { box-shadow: inset 6px 0 0 #6d3fc0; padding-left: 12px; }
 .c.side-export { box-shadow: inset 6px 0 0 #00838f; padding-left: 12px; }
 
