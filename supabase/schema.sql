@@ -149,6 +149,7 @@ begin
       line = case when f ? 'line' then nullif(f->>'line', '') else line end,
       tag = case when f ? 'tag' then nullif(f->>'tag', '') else tag end,
       eta = case when f ? 'eta' then nullif(f->>'eta', '')::date else eta end,
+      reused_at = case when f ? 'reused_at' then nullif(f->>'reused_at', '')::date else reused_at end,
       notes = case when f ? 'notes' then nullif(f->>'notes', '') else notes end,
       size = case when f ? 'size' then nullif(f->>'size', '') else size end,
       import_weight = case when f ? 'import_weight' then nullif(f->>'import_weight', '')::numeric else import_weight end,

@@ -48,6 +48,7 @@ function validate(op: Op): string | null {
   if (op.type === 'gate-out' && badW(op.export_weight)) return 'bad-weight';
   if (op.type === 'update') {
     const f = op.fields;
+    if ('reused_at' in f && f.reused_at != null && !/^\d{4}-\d{2}-\d{2}$/.test(String(f.reused_at))) return 'bad-date';
     if ('size' in f && f.size != null && f.size !== '20' && f.size !== '40') return 'bad-size';
     for (const k of ['import_weight', 'export_weight'] as const)
       if (k in f && f[k] != null && (typeof f[k] !== 'number' || !(f[k]! >= 0 && f[k]! < 100))) return 'bad-weight';
@@ -301,7 +302,7 @@ class MemoryStore implements Store {
     } else if (op.type === 'update') {
       if (!c?.active) return fail('not-found');
       const f = op.fields;
-      for (const k of ['customer', 'line', 'tag', 'eta', 'notes', 'size'] as const) if (k in f) (c as Record<string, unknown>)[k] = f[k] || null;
+      for (const k of ['customer', 'line', 'tag', 'eta', 'reused_at', 'notes', 'size'] as const) if (k in f) (c as Record<string, unknown>)[k] = f[k] || null;
       for (const k of ['import_weight', 'export_weight'] as const) if (k in f) (c as Record<string, unknown>)[k] = f[k] ?? null;
       c.updated_at = now;
       c.updated_by = staff;

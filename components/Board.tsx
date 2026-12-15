@@ -67,6 +67,8 @@ export default function Board(p: Props) {
   const [hit, setHit] = useState<string | null>(null);
   const [hiddenCols, setHiddenCols] = usePref<Record<string, string[]>>('yard-hidden-cols', {});
   const [hiddenCust, setHiddenCust] = usePref<string[]>('yard-hidden-cust', []);
+  // Import until it's reused (from the containers sheet, or moved to Export); then Export.
+  const [sideOnly, setSideOnly] = usePref<'import' | 'export' | null>('yard-side-only', null);
   const [coloursOff, setColoursOff] = usePref<string[]>('yard-colours-off', []);
   const [lq, setLq] = useState('');
   const [viewOpen, setViewOpen] = useState(false);
@@ -121,7 +123,7 @@ export default function Board(p: Props) {
 
   const B: BoardDef = BOARDS.find((b) => b.id === boardId)!;
   const onBoard = useMemo(() => p.containers.filter((c) => c.board === boardId), [p.containers, boardId]);
-  const shown = onBoard.filter((c) => !hiddenCust.includes(c.customer || 'None'));
+  const shown = onBoard.filter((c) => !hiddenCust.includes(c.customer || 'None') && (!sideOnly || !B.colourTags || sideOf(c) === sideOnly));
   const H = hiddenCols[boardId] || [];
   const zones = B.zones.filter((z) => !H.includes(z.id));
   const inSlot = (zone: string, slot: string) => shown.filter((c) => c.zone === zone && c.slot === slot).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
@@ -287,6 +289,16 @@ export default function Board(p: Props) {
               </button>
             </div>
           )}
+          {B.colourTags && (
+          <div className="vrow">
+            <span className="vl">Import / Export</span>
+            {(['import', 'export'] as const).map((side) => (
+              <button key={side} className={`tg side-${side}`} aria-pressed={sideOnly === side} onClick={() => setSideOnly(sideOnly === side ? null : side)}>
+                {side === 'import' ? 'Import' : 'Export'} · {onBoard.filter((c) => sideOf(c) === side).length}
+              </button>
+            ))}
+          </div>
+          )}
           <div className="vrow">
             <span className="vl">Customers</span>
             {custList.map((k) => (
@@ -297,15 +309,6 @@ export default function Board(p: Props) {
           </div>
           <div className="vrow">
             <span className="vl">Columns</span>
-            {(['import', 'export'] as const).filter((side) => B.zones.some((z) => z.side === side)).map((side) => {
-              const only = B.zones.filter((z) => z.side !== side).map((z) => z.id);
-              const on = H.length === only.length && only.every((id) => H.includes(id));
-              return (
-                <button key={side} className={`tg side-${side}`} aria-pressed={on} onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: on ? [] : only })}>
-                  {side === 'import' ? 'Import' : 'Export'}
-                </button>
-              );
-            })}
             {B.zones.map((z) => (
               <button key={z.id} className="tg" aria-pressed={!H.includes(z.id)} onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: toggle(H, z.id) })}>
                 {z.name}
@@ -327,7 +330,7 @@ export default function Board(p: Props) {
           </TrayDrop>
           {p.me.canMove && <GateOutDrop />}
           <button className={`viewbtn ${viewOpen ? 'on' : ''}`} aria-expanded={viewOpen} aria-controls="view-panel" onClick={() => setViewOpen(!viewOpen)}>
-            Key &amp; filters {hiddenCust.length + H.length + coloursOff.length ? '•' : ''}
+            Key &amp; filters {hiddenCust.length + H.length + coloursOff.length + (sideOnly ? 1 : 0) ? '•' : ''}
           </button>
         </div>
 
@@ -337,7 +340,7 @@ export default function Board(p: Props) {
             const n = shown.filter((c) => c.zone === z.id).length;
             const sub = z.list ? `${n} container${n === 1 ? '' : 's'}` : `${z.slots.filter((s) => inSlot(z.id, s.id).length).length}/${z.slots.length} in use`;
             return (
-              <section className={`col${z.side ? ` side-${z.side}` : ''}`} key={z.id}>
+              <section className="col" key={z.id}>
                 <div className="head">
                   <h2>{z.name}</h2>
                   <div>{sub}</div>
@@ -527,7 +530,7 @@ type TileProps = { c: Container; colours: boolean; off: string[]; days: boolean;
 function TileView({ c, colours, off, days, today, className = '', ref, ...rest }: TileProps & { className?: string; ref?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
   const t = colours && isTag(c.tag) && !off.includes(c.tag) ? TAGS[c.tag] : null;
   return (
-    <div ref={ref} className={`c ${className}`} style={{ background: t?.bg ?? 'var(--plain-bg)', color: t?.fg ?? 'var(--plain-fg)' }} {...rest}>
+    <div ref={ref} className={`c ${days ? `side-${sideOf(c)}` : ''} ${className}`} style={{ background: t?.bg ?? 'var(--plain-bg)', color: t?.fg ?? 'var(--plain-fg)' }} {...rest}>
       <b>{c.id}</b>
       <span className="cr">
         <span>{c.customer || ''}</span>
@@ -554,4 +557,8 @@ function Tile({ canMove, pending, hit, onOpen, ...v }: TileProps & { canMove: bo
       onContextMenu={(e) => e.preventDefault()}
     />
   );
+}
+
+function sideOf(c: Container): 'import' | 'export' {
+  return c.reused_at ? 'export' : 'import';
 }

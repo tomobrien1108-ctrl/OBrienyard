@@ -10,7 +10,7 @@ export type ZoneDef = {
   slots: SlotDef[]; // for a list zone, its sections (usually one)
   capacity?: number; // max containers per slot (e.g. a dock holds one)
   slim?: boolean; // one-line slots when empty
-  side?: 'import' | 'export'; // Import/Export group, for the quick column picks and header colour
+  side?: 'import' | 'export'; // which half of the yard flow the column belongs to (not used for container status)
 };
 export type BoardDef = { id: string; name: string; colourTags: boolean; dayCounts: boolean; note?: string; zones: ZoneDef[] };
 
