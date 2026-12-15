@@ -42,7 +42,7 @@ function tagFromRgb(rgb: string | undefined): TagKey | null {
   else if (max === g) hue = (2 + (b - r) / (max - min)) * 60;
   else hue = (4 + (r - g) / (max - min)) * 60;
   if (hue < 0) hue += 360;
-  if (hue >= 15 && hue < 50) return 'dehire'; // orange
+  // Orange (dehire) is no longer a loading colour on the board.
   if (hue >= 65 && hue < 160) return 'this'; // green
   if (hue >= 180 && hue < 250) return 'next'; // blue
   return null;

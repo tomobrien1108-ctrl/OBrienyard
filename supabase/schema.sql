@@ -194,3 +194,6 @@ with moved as (
 )
 insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
 select gen_random_uuid(), id, 'interstate', 'move', 'import/bay-1', 'unloaded/bay-1', 'QUBU go in Interstate/Rail Bay 1', 'Board update', now() from moved;
+
+-- One-off (safe to re-run): Last week (blue) and Dehire (red) are no longer loading colours.
+update containers set tag = null, updated_at = now(), updated_by = 'Board update' where tag in ('last', 'dehire');

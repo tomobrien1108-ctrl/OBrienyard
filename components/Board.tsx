@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, type CollisionDetection, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
-import { BOARDS, DESTINATIONS, TAGS, TRAY, TRUCKS, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
+import { BOARDS, DESTINATIONS, TAGS, isTag, TRAY, TRUCKS, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
 import { clockFor, fmtDateTime, tileDays, todayISO } from '@/lib/days';
 import { newOpId, type Me } from '@/lib/sync';
 import type { Container, Movement, Op } from '@/lib/types';
@@ -209,7 +209,6 @@ export default function Board(p: Props) {
       ['Docks in use', `${used}/${docks.length}`, 'var(--accent)'],
       ['Free days near end', near, near ? 'var(--warn)' : 'var(--ok)'],
       ['Over free days', over, over ? 'var(--bad)' : 'var(--ok)'],
-      ['To dehire', onBoard.filter((c) => c.tag === 'dehire').length, 'var(--bad)'],
     ];
   } else tiles = B.zones.map((z) => [z.name, zc(z.id), 'var(--accent)']);
 
@@ -281,8 +280,8 @@ export default function Board(p: Props) {
                   </button>
                 );
               })}
-              <button className="tg" onClick={() => setColoursOff(coloursOff.length === 4 ? [] : Object.keys(TAGS))}>
-                {coloursOff.length === 4 ? 'Colours on' : 'Colours off'}
+              <button className="tg" onClick={() => setColoursOff(coloursOff.length >= Object.keys(TAGS).length ? [] : Object.keys(TAGS))}>
+                {coloursOff.length >= Object.keys(TAGS).length ? 'Colours on' : 'Colours off'}
               </button>
             </div>
           )}
@@ -522,7 +521,7 @@ function GateOutDrop() {
 type TileProps = { c: Container; colours: boolean; off: string[]; days: boolean; today: string };
 
 function TileView({ c, colours, off, days, today, className = '', ref, ...rest }: TileProps & { className?: string; ref?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
-  const t = colours && c.tag && !off.includes(c.tag) ? TAGS[c.tag] : null;
+  const t = colours && isTag(c.tag) && !off.includes(c.tag) ? TAGS[c.tag] : null;
   return (
     <div ref={ref} className={`c ${className}`} style={{ background: t?.bg ?? 'var(--plain-bg)', color: t?.fg ?? 'var(--plain-fg)' }} {...rest}>
       <b>{c.id}</b>

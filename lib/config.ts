@@ -63,10 +63,10 @@ export const BOARDS: BoardDef[] = [
 export const TAGS = {
   this: { label: 'This week', bg: '#E0A82E', fg: '#141414' },
   next: { label: 'Next week', bg: '#26783A', fg: '#FFFFFF' },
-  last: { label: 'Last week', bg: '#2F62C9', fg: '#FFFFFF' },
-  dehire: { label: 'Dehire', bg: '#C23B25', fg: '#FFFFFF' },
 } as const;
 export type TagKey = keyof typeof TAGS;
+// A tag the board still shows (old Last week / Dehire tags are ignored).
+export const isTag = (t: unknown): t is TagKey => typeof t === 'string' && t in TAGS;
 
 // Quick picks when gating out. Anything else typed in is remembered from the log too.
 export const TRUCKS = ['Gipps', 'Amrik', 'Raj']; // drivers

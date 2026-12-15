@@ -1,6 +1,6 @@
 'use client';
 import { useEffect } from 'react';
-import { CUSTOMERS, SHIPPING_LINES, TAGS, placeLabel, type BoardDef, type TagKey } from '@/lib/config';
+import { CUSTOMERS, SHIPPING_LINES, TAGS, isTag, placeLabel, type BoardDef, type TagKey } from '@/lib/config';
 import { clockFor, fmtDate, fmtDateTime } from '@/lib/days';
 import { newOpId } from '@/lib/sync';
 import type { Container, Movement, Op } from '@/lib/types';
@@ -51,7 +51,7 @@ export default function Sheet({ c, board, movements, canMove, enqueue, onClose, 
                       </button>
                     ))}
                   </div>
-                ) : c.tag ? TAGS[c.tag].label : 'No date set'}
+                ) : isTag(c.tag) ? TAGS[c.tag].label : 'No date set'}
               </dd>
             </div>
           )}
