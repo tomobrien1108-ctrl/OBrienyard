@@ -68,7 +68,7 @@ export default function Board(p: Props) {
   const [hiddenCols, setHiddenCols] = usePref<Record<string, string[]>>('yard-hidden-cols', {});
   const [hiddenCust, setHiddenCust] = usePref<string[]>('yard-hidden-cust', []);
   // Import until it's reused (from the containers sheet, or moved to Export); then Export.
-  const [sideOnly, setSideOnly] = usePref<'import' | 'export' | null>('yard-side-only', null);
+  const [hiddenSides, setHiddenSides] = usePref<string[]>('yard-hidden-sides', []);
   const [coloursOff, setColoursOff] = usePref<string[]>('yard-colours-off', []);
   const [lq, setLq] = useState('');
   const [viewOpen, setViewOpen] = useState(false);
@@ -123,7 +123,7 @@ export default function Board(p: Props) {
 
   const B: BoardDef = BOARDS.find((b) => b.id === boardId)!;
   const onBoard = useMemo(() => p.containers.filter((c) => c.board === boardId), [p.containers, boardId]);
-  const shown = onBoard.filter((c) => !hiddenCust.includes(c.customer || 'None') && (!sideOnly || !B.colourTags || sideOf(c) === sideOnly));
+  const shown = onBoard.filter((c) => !hiddenCust.includes(c.customer || 'None') && (!B.colourTags || !hiddenSides.includes(sideOf(c))));
   const H = hiddenCols[boardId] || [];
   const zones = B.zones.filter((z) => !H.includes(z.id));
   const inSlot = (zone: string, slot: string) => shown.filter((c) => c.zone === zone && c.slot === slot).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
@@ -293,7 +293,7 @@ export default function Board(p: Props) {
           <div className="vrow">
             <span className="vl">Import / Export</span>
             {(['import', 'export'] as const).map((side) => (
-              <button key={side} className={`tg side-${side}`} aria-pressed={sideOnly === side} onClick={() => setSideOnly(sideOnly === side ? null : side)}>
+              <button key={side} className={`tg side-${side}`} aria-pressed={!hiddenSides.includes(side)} onClick={() => setHiddenSides(toggle(hiddenSides, side))}>
                 {side === 'import' ? 'Import' : 'Export'} · {onBoard.filter((c) => sideOf(c) === side).length}
               </button>
             ))}
@@ -330,7 +330,7 @@ export default function Board(p: Props) {
           </TrayDrop>
           {p.me.canMove && <GateOutDrop />}
           <button className={`viewbtn ${viewOpen ? 'on' : ''}`} aria-expanded={viewOpen} aria-controls="view-panel" onClick={() => setViewOpen(!viewOpen)}>
-            Key &amp; filters {hiddenCust.length + H.length + coloursOff.length + (sideOnly ? 1 : 0) ? '•' : ''}
+            Key &amp; filters {hiddenCust.length + H.length + coloursOff.length + hiddenSides.length ? '•' : ''}
           </button>
         </div>
 
