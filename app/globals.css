@@ -298,3 +298,12 @@ html[data-look='split']:not([data-theme='sun']) body { background: #ffffff; }
 
 /* Container size on the tile. */
 .c small .sz { float: right; font-weight: 900; }
+
+/* Full / Empty: a stripe on the right of each container, and matching filter / picker buttons. */
+.c.load-full, .c.load-empty { padding-right: 12px; }
+.c.load-full::after, .c.load-empty::after { content: ''; position: absolute; right: -2px; top: -2px; bottom: -2px; width: 7px; border-radius: 0 8px 8px 0; background: #e65100; pointer-events: none; }
+.c.load-empty::after { background: #78909c; }
+.tg.ld-full[aria-pressed='true'], .seg .ld-full[aria-pressed='true'] { background: #e65100; border-color: #e65100; color: #fff; }
+.tg.ld-empty[aria-pressed='true'], .seg .ld-empty[aria-pressed='true'] { background: #78909c; border-color: #78909c; color: #fff; }
+.tg.ld-full[aria-pressed='false'] { border: 2px dashed #e65100; }
+.tg.ld-empty[aria-pressed='false'] { border: 2px dashed #78909c; }

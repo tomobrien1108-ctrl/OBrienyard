@@ -13,7 +13,7 @@ export type UndoStep = {
   make: () => Op[]; // the changes that put it back, built at undo time
 };
 
-const UPDATE_KEYS = ['customer', 'line', 'tag', 'eta', 'reused_at', 'notes', 'size', 'import_weight', 'export_weight'] as const;
+const UPDATE_KEYS = ['customer', 'line', 'tag', 'eta', 'reused_at', 'notes', 'size', 'import_weight', 'export_weight', 'load'] as const;
 
 // How to undo `op`, given the container as it was just before (`before`). Null if it can't be undone.
 export function stepFor(op: Op, before: Container | undefined): UndoStep | null {
@@ -39,7 +39,7 @@ export function stepFor(op: Op, before: Container | undefined): UndoStep | null 
     if (!before) return null;
     const c = before;
     return step('gate out of', { present: false }, () => {
-      const ops: Op[] = [{ ...stamp(), type: 'gate-in', container: id, board: c.board, zone: c.zone, slot: c.slot, customer: c.customer, line: c.line, eta: c.eta, tag: c.tag, size: c.size ?? null, import_weight: c.import_weight ?? null }];
+      const ops: Op[] = [{ ...stamp(), type: 'gate-in', container: id, board: c.board, zone: c.zone, slot: c.slot, customer: c.customer, line: c.line, eta: c.eta, tag: c.tag, size: c.size ?? null, import_weight: c.import_weight ?? null, load: c.load ?? null }];
       // A gate in clears these (and dates reuse in Export), so put back the ones it had.
       const fields: Extract<Op, { type: 'update' }>['fields'] = {};
       if (c.reused_at || c.zone === 'export') fields.reused_at = c.reused_at;

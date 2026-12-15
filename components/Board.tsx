@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, type CollisionDetection, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
-import { BOARDS, DESTINATIONS, TAGS, isTag, TRAY, TRUCKS, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
+import { BOARDS, DESTINATIONS, LOADS, loadOf, type LoadKey, TAGS, isTag, TRAY, TRUCKS, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
 import { AT_RISK_DAYS, clockFor, fmtDateTime, tileDays, todayISO } from '@/lib/days';
 import { newOpId, type Me } from '@/lib/sync';
 import { stepFor, stillAsLeft, type UndoStep } from '@/lib/undo-steps';
@@ -70,6 +70,7 @@ export default function Board(p: Props) {
   const [hiddenCust, setHiddenCust] = usePref<string[]>('yard-hidden-cust', []);
   // Import until it's reused (from the containers sheet, or moved to Export); then Export.
   const [hiddenSides, setHiddenSides] = usePref<string[]>('yard-hidden-sides', []);
+  const [hiddenLoads, setHiddenLoads] = usePref<string[]>('yard-hidden-loads', []);
   const [coloursOff, setColoursOff] = usePref<string[]>('yard-colours-off', []);
   // Which Key & filters sections are dropped down (closed by default to keep the panel short).
   const [openGroups, setOpenGroups] = usePref<string[]>('yard-open-groups', []);
@@ -126,7 +127,7 @@ export default function Board(p: Props) {
 
   const B: BoardDef = BOARDS.find((b) => b.id === boardId)!;
   const onBoard = useMemo(() => p.containers.filter((c) => c.board === boardId), [p.containers, boardId]);
-  const shown = onBoard.filter((c) => !hiddenCust.includes(c.customer || 'None') && (!B.colourTags || !hiddenSides.includes(sideOf(c))));
+  const shown = onBoard.filter((c) => !hiddenCust.includes(c.customer || 'None') && (!B.colourTags || !hiddenSides.includes(sideOf(c))) && !hiddenLoads.includes(loadOf(c)));
   const H = hiddenCols[boardId] || [];
   const zones = B.zones.filter((z) => !H.includes(z.id));
   const inSlot = (zone: string, slot: string) => shown.filter((c) => c.zone === zone && c.slot === slot).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
@@ -276,7 +277,7 @@ export default function Board(p: Props) {
   const logRows = p.movements.filter((m) => m.board === boardId && (!q || m.container_id.includes(q) || custOf(m.container_id).toUpperCase().includes(q) || m.staff_name.toUpperCase().includes(q)));
   const place = (m: Movement, s: string | null) => (s ? placeLabel(m.board, s.split('/')[0], s.split('/')[1]) : '');
   const logText = (m: Movement) =>
-    m.action === 'gate-in' ? ['Gate in', place(m, m.to_place)] : m.action === 'gate-out' ? ['Gate out', `from ${place(m, m.from_place)}${m.detail ? ` · ${m.detail}` : ''}`] : m.action === 'update' ? ['Details changed', m.detail || ''] : [m.from_place ? `Moved from ${place(m, m.from_place)}` : 'Moved', place(m, m.to_place)];
+    m.action === 'gate-in' ? ['Gate in', place(m, m.to_place)] : m.action === 'gate-out' ? ['Gate out', `from ${place(m, m.from_place)}${m.detail ? ` · ${m.detail}` : ''}`] : m.action === 'update' ? ['Details changed', (m.detail || '').replace(/\bload:/g, 'full/empty:')] : [m.from_place ? `Moved from ${place(m, m.from_place)}` : 'Moved', place(m, m.to_place)];
 
   const drag = dragId ? byId.get(dragId) : null;
   const selected = sel ? byId.get(sel) : null;
@@ -353,6 +354,13 @@ export default function Board(p: Props) {
             ))}
           </Group>
           )}
+          <Group label="Full / Empty" open={openGroups.includes('loads')} flagged={hiddenLoads.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'loads'))}>
+            {(Object.keys(LOADS) as LoadKey[]).map((k) => (
+              <button key={k} className={`tg ld-${k}`} aria-pressed={!hiddenLoads.includes(k)} onClick={() => setHiddenLoads(toggle(hiddenLoads, k))}>
+                {LOADS[k].label} · {onBoard.filter((c) => loadOf(c) === k).length}
+              </button>
+            ))}
+          </Group>
           <Group label="Customers" open={openGroups.includes('cust')} flagged={hiddenCust.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'cust'))}>
             {custList.map((k) => (
               <button key={k} className="tg" aria-pressed={!hiddenCust.includes(k)} onClick={() => setHiddenCust(toggle(hiddenCust, k))}>
@@ -382,7 +390,7 @@ export default function Board(p: Props) {
           </TrayDrop>
           {p.me.canMove && <GateOutDrop />}
           <button className={`viewbtn ${viewOpen ? 'on' : ''}`} aria-expanded={viewOpen} aria-controls="view-panel" onClick={() => setViewOpen(!viewOpen)}>
-            Key &amp; filters {hiddenCust.length + H.length + coloursOff.length + hiddenSides.length ? '•' : ''}
+            Key &amp; filters {hiddenCust.length + H.length + coloursOff.length + hiddenSides.length + hiddenLoads.length ? '•' : ''}
           </button>
         </div>
 
@@ -600,7 +608,7 @@ type TileProps = { c: Container; colours: boolean; off: string[]; days: boolean;
 function TileView({ c, colours, off, days, today, className = '', ref, ...rest }: TileProps & { className?: string; ref?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
   const t = colours && isTag(c.tag) && !off.includes(c.tag) ? TAGS[c.tag] : null;
   return (
-    <div ref={ref} className={`c ${days ? `side-${sideOf(c)}` : ''} ${className}`} style={{ background: t?.bg ?? 'var(--plain-bg)', color: t?.fg ?? 'var(--plain-fg)' }} {...rest}>
+    <div ref={ref} className={`c ${days ? `side-${sideOf(c)}` : ''} load-${loadOf(c)} ${className}`} style={{ background: t?.bg ?? 'var(--plain-bg)', color: t?.fg ?? 'var(--plain-fg)' }} {...rest}>
       <b>{c.id}</b>
       <span className="cr">
         <span>{c.customer || ''}</span>
