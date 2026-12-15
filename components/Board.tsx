@@ -8,6 +8,7 @@ import type { Container, Movement, Op } from '@/lib/types';
 import type { SyncStatus } from './App';
 import Sheet from './Sheet';
 import GateIn from './GateIn';
+import SheetSync from './SheetSync';
 
 export type Toast = { key: string; text: string; bad?: boolean; ms?: number; action?: { label: string; run: () => void } };
 
@@ -67,6 +68,7 @@ export default function Board(p: Props) {
   const [coloursOff, setColoursOff] = usePref<string[]>('yard-colours-off', []);
   const [lq, setLq] = useState('');
   const [viewOpen, setViewOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [logAll, setLogAll] = useState(false);
   const lastDrag = useRef(0);
   const today = todayISO();
@@ -264,6 +266,12 @@ export default function Board(p: Props) {
             ))}
             {H.length > 0 && <button className="tg" onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: [] })}>Show all</button>}
           </div>
+          {p.me.canMove && boardId === 'import-export' && (
+            <div className="vrow">
+              <span className="vl">Sheet</span>
+              <button className="tg" onClick={() => setSheetOpen(true)}>Update from containers sheet</button>
+            </div>
+          )}
         </div>
         )}
 
@@ -361,6 +369,7 @@ export default function Board(p: Props) {
           }}
         />
       )}
+      {sheetOpen && <SheetSync onClose={() => setSheetOpen(false)} onDone={() => p.toast({ text: 'Board updated from the containers sheet' })} />}
       {confirmOut && (
         <div className="modal-wrap" onClick={(e) => e.target === e.currentTarget && setConfirmOut(null)}>
           <div className="modal" role="alertdialog" aria-label="Confirm gate out">

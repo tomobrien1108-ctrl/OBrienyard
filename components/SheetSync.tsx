@@ -1,0 +1,85 @@
+'use client';
+import { useState } from 'react';
+
+type Summary = { added: number; moved: number; updated: number; skippedOld: number; completeStillOnBoard: string[]; failed?: number };
+
+export default function SheetSync({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<Summary | null>(null);
+  const [result, setResult] = useState<Summary | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function send(f: File, dryRun: boolean) {
+    setBusy(true);
+    setErr('');
+    try {
+      const fd = new FormData();
+      fd.append('file', f);
+      const r = await fetch(`/api/sheet-sync${dryRun ? '?preview=1' : ''}`, { method: 'POST', body: fd });
+      const d = await r.json();
+      if (!r.ok) return setErr(d.error || 'Something went wrong.');
+      if (dryRun) setPreview(d);
+      else {
+        setResult(d);
+        onDone();
+      }
+    } catch {
+      setErr('No signal. Updating from the sheet needs signal.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const lines = (s: Summary) => (
+    <ul className="lp" style={{ textAlign: 'left', fontSize: 16 }}>
+      <li>{s.added} new container{s.added === 1 ? '' : 's'} added</li>
+      <li>{s.moved} moved along (vessel → MIT → To place)</li>
+      <li>{s.updated} with ETA, line or customer changed</li>
+      {s.completeStillOnBoard.length > 0 && <li>{s.completeStillOnBoard.length} marked COMPLETE in the sheet but still on the board: {s.completeStillOnBoard.slice(0, 8).join(', ')}{s.completeStillOnBoard.length > 8 ? '…' : ''}. Gate them out if they've gone.</li>}
+      {s.failed ? <li>{s.failed} couldn&apos;t be applied</li> : null}
+    </ul>
+  );
+
+  return (
+    <div className="modal-wrap" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-label="Update from the containers sheet">
+        <h2>Update from the containers sheet</h2>
+        {!result && (
+          <>
+            <p className="lp" style={{ fontSize: 15 }}>Choose the latest CONTAINERS 2026 workbook. Containers staff have already put in the yard stay where they are.</p>
+            <input
+              type="file"
+              accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="inp"
+              style={{ height: 'auto', padding: 12, fontSize: 16, textTransform: 'none' }}
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                setFile(f);
+                setPreview(null);
+                if (f) send(f, true);
+              }}
+            />
+            {busy && <p className="lp">Reading…</p>}
+            {preview && lines(preview)}
+          </>
+        )}
+        {result && (
+          <>
+            <p className="lp">Board updated.</p>
+            {lines(result)}
+          </>
+        )}
+        <p className="err" role="alert">{err}</p>
+        <div className="btns">
+          <button onClick={onClose}>{result ? 'Done' : 'Cancel'}</button>
+          {!result && (
+            <button className="primary" disabled={!file || !preview || busy || preview.added + preview.moved + preview.updated === 0} onClick={() => file && send(file, false)}>
+              Update board
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

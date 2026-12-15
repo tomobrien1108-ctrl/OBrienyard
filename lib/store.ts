@@ -15,6 +15,8 @@ export interface Store {
   checkPin(staffId: string, pin: string): Promise<{ ok: true; staff: Staff } | { ok: false; error: 'locked' | 'wrong' }>;
   getState(): Promise<BoardState>;
   apply(op: Op, staffName: string): Promise<OpResult>;
+  // Containers gated out on the board (id + ETA of that trip), so the sheet doesn't add them back.
+  gatedOut(): Promise<{ id: string; eta: string | null }[]>;
 }
 
 function normalise(op: Op): Op {
@@ -70,6 +72,12 @@ class SupabaseStore implements Store {
     if (c.error) throw c.error;
     if (m.error) throw m.error;
     return { containers: c.data as Container[], movements: m.data as Movement[], demo: false };
+  }
+
+  async gatedOut() {
+    const { data, error } = await this.db.from('containers').select('id,eta').eq('active', false).limit(20000);
+    if (error) throw error;
+    return data as { id: string; eta: string | null }[];
   }
 
   async apply(raw: Op, staffName: string): Promise<OpResult> {
@@ -128,6 +136,10 @@ class MemoryStore implements Store {
       movements: [...this.movements].sort((a, b) => b.at.localeCompare(a.at)).slice(0, LOG_LIMIT),
       demo: true,
     };
+  }
+
+  async gatedOut() {
+    return [...this.containers.values()].filter((c) => !c.active).map((c) => ({ id: c.id, eta: c.eta }));
   }
 
   async apply(raw: Op, staff: string): Promise<OpResult> {
