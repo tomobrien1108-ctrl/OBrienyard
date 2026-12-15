@@ -1,0 +1,451 @@
+'use client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { DndContext, DragOverlay, pointerWithin, rectIntersection, type CollisionDetection, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import { BOARDS, TAGS, TRAY, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
+import { clockFor, fmtDateTime, tileDays, todayISO } from '@/lib/days';
+import { newOpId, type Me } from '@/lib/sync';
+import type { Container, Movement, Op } from '@/lib/types';
+import type { SyncStatus } from './App';
+import Sheet from './Sheet';
+import GateIn from './GateIn';
+
+export type Toast = { key: string; text: string; bad?: boolean; ms?: number; action?: { label: string; run: () => void } };
+
+type Props = {
+  me: Me;
+  demo: boolean;
+  containers: Container[];
+  movements: Movement[];
+  pendingIds: Set<string>;
+  queued: number;
+  status: SyncStatus;
+  lastSync: string;
+  enqueue: (op: Op) => void;
+  sun: boolean;
+  toggleSun: () => void;
+  signOut: () => void;
+  toasts: Toast[];
+  toast: (t: Omit<Toast, 'key'>) => void;
+  dismiss: (key: string) => void;
+  logo: string;
+};
+
+function usePref<T>(key: string, initial: T) {
+  const [v, setV] = useState<T>(initial);
+  useEffect(() => {
+    try {
+      const s = localStorage.getItem(key);
+      if (s) setV(JSON.parse(s));
+    } catch {}
+  }, [key]);
+  const set = (n: T) => {
+    setV(n);
+    try {
+      localStorage.setItem(key, JSON.stringify(n));
+    } catch {}
+  };
+  return [v, set] as const;
+}
+
+// Drop where the finger is; if the finger is between boxes, use whatever the dragged tile overlaps most.
+const collision: CollisionDetection = (args) => {
+  const hits = pointerWithin(args);
+  return hits.length ? hits : rectIntersection(args);
+};
+
+const dropId = (board: string, zone: string, slot: string) => `drop|${board}|${zone}|${slot}`;
+
+export default function Board(p: Props) {
+  const [boardId, setBoardId] = useState('import-export');
+  const [sel, setSel] = useState<string | null>(null);
+  const [gateIn, setGateIn] = useState(false);
+  const [confirmOut, setConfirmOut] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [hit, setHit] = useState<string | null>(null);
+  const [hiddenCols, setHiddenCols] = usePref<Record<string, string[]>>('yard-hidden-cols', {});
+  const [hiddenCust, setHiddenCust] = usePref<string[]>('yard-hidden-cust', []);
+  const [coloursOff, setColoursOff] = usePref<string[]>('yard-colours-off', []);
+  const [lq, setLq] = useState('');
+  const [viewOpen, setViewOpen] = useState(false);
+  const [logAll, setLogAll] = useState(false);
+  const lastDrag = useRef(0);
+  const today = todayISO();
+
+  useEffect(() => {
+    const route = () => {
+      const h = location.hash.slice(1);
+      setBoardId(BOARDS.some((b) => b.id === h) ? h : 'import-export');
+    };
+    route();
+    addEventListener('hashchange', route);
+    return () => removeEventListener('hashchange', route);
+  }, []);
+
+  const B: BoardDef = BOARDS.find((b) => b.id === boardId)!;
+  const onBoard = useMemo(() => p.containers.filter((c) => c.board === boardId), [p.containers, boardId]);
+  const shown = onBoard.filter((c) => !hiddenCust.includes(c.customer || 'None'));
+  const H = hiddenCols[boardId] || [];
+  const zones = B.zones.filter((z) => !H.includes(z.id));
+  const inSlot = (zone: string, slot: string) => shown.filter((c) => c.zone === zone && c.slot === slot).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+  const tray = shown.filter((c) => c.zone === TRAY.zone || !findZone(boardId, c.zone));
+  const byId = useMemo(() => new Map(p.containers.map((c) => [c.id, c])), [p.containers]);
+
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // Hold for a moment before dragging, so a quick swipe still scrolls the page.
+    useSensor(TouchSensor, { activationConstraint: { delay: 140, tolerance: 12 } })
+  );
+
+  function move(c: Container, zone: string, slot: string, opts: { undo?: boolean } = {}) {
+    const z = findZone(c.board, zone);
+    if (z?.capacity != null) {
+      const n = p.containers.filter((x) => x.board === c.board && x.zone === zone && x.slot === slot && x.id !== c.id).length;
+      if (n >= z.capacity) {
+        p.toast({ text: `${placeLabel(c.board, zone, slot)} already has a container in it.`, bad: true });
+        return;
+      }
+    }
+    const from = { zone: c.zone, slot: c.slot };
+    p.enqueue({ opId: newOpId(), at: new Date().toISOString(), type: 'move', container: c.id, board: c.board, zone, slot });
+    if (navigator.vibrate) navigator.vibrate(30);
+    setHit(c.id);
+    setTimeout(() => setHit((h) => (h === c.id ? null : h)), 1200);
+    if (!opts.undo)
+      p.toast({
+        text: `${c.id} moved to ${placeLabel(c.board, zone, slot)}`,
+        action: { label: 'Undo', run: () => move({ ...c, zone, slot }, from.zone, from.slot, { undo: true }) },
+      });
+  }
+
+  function onDragStart(e: DragStartEvent) {
+    setDragId(String(e.active.id));
+    if (navigator.vibrate) navigator.vibrate(15);
+  }
+  function onDragEnd(e: DragEndEvent) {
+    setDragId(null);
+    lastDrag.current = Date.now();
+    const c = byId.get(String(e.active.id));
+    const over = e.over?.id ? String(e.over.id) : null;
+    if (!c || !over) return;
+    if (over === 'gateout') return setConfirmOut(c.id);
+    if (over === 'tray') return c.zone === TRAY.zone ? undefined : move(c, TRAY.zone, TRAY.slot);
+    const [, board, zone, slot] = over.split('|');
+    if (board !== c.board || (zone === c.zone && slot === c.slot)) return;
+    move(c, zone, slot);
+  }
+
+  function open(id: string) {
+    if (Date.now() - lastDrag.current < 300) return;
+    setSel(id);
+  }
+
+  function doGateOut(id: string) {
+    p.enqueue({ opId: newOpId(), at: new Date().toISOString(), type: 'gate-out', container: id });
+    setConfirmOut(null);
+    setSel(null);
+    p.toast({ text: `${id} gated out` });
+  }
+
+  // ---- Stats ----
+  const zc = (z: string) => onBoard.filter((c) => c.zone === z).length;
+  let tiles: [string, string | number, string][];
+  if (boardId === 'import-export') {
+    let near = 0,
+      over = 0;
+    for (const c of onBoard) {
+      if (c.zone === 'on-vessel') continue;
+      const k = clockFor(c, today);
+      if (k.level === 'over') over++;
+      else if (k.level === 'near') near++;
+    }
+    const docks = findZone(boardId, 'dock')!.slots;
+    const used = docks.filter((s) => onBoard.some((c) => c.zone === 'dock' && c.slot === s.id)).length;
+    tiles = [
+      ['Containers in yard', zc('import') + zc('dock') + zc('empty') + zc('export') + zc(TRAY.zone), 'var(--accent)'],
+      ['On vessel', zc('on-vessel'), 'var(--accent)'],
+      ['Imports at MIT', zc('mit'), 'var(--accent)'],
+      ['Exports', zc('export'), 'var(--accent)'],
+      ['At customer', zc('at-customer'), 'var(--accent)'],
+      ['Docks in use', `${used}/${docks.length}`, 'var(--accent)'],
+      ['Free days near end', near, near ? 'var(--warn)' : 'var(--ok)'],
+      ['Over free days', over, over ? 'var(--bad)' : 'var(--ok)'],
+      ['To dehire', onBoard.filter((c) => c.tag === 'dehire').length, 'var(--bad)'],
+    ];
+  } else tiles = B.zones.map((z) => [z.name, zc(z.id), 'var(--accent)']);
+
+  const custList = [...new Set(onBoard.map((c) => c.customer || 'None'))].sort((a, b) => (a === 'None' ? 1 : b === 'None' ? -1 : a.localeCompare(b)));
+  const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+
+  // ---- Log ----
+  const q = lq.replace(/\s/g, '').toUpperCase();
+  const custOf = (id: string) => byId.get(id)?.customer || '';
+  const logRows = p.movements.filter((m) => m.board === boardId && (!q || m.container_id.includes(q) || custOf(m.container_id).toUpperCase().includes(q) || m.staff_name.toUpperCase().includes(q)));
+  const place = (m: Movement, s: string | null) => (s ? placeLabel(m.board, s.split('/')[0], s.split('/')[1]) : '');
+  const logText = (m: Movement) =>
+    m.action === 'gate-in' ? ['Gate in', place(m, m.to_place)] : m.action === 'gate-out' ? ['Gate out', `from ${place(m, m.from_place)}`] : m.action === 'update' ? ['Details changed', m.detail || ''] : [m.from_place ? `Moved from ${place(m, m.from_place)}` : 'Moved', place(m, m.to_place)];
+
+  const drag = dragId ? byId.get(dragId) : null;
+  const selected = sel ? byId.get(sel) : null;
+  const syncText = p.status === 'offline' ? (p.queued ? `No signal · ${p.queued} waiting` : 'No signal') : p.queued ? `Sending ${p.queued}…` : p.status === 'error' ? 'Server problem, retrying' : 'All saved';
+
+  const tile = (c: Container) => (
+    <Tile key={c.id} c={c} colours={B.colourTags} off={coloursOff} days={B.dayCounts} today={today} canMove={p.me.canMove} pending={p.pendingIds.has(c.id)} hit={hit === c.id} onOpen={open} />
+  );
+
+  return (
+    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)} autoScroll={{ threshold: { x: 0, y: 0.1 }, acceleration: 8 }}>
+      <header className="hdr">
+        <div className="brand">
+          <img src={p.logo} alt="O'Brien Logistics" />
+          <span>YARD</span>
+        </div>
+        <nav className="tabs" aria-label="Boards">
+          {BOARDS.map((b) => (
+            <button key={b.id} className="tab" aria-current={b.id === boardId ? 'page' : undefined} onClick={() => (location.hash = b.id)}>
+              {b.name}
+            </button>
+          ))}
+        </nav>
+        <div className="sp" />
+        <div className={`sync ${p.status === 'offline' || p.status === 'error' ? 'off' : p.queued ? 'wait' : ''}`} role="status" title={`Last updated ${fmtDateTime(p.lastSync)}`}>
+          <i />
+          {syncText}
+        </div>
+        <button className={`hbtn ${p.sun ? 'on' : ''}`} onClick={p.toggleSun} aria-pressed={p.sun}>
+          ☀ Sunlight
+        </button>
+        <span className="who">{p.me.name}{p.me.canMove ? '' : ' (view only)'}</span>
+        <button className="hbtn" onClick={p.signOut}>Sign out</button>
+      </header>
+      {p.demo && <div className="demo-banner">Demo mode: sample data, not connected to the database. Changes reset when the server restarts.</div>}
+
+      <div className="wrap">
+        <div className="stats" aria-label="Today's numbers">
+          {tiles.map(([l, n, col]) => (
+            <div className="st" key={l}>
+              <div className="sl">{l}</div>
+              <div className="sn" style={{ color: col }}>{n}</div>
+            </div>
+          ))}
+        </div>
+
+        {viewOpen && (
+        <div className="view" id="view-panel">
+          {B.colourTags && (
+            <div className="vrow">
+              <span className="vl">Loading</span>
+              {(Object.keys(TAGS) as TagKey[]).map((k) => {
+                const isOff = coloursOff.includes(k);
+                return (
+                  <button key={k} className="tg" aria-pressed={!isOff} onClick={() => setColoursOff(toggle(coloursOff, k))} style={isOff ? undefined : { background: TAGS[k].bg, color: TAGS[k].fg, borderColor: TAGS[k].bg }}>
+                    {TAGS[k].label} · {onBoard.filter((c) => c.tag === k).length}
+                  </button>
+                );
+              })}
+              <button className="tg" onClick={() => setColoursOff(coloursOff.length === 4 ? [] : Object.keys(TAGS))}>
+                {coloursOff.length === 4 ? 'Colours on' : 'Colours off'}
+              </button>
+            </div>
+          )}
+          <div className="vrow">
+            <span className="vl">Customers</span>
+            {custList.map((k) => (
+              <button key={k} className="tg" aria-pressed={!hiddenCust.includes(k)} onClick={() => setHiddenCust(toggle(hiddenCust, k))}>
+                {k} · {onBoard.filter((c) => (c.customer || 'None') === k).length}
+              </button>
+            ))}
+          </div>
+          <div className="vrow">
+            <span className="vl">Columns</span>
+            {B.zones.map((z) => (
+              <button key={z.id} className="tg" aria-pressed={!H.includes(z.id)} onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: toggle(H, z.id) })}>
+                {z.name}
+              </button>
+            ))}
+            {H.length > 0 && <button className="tg" onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: [] })}>Show all</button>}
+          </div>
+        </div>
+        )}
+
+        <div className="actions">
+          {p.me.canMove && (
+            <button className="big" onClick={() => setGateIn(true)}>
+              + Gate in
+            </button>
+          )}
+          <TrayDrop canMove={p.me.canMove}>
+            <span className="vl">To place{tray.length ? ` (${tray.length})` : ''}:</span>
+            {tray.length ? tray.map(tile) : <span className="vl">{p.me.canMove ? 'Nothing waiting. New gate-ins land here, drag them to their spot.' : 'Nothing waiting.'}</span>}
+          </TrayDrop>
+          {p.me.canMove && <GateOutDrop />}
+          <button className={`viewbtn ${viewOpen ? 'on' : ''}`} aria-expanded={viewOpen} aria-controls="view-panel" onClick={() => setViewOpen(!viewOpen)}>
+            Key &amp; filters {hiddenCust.length + H.length + coloursOff.length ? '•' : ''}
+          </button>
+        </div>
+
+        <main className="board" style={{ gridTemplateColumns: `repeat(${Math.max(zones.length, 1)}, minmax(0, 1fr))` }}>
+          {zones.length === 0 && <p className="note">All columns are hidden. Tap “Key & filters” to show them.</p>}
+          {zones.map((z) => {
+            const n = shown.filter((c) => c.zone === z.id).length;
+            const sub = z.list ? `${n} container${n === 1 ? '' : 's'}` : `${z.slots.filter((s) => inSlot(z.id, s.id).length).length}/${z.slots.length} in use`;
+            return (
+              <section className="col" key={z.id}>
+                <div className="head">
+                  <h2>{z.name}</h2>
+                  <div>{sub}</div>
+                </div>
+                {z.slots.map((s) => {
+                  const cs = inSlot(z.id, s.id);
+                  return (
+                    <Slot key={s.id} id={dropId(boardId, z.id, s.id)} zone={z} full={z.capacity != null && onBoard.filter((c) => c.zone === z.id && c.slot === s.id && c.id !== dragId).length >= z.capacity} dragging={!!dragId} isEmpty={!cs.length}>
+                      {(z.slots.length > 1 || !z.list) && <div className="lbl">{s.label}</div>}
+                      {cs.length ? cs.map(tile) : <div className="empty">Empty</div>}
+                    </Slot>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </main>
+        {B.note && <p className="note">{B.note}</p>}
+
+        <section className="log">
+          <div className="loghead">
+            <h2>Movement log</h2>
+            <input className="inp" value={lq} onChange={(e) => setLq(e.target.value)} placeholder="Filter by container, customer or name" aria-label="Filter the movement log" />
+          </div>
+          {logRows.length ? (
+            <>
+              <table>
+                <thead>
+                  <tr><th>When</th><th>Container</th><th>Movement</th><th>Where</th><th>Customer</th><th>Who</th></tr>
+                </thead>
+                <tbody>
+                  {(logAll ? logRows : logRows.slice(0, 25)).map((m) => {
+                    const [what, where] = logText(m);
+                    return (
+                      <tr key={m.id}>
+                        <td className="w">{fmtDateTime(m.at)}</td>
+                        <td>{byId.has(m.container_id) ? <button className="lk" onClick={() => setSel(m.container_id)}>{m.container_id}</button> : m.container_id}</td>
+                        <td>{what}</td>
+                        <td>{where}</td>
+                        <td>{custOf(m.container_id)}</td>
+                        <td>{m.staff_name}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {logRows.length > 25 && <button className="more" onClick={() => setLogAll(!logAll)}>{logAll ? 'Show fewer' : `Show all ${logRows.length} movements`}</button>}
+            </>
+          ) : (
+            <p className="note">{p.movements.length ? 'No movements match.' : 'No movements yet. Every move is logged here automatically.'}</p>
+          )}
+        </section>
+      </div>
+
+      <DragOverlay dropAnimation={null}>{drag ? <TileView c={drag} colours={B.colourTags} off={coloursOff} days={B.dayCounts} today={today} className="overlay" /> : null}</DragOverlay>
+
+      {selected && (
+        <Sheet c={selected} board={B} movements={p.movements.filter((m) => m.container_id === selected.id)} canMove={p.me.canMove} enqueue={p.enqueue} onClose={() => setSel(null)} onGateOut={() => setConfirmOut(selected.id)} />
+      )}
+      {gateIn && (
+        <GateIn
+          board={B}
+          existing={new Set(p.containers.map((c) => c.id))}
+          onCancel={() => setGateIn(false)}
+          onSave={(op) => {
+            p.enqueue(op);
+            setGateIn(false);
+            p.toast({ text: `${op.container} gated in to ${placeLabel(op.board, op.zone, op.slot)}${op.zone === TRAY.zone ? '. Drag it to its spot.' : ''}` });
+          }}
+        />
+      )}
+      {confirmOut && (
+        <div className="modal-wrap" onClick={(e) => e.target === e.currentTarget && setConfirmOut(null)}>
+          <div className="modal" role="alertdialog" aria-label="Confirm gate out">
+            <h2>Gate out {confirmOut}?</h2>
+            <p className="lp">It comes off the board. Its history stays in the movement log.</p>
+            <div className="btns">
+              <button onClick={() => setConfirmOut(null)}>Cancel</button>
+              <button className="bad" onClick={() => doGateOut(confirmOut)}>Gate out</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="toasts" aria-live="polite">
+        {p.toasts.map((t) => (
+          <div key={t.key} className={`toast ${t.bad ? 'bad' : ''}`}>
+            <span>{t.text}</span>
+            {t.action && (
+              <button onClick={() => { t.action!.run(); p.dismiss(t.key); }}>{t.action.label}</button>
+            )}
+            <button className="plain" onClick={() => p.dismiss(t.key)} aria-label="Dismiss">✕</button>
+          </div>
+        ))}
+      </div>
+    </DndContext>
+  );
+}
+
+function Slot({ id, zone, full, dragging, isEmpty, children }: { id: string; zone: ZoneDef; full: boolean; dragging: boolean; isEmpty: boolean; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  const cls = ['box', zone.list ? 'list' : '', zone.slim ? 'slim' : '', isEmpty ? 'is-empty' : '', isOver ? (full ? 'full' : 'over') : '', dragging && full && isOver ? 'full' : ''].join(' ');
+  return (
+    <div ref={setNodeRef} className={cls}>
+      {children}
+    </div>
+  );
+}
+
+function TrayDrop({ canMove, children }: { canMove: boolean; children: React.ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: 'tray', disabled: !canMove });
+  return (
+    <div ref={setNodeRef} className={`tray ${isOver ? 'over' : ''}`}>
+      {children}
+    </div>
+  );
+}
+
+function GateOutDrop() {
+  const { setNodeRef, isOver } = useDroppable({ id: 'gateout' });
+  return (
+    <div ref={setNodeRef} className={`gateout ${isOver ? 'over' : ''}`}>
+      Drag here to gate out
+    </div>
+  );
+}
+
+type TileProps = { c: Container; colours: boolean; off: string[]; days: boolean; today: string };
+
+function TileView({ c, colours, off, days, today, className = '', ref, ...rest }: TileProps & { className?: string; ref?: React.Ref<HTMLDivElement> } & React.HTMLAttributes<HTMLDivElement>) {
+  const t = colours && c.tag && !off.includes(c.tag) ? TAGS[c.tag] : null;
+  return (
+    <div ref={ref} className={`c ${className}`} style={{ background: t?.bg ?? 'var(--plain-bg)', color: t?.fg ?? 'var(--plain-fg)' }} {...rest}>
+      <b>{c.id}</b>
+      <span className="cr">
+        <span>{c.customer || ''}</span>
+        <span>{days ? tileDays(c, today) : ''}</span>
+      </span>
+      <small>{c.line || ''}</small>
+    </div>
+  );
+}
+
+function Tile({ canMove, pending, hit, onOpen, ...v }: TileProps & { canMove: boolean; pending: boolean; hit: boolean; onOpen: (id: string) => void }) {
+  const { setNodeRef, listeners, attributes, isDragging } = useDraggable({ id: v.c.id, disabled: !canMove });
+  return (
+    <TileView
+      {...v}
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      role="button"
+      aria-label={`${v.c.id}${v.c.customer ? ', ' + v.c.customer : ''}. Tap for details${canMove ? ', hold and drag to move' : ''}.`}
+      className={[isDragging ? 'dragging' : '', pending ? 'pending' : '', hit ? 'hit' : ''].join(' ')}
+      onClick={() => onOpen(v.c.id)}
+      onKeyDown={(e) => e.key === 'Enter' && onOpen(v.c.id)}
+    />
+  );
+}

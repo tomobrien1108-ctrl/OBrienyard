@@ -1,0 +1,50 @@
+# O'Brien Yard Board
+
+Live container movement board for the Somerton yard. Staff sign in with their name and a 4-digit PIN, then **drag containers** between columns and slots. Every move is logged with who did it and when.
+
+Built for a tablet out in the yard: landscape layout, big glove-friendly targets, a one-tap **Sunlight** mode (high contrast), and moves keep working with no signal. They're saved on the tablet and sent when signal comes back.
+
+## What it does
+
+- **Two boards:** Import/Export Containers and Interstate Containers (Interstate columns are placeholders until confirmed).
+- **Drag and drop:** hold a container for a moment, then drag it to a slot. Docks take one container each. Every move shows an **Undo** button for a few seconds.
+- **Gate in:** the `+ Gate in` button. New containers land in "To place", then get dragged to their spot (or pick the spot straight away).
+- **Gate out:** drag a container onto "Drag here to gate out", or open it and tap Gate out. You're always asked to confirm.
+- **Tap a container** for its details: customer (Mars/GEO), loading week colour, shipping line, ETA, free-day count (GEO 7, OOCL 28, others 21, from ETA), days at export after reuse, and its full movement history.
+- **Movement log** under the board, filterable by container, customer or person.
+- **Key & filters:** turn loading colours off, hide customers, hide columns. Remembered on each device.
+- **Offline:** the sync box in the header shows "All saved", "Sending…", or "No signal · N waiting". If a queued move can't be applied (for example someone else filled that dock first) you get a message and the board shows where the container really is.
+- **View-only staff** can see everything but can't move anything.
+
+## Running it
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+```
+
+With no database settings it runs in **demo mode**: sample containers from the mockup, every PIN is `1234`, and changes reset when the server restarts.
+
+## Going live (Vercel + Supabase, Sydney)
+
+1. **Supabase:** create a project in the Sydney region. In SQL Editor, run `supabase/schema.sql`.
+2. **Vercel:** import this GitHub repo. Under Settings > Environment Variables add:
+   - `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (Supabase > Project Settings > API)
+   - `SESSION_SECRET`: any long random string (`openssl rand -hex 32`)
+
+   `vercel.json` already pins the server to Sydney (`syd1`).
+3. **Staff:** for each person, `node scripts/set-pin.mjs "Name" 1234` (add `--view` for view only). Needs the two Supabase values in your environment.
+4. **Containers:** `node scripts/import-workbook.mjs "CONTAINERS 2026 SOMERTON.xlsx"` shows a preview (`import-output/preview.csv`). Add `--apply` to load them. Containers already in the yard land in "To place" because the workbook doesn't say which bay; drag them into place on day one.
+5. On the tablet, open the web address and use **Add to Home Screen** so it opens full screen.
+
+## Changing the layout
+
+Columns, slots, dock limits, colours and free days are all in `lib/config.ts`.
+
+## How it's built
+
+- Next.js (App Router) on Vercel. The browser only talks to this app's own API; the database key never leaves the server.
+- Supabase Postgres. Every change goes through one database function (`apply_op`) so moves are all-or-nothing, a dock can't get two containers, and a move resent after a signal drop is only logged once.
+- PINs are hashed (bcrypt). Five wrong PINs lock that name for 5 minutes. Sign-in lasts one 14-hour shift.
+- Drag and drop: `@dnd-kit/core` with a short hold before dragging, so a normal swipe still scrolls.
+- Offline: changes queue in the browser's storage and the last board is cached; a small service worker keeps the page opening with no signal.

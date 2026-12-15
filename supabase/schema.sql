@@ -1,0 +1,153 @@
+-- O'Brien yard board database. Run this once in Supabase > SQL Editor.
+-- The app talks to the database only from the server (service role key), so
+-- row level security is switched on with no policies: the public anon key can read nothing.
+
+create table if not exists staff (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  pin_hash text not null,
+  can_move boolean not null default true,
+  active boolean not null default true,
+  failed_attempts int not null default 0,
+  locked_until timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists containers (
+  id text primary key,                 -- container number, e.g. OOCU6323280
+  board text not null,
+  zone text not null,
+  slot text not null,
+  customer text,
+  line text,
+  tag text check (tag in ('this', 'next', 'last', 'dehire')),
+  eta date,
+  reused_at date,
+  notes text,
+  active boolean not null default true, -- false once gated out
+  updated_at timestamptz not null default now(),
+  updated_by text
+);
+create index if not exists containers_active_idx on containers (active);
+
+create table if not exists movements (
+  id bigint generated always as identity primary key,
+  op_id uuid not null unique,          -- from the device, so a retried offline move is only saved once
+  container_id text not null,
+  board text not null,
+  action text not null check (action in ('gate-in', 'move', 'gate-out', 'update')),
+  from_place text,                     -- "zone/slot"
+  to_place text,
+  detail text,
+  staff_name text not null,
+  at timestamptz not null,             -- when it happened on the device
+  received_at timestamptz not null default now()
+);
+create index if not exists movements_at_idx on movements (at desc);
+create index if not exists movements_container_idx on movements (container_id, at desc);
+
+alter table staff enable row level security;
+alter table containers enable row level security;
+alter table movements enable row level security;
+
+-- Applies one change from a device, all or nothing. Returns {"ok":true} or {"ok":false,"error":"..."}.
+-- p_capacity: max containers in the target slot (null = no limit). Checked by the app against lib/config.ts.
+create or replace function apply_op(p_op jsonb, p_staff text, p_capacity int default null)
+returns jsonb
+language plpgsql
+as $$
+declare
+  v_type text := p_op->>'type';
+  v_id text := upper(regexp_replace(p_op->>'container', '\s', '', 'g'));
+  v_op uuid := (p_op->>'opId')::uuid;
+  v_at timestamptz := coalesce((p_op->>'at')::timestamptz, now());
+  c containers%rowtype;
+  v_from text;
+  v_to text;
+  v_count int;
+  v_exists boolean;
+  v_detail text;
+  f jsonb;
+begin
+  -- Already applied (the device retried)? Then it's a success.
+  if exists (select 1 from movements where op_id = v_op) then
+    return jsonb_build_object('ok', true, 'duplicate', true);
+  end if;
+
+  -- Stop two moves to the same container from racing.
+  perform pg_advisory_xact_lock(hashtext(v_id));
+  select * into c from containers where id = v_id for update;
+  v_exists := found;
+
+  if v_type in ('gate-in', 'move') then
+    v_to := (p_op->>'zone') || '/' || (p_op->>'slot');
+    if p_capacity is not null then
+      select count(*) into v_count from containers
+        where active and board = p_op->>'board' and zone = p_op->>'zone' and slot = p_op->>'slot' and id <> v_id;
+      if v_count >= p_capacity then
+        return jsonb_build_object('ok', false, 'error', 'slot-full');
+      end if;
+    end if;
+  end if;
+
+  if v_type = 'gate-in' then
+    if v_exists and c.active then
+      return jsonb_build_object('ok', false, 'error', 'already-in-yard');
+    end if;
+    insert into containers (id, board, zone, slot, customer, line, tag, eta, reused_at, notes, active, updated_at, updated_by)
+    values (v_id, p_op->>'board', p_op->>'zone', p_op->>'slot', nullif(p_op->>'customer', ''), nullif(p_op->>'line', ''),
+            nullif(p_op->>'tag', ''), nullif(p_op->>'eta', '')::date,
+            case when p_op->>'zone' = 'export' then v_at::date end, null, true, now(), p_staff)
+    on conflict (id) do update set board = excluded.board, zone = excluded.zone, slot = excluded.slot,
+      customer = excluded.customer, line = excluded.line, tag = excluded.tag, eta = excluded.eta,
+      reused_at = excluded.reused_at, notes = null, active = true, updated_at = now(), updated_by = p_staff;
+    insert into movements (op_id, container_id, board, action, from_place, to_place, staff_name, at)
+    values (v_op, v_id, p_op->>'board', 'gate-in', null, v_to, p_staff, v_at);
+
+  elsif v_type = 'move' then
+    if not v_exists or not c.active then
+      return jsonb_build_object('ok', false, 'error', 'not-found');
+    end if;
+    v_from := c.zone || '/' || c.slot;
+    if v_from = v_to and c.board = p_op->>'board' then
+      return jsonb_build_object('ok', true, 'noop', true);
+    end if;
+    update containers set board = p_op->>'board', zone = p_op->>'zone', slot = p_op->>'slot',
+      reused_at = case when p_op->>'zone' = 'export' and reused_at is null then v_at::date else reused_at end,
+      updated_at = now(), updated_by = p_staff
+    where id = v_id;
+    insert into movements (op_id, container_id, board, action, from_place, to_place, staff_name, at)
+    values (v_op, v_id, p_op->>'board', 'move', v_from, v_to, p_staff, v_at);
+
+  elsif v_type = 'gate-out' then
+    if not v_exists or not c.active then
+      return jsonb_build_object('ok', false, 'error', 'not-found');
+    end if;
+    update containers set active = false, updated_at = now(), updated_by = p_staff where id = v_id;
+    insert into movements (op_id, container_id, board, action, from_place, to_place, staff_name, at)
+    values (v_op, v_id, c.board, 'gate-out', c.zone || '/' || c.slot, null, p_staff, v_at);
+
+  elsif v_type = 'update' then
+    if not v_exists or not c.active then
+      return jsonb_build_object('ok', false, 'error', 'not-found');
+    end if;
+    f := coalesce(p_op->'fields', '{}'::jsonb);
+    update containers set
+      customer = case when f ? 'customer' then nullif(f->>'customer', '') else customer end,
+      line = case when f ? 'line' then nullif(f->>'line', '') else line end,
+      tag = case when f ? 'tag' then nullif(f->>'tag', '') else tag end,
+      eta = case when f ? 'eta' then nullif(f->>'eta', '')::date else eta end,
+      notes = case when f ? 'notes' then nullif(f->>'notes', '') else notes end,
+      updated_at = now(), updated_by = p_staff
+    where id = v_id;
+    select string_agg(key || ': ' || coalesce(nullif(value #>> '{}', ''), '(none)'), ', ') into v_detail from jsonb_each(f);
+    insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
+    values (v_op, v_id, c.board, 'update', null, null, v_detail, p_staff, v_at);
+
+  else
+    return jsonb_build_object('ok', false, 'error', 'bad-op');
+  end if;
+
+  return jsonb_build_object('ok', true);
+end;
+$$;

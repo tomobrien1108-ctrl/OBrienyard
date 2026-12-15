@@ -1,0 +1,190 @@
+import 'server-only';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import bcrypt from 'bcryptjs';
+import { findZone, isValidPlace } from './config';
+import type { BoardState, Container, Movement, Op, OpResult, Staff } from './types';
+import { demoContainers, demoStaff } from './demo-data';
+
+const MAX_FAILS = 5;
+const LOCK_MINUTES = 5;
+const LOG_LIMIT = 500;
+
+export interface Store {
+  demo: boolean;
+  listStaff(): Promise<Staff[]>;
+  checkPin(staffId: string, pin: string): Promise<{ ok: true; staff: Staff } | { ok: false; error: 'locked' | 'wrong' }>;
+  getState(): Promise<BoardState>;
+  apply(op: Op, staffName: string): Promise<OpResult>;
+}
+
+function normalise(op: Op): Op {
+  return { ...op, container: op.container.replace(/\s/g, '').toUpperCase() };
+}
+
+function validate(op: Op): string | null {
+  if (!/^[0-9a-f-]{36}$/i.test(op.opId)) return 'bad-op';
+  if (!/^[A-Z]{4}\d{6,7}$/.test(op.container)) return 'bad-container-number';
+  if ((op.type === 'move' || op.type === 'gate-in') && !isValidPlace(op.board, op.zone, op.slot)) return 'bad-place';
+  return null;
+}
+
+function capacityFor(op: Op): number | null {
+  if (op.type !== 'move' && op.type !== 'gate-in') return null;
+  return findZone(op.board, op.zone)?.capacity ?? null;
+}
+
+// ---------- Supabase (live) ----------
+class SupabaseStore implements Store {
+  demo = false;
+  constructor(private db: SupabaseClient) {}
+
+  async listStaff() {
+    const { data, error } = await this.db.from('staff').select('id,name,can_move').eq('active', true).order('name');
+    if (error) throw error;
+    return data as Staff[];
+  }
+
+  async checkPin(staffId: string, pin: string) {
+    const { data: s, error } = await this.db.from('staff').select('*').eq('id', staffId).eq('active', true).maybeSingle();
+    if (error) throw error;
+    if (!s) return { ok: false as const, error: 'wrong' as const };
+    if (s.locked_until && new Date(s.locked_until) > new Date()) return { ok: false as const, error: 'locked' as const };
+    const good = await bcrypt.compare(pin, s.pin_hash);
+    if (!good) {
+      const fails = s.failed_attempts + 1;
+      await this.db
+        .from('staff')
+        .update({ failed_attempts: fails >= MAX_FAILS ? 0 : fails, locked_until: fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MINUTES * 60e3).toISOString() : null })
+        .eq('id', staffId);
+      return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
+    }
+    if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', staffId);
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move } };
+  }
+
+  async getState(): Promise<BoardState> {
+    const [c, m] = await Promise.all([
+      this.db.from('containers').select('id,board,zone,slot,customer,line,tag,eta,reused_at,notes,updated_at,updated_by').eq('active', true).limit(5000),
+      this.db.from('movements').select('id,container_id,board,action,from_place,to_place,detail,staff_name,at').order('at', { ascending: false }).limit(LOG_LIMIT),
+    ]);
+    if (c.error) throw c.error;
+    if (m.error) throw m.error;
+    return { containers: c.data as Container[], movements: m.data as Movement[], demo: false };
+  }
+
+  async apply(raw: Op, staffName: string): Promise<OpResult> {
+    const op = normalise(raw);
+    const bad = validate(op);
+    if (bad) return { opId: op.opId, ok: false, error: bad };
+    const { data, error } = await this.db.rpc('apply_op', { p_op: op, p_staff: staffName, p_capacity: capacityFor(op) });
+    if (error) throw error;
+    const r = data as { ok: boolean; error?: string };
+    return { opId: op.opId, ok: r.ok, error: r.error };
+  }
+}
+
+// ---------- Memory (demo: sample data, resets on restart) ----------
+class MemoryStore implements Store {
+  demo = true;
+  containers = new Map<string, Container & { active: boolean }>();
+  movements: Movement[] = [];
+  seen = new Set<string>();
+  fails = new Map<string, { n: number; until: number }>();
+  nextId = 1;
+
+  constructor() {
+    for (const c of demoContainers()) this.containers.set(c.id, { ...c, active: true });
+    // A few sample log lines so the log isn't empty.
+    const now = Date.now();
+    [...this.containers.values()].slice(0, 12).forEach((c, i) => {
+      this.movements.unshift({ id: this.nextId++, container_id: c.id, board: c.board, action: 'move', from_place: null, to_place: `${c.zone}/${c.slot}`, detail: 'Sample entry', staff_name: 'Demo', at: new Date(now - (12 - i) * 47 * 60e3).toISOString() });
+    });
+  }
+
+  async listStaff() {
+    return demoStaff.map(({ id, name, can_move }) => ({ id, name, can_move }));
+  }
+
+  async checkPin(staffId: string, pin: string) {
+    const s = demoStaff.find((x) => x.id === staffId);
+    const f = this.fails.get(staffId) ?? { n: 0, until: 0 };
+    if (f.until > Date.now()) return { ok: false as const, error: 'locked' as const };
+    if (!s || pin !== s.pin) {
+      f.n++;
+      if (f.n >= MAX_FAILS) {
+        f.n = 0;
+        f.until = Date.now() + LOCK_MINUTES * 60e3;
+      }
+      this.fails.set(staffId, f);
+      return { ok: false as const, error: f.until > Date.now() ? ('locked' as const) : ('wrong' as const) };
+    }
+    this.fails.delete(staffId);
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move } };
+  }
+
+  async getState(): Promise<BoardState> {
+    return {
+      containers: [...this.containers.values()].filter((c) => c.active).map(({ active, ...c }) => c),
+      movements: [...this.movements].sort((a, b) => b.at.localeCompare(a.at)).slice(0, LOG_LIMIT),
+      demo: true,
+    };
+  }
+
+  async apply(raw: Op, staff: string): Promise<OpResult> {
+    const op = normalise(raw);
+    const bad = validate(op);
+    if (bad) return { opId: op.opId, ok: false, error: bad };
+    if (this.seen.has(op.opId)) return { opId: op.opId, ok: true };
+    const c = this.containers.get(op.container);
+    const fail = (error: string) => ({ opId: op.opId, ok: false, error });
+    const log = (m: Omit<Movement, 'id' | 'staff_name' | 'at' | 'container_id'>) => {
+      this.seen.add(op.opId);
+      this.movements.push({ id: this.nextId++, container_id: op.container, staff_name: staff, at: op.at, ...m });
+    };
+    const now = new Date().toISOString();
+    if (op.type === 'move' || op.type === 'gate-in') {
+      const cap = capacityFor(op);
+      if (cap != null) {
+        const n = [...this.containers.values()].filter((x) => x.active && x.board === op.board && x.zone === op.zone && x.slot === op.slot && x.id !== op.container).length;
+        if (n >= cap) return fail('slot-full');
+      }
+    }
+    if (op.type === 'gate-in') {
+      if (c?.active) return fail('already-in-yard');
+      this.containers.set(op.container, {
+        id: op.container, board: op.board, zone: op.zone, slot: op.slot, customer: op.customer || null, line: op.line || null,
+        tag: op.tag || null, eta: op.eta || null, reused_at: op.zone === 'export' ? op.at.slice(0, 10) : null, notes: null,
+        updated_at: now, updated_by: staff, active: true,
+      });
+      log({ board: op.board, action: 'gate-in', from_place: null, to_place: `${op.zone}/${op.slot}`, detail: null });
+    } else if (op.type === 'move') {
+      if (!c?.active) return fail('not-found');
+      const from = `${c.zone}/${c.slot}`;
+      if (from === `${op.zone}/${op.slot}` && c.board === op.board) return { opId: op.opId, ok: true };
+      Object.assign(c, { board: op.board, zone: op.zone, slot: op.slot, updated_at: now, updated_by: staff });
+      if (op.zone === 'export' && !c.reused_at) c.reused_at = op.at.slice(0, 10);
+      log({ board: op.board, action: 'move', from_place: from, to_place: `${op.zone}/${op.slot}`, detail: null });
+    } else if (op.type === 'gate-out') {
+      if (!c?.active) return fail('not-found');
+      c.active = false;
+      log({ board: c.board, action: 'gate-out', from_place: `${c.zone}/${c.slot}`, to_place: null, detail: null });
+    } else if (op.type === 'update') {
+      if (!c?.active) return fail('not-found');
+      const f = op.fields;
+      for (const k of ['customer', 'line', 'tag', 'eta', 'notes'] as const) if (k in f) (c as Record<string, unknown>)[k] = f[k] || null;
+      c.updated_at = now;
+      c.updated_by = staff;
+      log({ board: c.board, action: 'update', from_place: null, to_place: null, detail: Object.entries(f).map(([k, v]) => `${k}: ${v || '(none)'}`).join(', ') });
+    }
+    return { opId: op.opId, ok: true };
+  }
+}
+
+const g = globalThis as unknown as { __yardStore?: Store };
+export function getStore(): Store {
+  if (g.__yardStore) return g.__yardStore;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  g.__yardStore = url && key ? new SupabaseStore(createClient(url, key, { auth: { persistSession: false } })) : new MemoryStore();
+  return g.__yardStore;
+}

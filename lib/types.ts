@@ -1,0 +1,42 @@
+import type { TagKey } from './config';
+
+export type Container = {
+  id: string; // container number, e.g. OOCU6323280
+  board: string;
+  zone: string;
+  slot: string;
+  customer: string | null;
+  line: string | null;
+  tag: TagKey | null; // loading colour
+  eta: string | null; // YYYY-MM-DD
+  reused_at: string | null; // YYYY-MM-DD, set when it first goes to Export
+  notes: string | null;
+  updated_at: string;
+  updated_by: string | null;
+};
+
+export type Movement = {
+  id: number;
+  container_id: string;
+  board: string;
+  action: 'gate-in' | 'move' | 'gate-out' | 'update';
+  from_place: string | null;
+  to_place: string | null;
+  detail: string | null;
+  staff_name: string;
+  at: string; // when it happened on the device
+};
+
+export type Staff = { id: string; name: string; can_move: boolean };
+
+export type Op =
+  | { opId: string; at: string; type: 'gate-in'; container: string; board: string; zone: string; slot: string; customer?: string | null; line?: string | null; eta?: string | null; tag?: TagKey | null }
+  | { opId: string; at: string; type: 'move'; container: string; board: string; zone: string; slot: string }
+  | { opId: string; at: string; type: 'gate-out'; container: string }
+  | { opId: string; at: string; type: 'update'; container: string; fields: Partial<Pick<Container, 'customer' | 'line' | 'tag' | 'eta' | 'notes'>> };
+
+export type OpResult = { opId: string; ok: boolean; error?: string };
+
+export type BoardState = { containers: Container[]; movements: Movement[]; demo: boolean };
+
+export type Session = { sub: string; name: string; canMove: boolean };

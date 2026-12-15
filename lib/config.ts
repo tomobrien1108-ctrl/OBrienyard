@@ -1,0 +1,97 @@
+// The yard layout. Edit this file to change columns, slots and colours.
+// A zone with `list: true` is an open list (no fixed slots, grows as containers arrive).
+// A zone without it has fixed slots; `capacity` limits how many containers fit in one slot.
+
+export type SlotDef = { id: string; label: string };
+export type ZoneDef = {
+  id: string;
+  name: string;
+  list?: boolean; // open list, shows only what is there
+  slots: SlotDef[]; // for a list zone, its sections (usually one)
+  capacity?: number; // max containers per slot (e.g. a dock holds one)
+  slim?: boolean; // one-line slots when empty
+};
+export type BoardDef = { id: string; name: string; colourTags: boolean; dayCounts: boolean; note?: string; zones: ZoneDef[] };
+
+const s = (...labels: string[]): SlotDef[] => labels.map((l) => ({ id: l.toLowerCase().replace(/[^a-z0-9]+/g, '-'), label: l }));
+
+export const BOARDS: BoardDef[] = [
+  {
+    id: 'import-export',
+    name: 'Import/Export Containers',
+    colourTags: true,
+    dayCounts: true,
+    zones: [
+      { id: 'on-vessel', name: 'On Vessel', list: true, slots: s('Not yet at MIT') },
+      { id: 'mit', name: 'MIT', list: true, slots: s('At MIT') },
+      // TODO(Tom): confirm the real number of Import bays.
+      { id: 'import', name: 'Import', slots: s('Bay 1', 'Bay 2', 'Bay 3', 'Bay 4') },
+      { id: 'dock', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3', 'Dock 4', 'Dock 5'), capacity: 1, slim: true },
+      { id: 'empty', name: 'Empty', slots: s('Bay 1', 'Bay 2') },
+      { id: 'at-customer', name: 'At Customer', list: true, slots: s('Linfox', 'Geofabrics') },
+      { id: 'export', name: 'Export', list: true, slots: s('Packed') },
+      { id: 'mit-exports', name: 'MIT Exports', list: true, slots: s('At MIT') },
+      { id: 'vessel', name: 'Vessel', list: true, slots: s('Loaded') },
+    ],
+  },
+  {
+    id: 'interstate',
+    name: 'Interstate Containers',
+    colourTags: false,
+    dayCounts: false,
+    note: 'Staff add interstate containers by hand with Gate in. These columns are placeholders until confirmed.',
+    // TODO(Tom): replace with the real Interstate columns.
+    zones: [
+      { id: 'inbound', name: 'Inbound', list: true, slots: s('On the road') },
+      { id: 'yard', name: 'Yard', slots: s('1', '2', '3', '4') },
+      { id: 'dock', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3'), capacity: 1, slim: true },
+      { id: 'outbound', name: 'Outbound', slots: s('1', '2', '3') },
+      { id: 'departed', name: 'Departed', list: true, slots: s('Today') },
+    ],
+  },
+];
+
+// Loading colours (from the spreadsheet). Text colour chosen for contrast.
+export const TAGS = {
+  this: { label: 'This week', bg: '#E0A82E', fg: '#141414' },
+  next: { label: 'Next week', bg: '#26783A', fg: '#FFFFFF' },
+  last: { label: 'Last week', bg: '#2F62C9', fg: '#FFFFFF' },
+  dehire: { label: 'Dehire', bg: '#C23B25', fg: '#FFFFFF' },
+} as const;
+export type TagKey = keyof typeof TAGS;
+
+export const CUSTOMERS = ['Mars', 'GEO'] as const;
+
+// Free days, counted from the ETA. GEO containers always get 7.
+export const FREE_DAYS_BY_LINE: Record<string, number> = { OOCL: 28, MAERSK: 21, ANL: 21, 'CMA CGM': 21 };
+export function freeDays(line: string | null, customer: string | null): number | null {
+  if (customer === 'GEO') return 7;
+  if (!line) return null;
+  return FREE_DAYS_BY_LINE[line.toUpperCase()] ?? null;
+}
+
+export const SHIPPING_LINES = ['OOCL', 'MAERSK', 'CMA CGM', 'ANL', 'HAPAG', 'MSC', 'COSCO', 'ONE', 'HMM', 'ZIM', 'PIL', 'YML', 'TSL'];
+
+// Containers with no slot yet (just gated in, or imported without a known spot) sit in this tray.
+export const TRAY = { zone: 'tray', slot: 'tray' };
+
+export function findBoard(id: string) {
+  return BOARDS.find((b) => b.id === id);
+}
+export function findZone(board: string, zone: string) {
+  return findBoard(board)?.zones.find((z) => z.id === zone);
+}
+export function placeLabel(board: string, zone: string | null, slot: string | null): string {
+  if (!zone || zone === TRAY.zone) return 'To place';
+  const z = findZone(board, zone);
+  if (!z) return zone;
+  const sl = z.slots.find((x) => x.id === slot);
+  if (z.list && z.slots.length === 1) return z.name;
+  if (!sl) return z.name;
+  return sl.label.startsWith(z.name) ? sl.label : `${z.name} · ${sl.label}`;
+}
+export function isValidPlace(board: string, zone: string, slot: string) {
+  if (zone === TRAY.zone && slot === TRAY.slot) return !!findBoard(board);
+  const z = findZone(board, zone);
+  return !!z && z.slots.some((x) => x.id === slot);
+}
