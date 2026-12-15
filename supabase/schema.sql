@@ -153,3 +153,11 @@ begin
   return jsonb_build_object('ok', true);
 end;
 $$;
+
+-- Small key/value settings, e.g. the OneDrive link to the containers sheet and when it was last read.
+create table if not exists settings (
+  key text primary key,
+  value jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table settings enable row level security;

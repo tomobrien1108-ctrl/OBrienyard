@@ -272,7 +272,7 @@ export default function Board(p: Props) {
           {p.me.canMove && boardId === 'import-export' && (
             <div className="vrow">
               <span className="vl">Sheet</span>
-              <button className="tg" onClick={() => setSheetOpen(true)}>Update from containers sheet</button>
+              <button className="tg" onClick={() => setSheetOpen(true)}>Containers sheet</button>
             </div>
           )}
         </div>

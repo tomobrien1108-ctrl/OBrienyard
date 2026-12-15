@@ -1,16 +1,21 @@
+import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { NextResponse } from 'next/server';
+import { autoSync } from '@/lib/sheet-auto';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 export async function GET() {
   try {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
-  const state = await getStore().getState();
-  return NextResponse.json({ ...state, me: { name: session.name, canMove: session.canMove, isAdmin: session.isAdmin } }, { headers: { 'Cache-Control': 'no-store' } });
+    const session = await getSession();
+    if (!session) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
+    const store = getStore();
+    const state = await store.getState();
+    // While the board is open, re-read the OneDrive sheet every 10 minutes, after answering.
+    after(() => autoSync(store).catch((e) => console.error('[sheet auto]', e)));
+    return NextResponse.json({ ...state, me: { name: session.name, canMove: session.canMove, isAdmin: session.isAdmin } }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('board', e);
   }
