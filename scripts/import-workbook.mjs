@@ -12,6 +12,7 @@
 //     at MIT, not yet arrived at O'Briens              -> MIT
 //     arrived at O'Briens                              -> "To place" (staff drag it to its bay on day one,
 //                                                          because the workbook doesn't say which bay)
+// - Containers reused or dehired more than 14 days ago are left out (they're almost always gone).
 // - Containers already on the board are skipped, so running it twice is safe.
 
 import fs from 'node:fs';
@@ -51,6 +52,8 @@ const isDate = (v) => v instanceof Date && !isNaN(v);
 // SheetJS gives dates at local midnight; format in local time so the day doesn't shift.
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const today = iso(new Date());
+const cutoff = iso(new Date(Date.now() - 14 * 864e5));
+let skippedOld = 0;
 const LINES = { MAERSK: 'MAERSK', 'CMA CGM': 'CMA CGM', CMA: 'CMA CGM', OOCL: 'OOCL', OOC: 'OOCL', ANL: 'ANL', HAPAG: 'HAPAG', MSC: 'MSC', COSCO: 'COSCO', COS: 'COSCO' };
 
 const out = [];
@@ -62,6 +65,10 @@ for (const r of rows.slice(1)) {
   if (status === 'COMPLETE') continue;
   if (seen.has(id)) continue;
   seen.add(id);
+  if (isDate(r[C.reuseDate]) && iso(r[C.reuseDate]) < cutoff) {
+    skippedOld++;
+    continue;
+  }
 
   const group = String(r[C.group] ?? '').trim().toUpperCase();
   const customer = group === 'MARS' ? 'Mars' : group === 'GEO' ? 'GEO' : null;
@@ -82,7 +89,7 @@ for (const r of rows.slice(1)) {
 }
 
 const count = (z) => out.filter((c) => c.zone === z).length;
-console.log(`Open containers found: ${out.length}`);
+console.log(`Open containers found: ${out.length} (left out ${skippedOld} reused or dehired before ${cutoff})`);
 console.log(`  On Vessel: ${count('on-vessel')}   MIT: ${count('mit')}   To place (in the yard): ${count('tray')}`);
 console.log(`  Mars: ${out.filter((c) => c.customer === 'Mars').length}   GEO: ${out.filter((c) => c.customer === 'GEO').length}`);
 

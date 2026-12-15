@@ -34,7 +34,7 @@ With no database settings it runs in **demo mode**: sample containers from the m
 
    `vercel.json` already pins the server to Sydney (`syd1`).
 3. **Staff:** for each person, `node scripts/set-pin.mjs "Name" 1234` (add `--view` for view only). Needs the two Supabase values in your environment.
-4. **Containers:** `node scripts/import-workbook.mjs "CONTAINERS 2026 SOMERTON.xlsx"` shows a preview (`import-output/preview.csv`). Add `--apply` to load them. Containers already in the yard land in "To place" because the workbook doesn't say which bay; drag them into place on day one.
+4. **Containers:** `node scripts/import-workbook.mjs "CONTAINERS 2026 SOMERTON.xlsx"` shows a preview (`import-output/preview.csv`). Add `--apply` to load them. Containers reused or dehired more than 2 weeks ago are left out. Containers already in the yard land in "To place" because the workbook doesn't say which bay; drag them into place on day one.
 5. On the tablet, open the web address and use **Add to Home Screen** so it opens full screen.
 
 ## Changing the layout
