@@ -111,6 +111,8 @@ export function planSync(rows: SheetRow[], complete: Set<string>, board: Contain
     if (r.eta && r.eta !== c.eta) fields.eta = r.eta;
     if (r.line && r.line !== c.line) fields.line = r.line;
     if (r.customer && r.customer !== c.customer) fields.customer = r.customer;
+    // Reused on the sheet: the container becomes an export.
+    if (r.reused_at && !c.reused_at) fields.reused_at = r.reused_at;
     if (Object.keys(fields).length) {
       plan.ops.push({ ...op(), type: 'update', container: r.id, fields });
       plan.updated++;
