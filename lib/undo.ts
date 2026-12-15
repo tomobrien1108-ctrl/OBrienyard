@@ -2,7 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import type { Store } from './store';
 import type { Movement, Op } from './types';
-import type { TagKey } from './config';
+import { isValidPlace, type TagKey } from './config';
 
 // Undo a sheet upload. Every upload logs its changes under "<name> (sheet upload)" or
 // "<name> (Bunker sheet upload)" with one shared time, so one upload = one batch.
@@ -79,7 +79,9 @@ export async function undoBatch(store: Store, key: string, who: string) {
       const lastPlace = [...history].filter((m) => m.container_id === id && m.to_place).at(-1)?.to_place;
       if (c.active && `${c.zone}/${c.slot}` === move.to_place && lastPlace === move.to_place) {
         const [zone, slot] = move.from_place.split('/');
-        const r = await store.apply({ ...op(), type: 'move', container: id, board: c.board, zone, slot } as Op, who);
+        // The Bunker sheet can move a container between boards (Visy 20' is interstate); the log keeps only the new board.
+        const board = zone !== 'tray' && isValidPlace(c.board, zone, slot) ? c.board : isValidPlace('import-export', zone, slot) ? 'import-export' : c.board;
+        const r = await store.apply({ ...op(), type: 'move', container: id, board, zone, slot } as Op, who);
         if (r.ok) res.movedBack++;
         else res.skipped.push(`${id} (${r.error})`);
       } else res.skipped.push(`${id} (moved on the board since)`);
