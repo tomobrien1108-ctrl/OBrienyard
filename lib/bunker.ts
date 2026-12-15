@@ -48,7 +48,7 @@ function tagFromRgb(rgb: string | undefined): TagKey | null {
   return null;
 }
 
-const INTERSTATE_ZONES = new Set(['visy', 'unloaded']);
+const INTERSTATE_ZONES = new Set(['visy']);
 const norm = (v: unknown) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
 
 // The spot named in the cell next to a container (ASPHALT 1, DOCK 4, LINFOX, GEO, EXPORT, VISY 20").
@@ -66,7 +66,7 @@ function spotFromLabel(t: string): [string, string] | null {
 // The spot named by a box's header (IMPORT FULL | BAY 3, UNLOADED | BAY 1, LINFOX, VISY 20' ...).
 function spotFromHeader(left: string, right: string): [string, string] | null {
   const bay = right.match(/^BAY\s*([1-3])$/);
-  if (bay) return bay[1] === '1' ? ['unloaded', 'bay-1'] : ['import', `bay-${bay[1]}`]; // Bay 1 Unloaded is interstate
+  if (bay) return ['import', `bay-${bay[1]}`];
   if (right === 'M/T' || right === 'MT') return ['asphalt', ''];
   if (right === 'DOCK') return ['dock', ''];
   return spotFromLabel(left);

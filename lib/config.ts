@@ -46,8 +46,7 @@ export const BOARDS: BoardDef[] = [
     note: 'Staff add interstate containers by hand with Gate in. These columns are placeholders until confirmed.',
     // TODO(Tom): replace with the real Interstate columns.
     zones: [
-      // From the Bunker sheet: Bay 1 Unloaded and Visy 20' are interstate.
-      { id: 'unloaded', name: 'Unloaded', list: true, slots: [{ id: 'bay-1', label: 'Bay 1' }] },
+      // From the Bunker sheet: Visy 20' is interstate.
       { id: 'visy', name: "Visy 20'", list: true, slots: [{ id: 'visy-20', label: "Visy 20'" }] },
       { id: 'inbound', name: 'Inbound', list: true, slots: s('On the road') },
       { id: 'yard', name: 'Yard', slots: s('1', '2', '3', '4') },
