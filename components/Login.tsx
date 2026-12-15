@@ -24,21 +24,27 @@ export default function Login({ onIn, logo }: { onIn: () => void; logo: string }
         setNeedsSetup(!!d.needsSetup);
       })
       .catch(() => setOffline(true));
+    // (a server error comes back as JSON with an error message, shown above the names)
   }, []);
 
   async function submit(p = pin) {
     if (!who || p.length !== 4 || busy) return;
     setBusy(true);
     setErr('');
+    let r: Response;
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: who.id, pin: p }) });
-      const d = await r.json();
+      r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ staffId: who.id, pin: p }) });
+    } catch {
+      setErr("Couldn't reach the server. Check the signal or wifi and try again.");
+      setBusy(false);
+      return;
+    }
+    try {
+      const d = await r.json().catch(() => ({ error: `Server problem (code ${r.status}). Try again in a minute.` }));
       if (!r.ok) {
-        setErr(d.error || 'Could not sign in');
+        setErr(d.error || `Could not sign in (code ${r.status})`);
         setPin('');
       } else onIn();
-    } catch {
-      setErr('No signal. Sign in needs signal, try again in a moment.');
     } finally {
       setBusy(false);
     }

@@ -1,3 +1,4 @@
+import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
@@ -9,6 +10,7 @@ export const maxDuration = 60;
 
 // Upload the containers workbook (.xlsx). ?preview=1 only reports what would change.
 export async function POST(req: Request) {
+  try {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
   if (!session.canMove) return NextResponse.json({ error: 'Your sign-in is view only.' }, { status: 403 });
@@ -35,4 +37,7 @@ export async function POST(req: Request) {
     if (!r.ok) failed++;
   }
   return NextResponse.json({ preview: false, failed, ...summary });
+  } catch (e) {
+    return serverError('sheet', e);
+  }
 }

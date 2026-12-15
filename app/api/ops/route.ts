@@ -1,3 +1,4 @@
+import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
@@ -7,6 +8,7 @@ export const dynamic = 'force-dynamic';
 
 // Receives one or more changes from a device (several at once when it comes back online).
 export async function POST(req: Request) {
+  try {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
   const body = (await req.json().catch(() => null)) as { ops?: Op[] } | null;
@@ -28,4 +30,7 @@ export async function POST(req: Request) {
     results.push(await store.apply({ ...op, at: safeAt.toISOString() } as Op, session.name));
   }
   return NextResponse.json({ results });
+  } catch (e) {
+    return serverError('save', e);
+  }
 }

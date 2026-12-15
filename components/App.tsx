@@ -18,6 +18,7 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [sun, setSun] = useState(false);
   const [checked, setChecked] = useState(false);
+  const [errMsg, setErrMsg] = useState('');
   const queueRef = useRef<Op[]>([]);
   const busy = useRef(false);
 
@@ -69,8 +70,10 @@ export default function App() {
         }
         if (b.kind !== 'ok') {
           setStatus(b.kind === 'offline' ? 'offline' : 'error');
+          if (b.kind === 'error') setErrMsg(b.message ?? '');
           return;
         }
+        setErrMsg('');
         setServer(b.data);
         saveCache(b.data);
       }
@@ -137,6 +140,10 @@ export default function App() {
   const logo = sun ? '/logo-dark.svg' : '/logo.svg';
 
   if (!ready || (!server && !checked)) return null;
+  if (!signedOut && !server && status === 'error')
+    return (
+      <div className="login"><div className="lg"><img src={logo} alt="O'Brien Logistics" /><p className="err">{errMsg || 'The server had a problem.'}</p><button className="big" onClick={() => sync()}>Try again</button><br /><button className="linkbtn" onClick={signOut}>Sign out</button></div></div>
+    );
   if (signedOut || !server)
     return signedOut || status !== 'offline' ? (
       <Login logo={logo} onIn={() => { setSignedOut(false); sync(); }} />

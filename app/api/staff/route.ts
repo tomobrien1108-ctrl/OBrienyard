@@ -1,3 +1,4 @@
+import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { createSession, getSession } from '@/lib/session';
@@ -17,13 +18,13 @@ export async function GET() {
       needsSetup: !store.demo && staff.length === 0,
     });
   } catch (e) {
-    console.error(e);
-    return NextResponse.json({ error: 'The database is not ready yet.' }, { status: 503 });
+    return serverError('staff list', e);
   }
 }
 
 // Add or change a person. Allowed for a manager, or for anyone when nobody exists yet (that person becomes a manager).
 export async function POST(req: Request) {
+  try {
   const store = getStore();
   const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean } | null;
   const name = String(b?.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
@@ -46,6 +47,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save.' }, { status: 400 });
   }
   return NextResponse.json({ ok: true });
+  } catch (e) {
+    return serverError('staff', e);
+  }
 }
 
 export async function DELETE(req: Request) {
