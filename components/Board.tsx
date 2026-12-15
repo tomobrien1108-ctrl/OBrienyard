@@ -257,7 +257,7 @@ export default function Board(p: Props) {
         <span className="who">{p.me.name}{p.me.canMove ? '' : ' (view only)'}</span>
         {p.me.isAdmin && <button className="hbtn" onClick={() => setStaffOpen(true)}>Staff</button>}
         <button className="hbtn" onClick={p.signOut}>Sign out</button>
-        <button className={`hbtn ${settingsOpen ? 'on' : ''}`} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog">⚙ Settings</button>
+        <button className={`hbtn ${settingsOpen ? 'on' : ''}`} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-label="Settings" title="Settings" style={{ fontSize: 22 }}>⚙</button>
       </header>
       {p.demo && <div className="demo-banner">Demo mode: sample data, not connected to the database. Changes reset when the server restarts.</div>}
 
