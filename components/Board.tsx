@@ -255,9 +255,7 @@ export default function Board(p: Props) {
           ☀ Sunlight
         </button>
         <span className="who">{p.me.name}{p.me.canMove ? '' : ' (view only)'}</span>
-        {p.me.isAdmin && <button className="hbtn" onClick={() => setStaffOpen(true)}>Staff</button>}
-        <button className="hbtn" onClick={p.signOut}>Sign out</button>
-        <button className={`hbtn ${settingsOpen ? 'on' : ''}`} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-label="Settings" title="Settings" style={{ fontSize: 22 }}>⚙</button>
+        <button className={`hbtn gear ${settingsOpen ? 'on' : ''}`} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-label="Settings" title="Settings" style={{ fontSize: 22 }}>⚙</button>
       </header>
       {p.demo && <div className="demo-banner">Demo mode: sample data, not connected to the database. Changes reset when the server restarts.</div>}
 
@@ -298,6 +296,15 @@ export default function Board(p: Props) {
           </div>
           <div className="vrow">
             <span className="vl">Columns</span>
+            {(['import', 'export'] as const).filter((side) => B.zones.some((z) => z.side === side)).map((side) => {
+              const only = B.zones.filter((z) => z.side !== side).map((z) => z.id);
+              const on = H.length === only.length && only.every((id) => H.includes(id));
+              return (
+                <button key={side} className={`tg side-${side}`} aria-pressed={on} onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: on ? [] : only })}>
+                  {side === 'import' ? 'Import' : 'Export'}
+                </button>
+              );
+            })}
             {B.zones.map((z) => (
               <button key={z.id} className="tg" aria-pressed={!H.includes(z.id)} onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: toggle(H, z.id) })}>
                 {z.name}
@@ -329,7 +336,7 @@ export default function Board(p: Props) {
             const n = shown.filter((c) => c.zone === z.id).length;
             const sub = z.list ? `${n} container${n === 1 ? '' : 's'}` : `${z.slots.filter((s) => inSlot(z.id, s.id).length).length}/${z.slots.length} in use`;
             return (
-              <section className="col" key={z.id}>
+              <section className={`col${z.side ? ` side-${z.side}` : ''}`} key={z.id}>
                 <div className="head">
                   <h2>{z.name}</h2>
                   <div>{sub}</div>
@@ -421,6 +428,11 @@ export default function Board(p: Props) {
                 </div>
               </>
             )}
+            <label>Account</label>
+            <div className="seg" style={{ marginBottom: 14 }}>
+              {p.me.isAdmin && <button onClick={() => { setSettingsOpen(false); setStaffOpen(true); }}>Staff</button>}
+              <button onClick={p.signOut}>Sign out</button>
+            </div>
             <div className="btns">
               <button onClick={() => setSettingsOpen(false)}>Close</button>
             </div>
