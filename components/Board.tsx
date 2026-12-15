@@ -260,8 +260,7 @@ export default function Board(p: Props) {
           ))}
         </div>
 
-        {viewOpen && (
-        <div className="view" id="view-panel">
+        <div className={`view ${viewOpen ? 'open' : ''}`} id="view-panel" aria-label="Key and filters">
           {B.colourTags && (
             <div className="vrow">
               <span className="vl">Loading</span>
@@ -310,7 +309,6 @@ export default function Board(p: Props) {
             </div>
           )}
         </div>
-        )}
 
         <div className="actions">
           {p.me.canMove && (
