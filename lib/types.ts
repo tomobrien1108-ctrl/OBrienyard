@@ -32,7 +32,7 @@ export type Staff = { id: string; name: string; can_move: boolean; is_admin: boo
 export type Op =
   | { opId: string; at: string; type: 'gate-in'; container: string; board: string; zone: string; slot: string; customer?: string | null; line?: string | null; eta?: string | null; tag?: TagKey | null }
   | { opId: string; at: string; type: 'move'; container: string; board: string; zone: string; slot: string }
-  | { opId: string; at: string; type: 'gate-out'; container: string; truck?: string | null }
+  | { opId: string; at: string; type: 'gate-out'; container: string; truck?: string | null; dest?: string | null; out?: 'dehire' | 'export' | null }
   | { opId: string; at: string; type: 'update'; container: string; fields: Partial<Pick<Container, 'customer' | 'line' | 'tag' | 'eta' | 'notes'>> };
 
 export type OpResult = { opId: string; ok: boolean; error?: string };
