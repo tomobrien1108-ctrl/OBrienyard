@@ -24,12 +24,16 @@ export const BOARDS: BoardDef[] = [
     zones: [
       { id: 'on-vessel', name: 'On Vessel', list: true, slots: s('Not yet at MIT') },
       { id: 'mit', name: 'MIT', list: true, slots: s('At MIT') },
-      // TODO(Tom): confirm the real number of Import bays.
-      { id: 'import', name: 'Import', slots: s('Bay 1', 'Bay 2', 'Bay 3', 'Bay 4') },
+      // Matches the yard layout on the Bunker daily operations sheet.
+      { id: 'import', name: 'Bays', slots: [
+        { id: 'bay-3', label: 'Bay 3 · Import full' },
+        { id: 'bay-2', label: 'Bay 2 · Export full' },
+        { id: 'bay-1', label: 'Bay 1 · Unloaded' },
+      ] },
+      { id: 'asphalt', name: 'Asphalt M/T', slots: s('Asphalt 1', 'Asphalt 2') },
       { id: 'dock', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3', 'Dock 4', 'Dock 5'), capacity: 1, slim: true },
-      { id: 'empty', name: 'Empty', slots: s('Bay 1', 'Bay 2') },
-      { id: 'at-customer', name: 'At Customer', list: true, slots: s('Linfox', 'Geofabrics') },
-      { id: 'export', name: 'Export', list: true, slots: s('Packed') },
+      { id: 'at-customer', name: 'At Customer', list: true, slots: [{ id: 'geofabrics', label: 'GEO' }, { id: 'linfox', label: 'Linfox' }] },
+      { id: 'export', name: 'Export', list: true, slots: [{ id: 'packed', label: 'Export' }, { id: 'visy-20', label: "Visy 20'" }] },
       { id: 'mit-exports', name: 'MIT Exports', list: true, slots: s('At MIT') },
       { id: 'vessel', name: 'Vessel', list: true, slots: s('Loaded') },
     ],
