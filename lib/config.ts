@@ -40,7 +40,7 @@ export const BOARDS: BoardDef[] = [
   },
   {
     id: 'interstate',
-    name: 'Interstate Containers',
+    name: 'Interstate/Rail Containers',
     colourTags: false,
     dayCounts: false,
     note: 'Staff add interstate containers by hand with Gate in. These columns are placeholders until confirmed.',
