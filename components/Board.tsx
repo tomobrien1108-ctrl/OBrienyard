@@ -73,6 +73,17 @@ export default function Board(p: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [bunkerOpen, setBunkerOpen] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
+  // Colour scheme for this tablet: dark, or a light board under a dark top bar. Sunlight still overrides both.
+  const [look, setLook] = useState<'dark' | 'split'>('dark');
+  useEffect(() => setLook(document.documentElement.dataset.look === 'split' ? 'split' : 'dark'), []);
+  const chooseLook = (k: 'dark' | 'split') => {
+    setLook(k);
+    if (k === 'split') document.documentElement.dataset.look = 'split';
+    else delete document.documentElement.dataset.look;
+    try {
+      localStorage.setItem('yard-look', k);
+    } catch {}
+  };
   const [staffOpen, setStaffOpen] = useState(false);
   const [logAll, setLogAll] = useState(false);
   const lastDrag = useRef(0);
@@ -271,6 +282,12 @@ export default function Board(p: Props) {
               </button>
             ))}
             {H.length > 0 && <button className="tg" onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: [] })}>Show all</button>}
+          </div>
+          <div className="vrow">
+            <span className="vl">Colours</span>
+            {([['dark', 'Dark'], ['split', 'Light board']] as const).map(([k, label]) => (
+              <button key={k} className={`tg pick ${look === k ? 'on' : ''}`} aria-current={look === k} onClick={() => chooseLook(k)}>{label}</button>
+            ))}
           </div>
           {p.me.canMove && boardId === 'import-export' && (
             <div className="vrow">

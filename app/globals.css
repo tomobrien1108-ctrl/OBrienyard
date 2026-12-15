@@ -84,6 +84,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .vl { font-size: 13px; color: var(--muted); font-weight: 700; min-width: 76px; }
 .tg { height: 44px; padding: 0 14px; border-radius: 22px; font-size: 14px; font-weight: 900; border: 2px solid var(--line); background: var(--panel2); }
 .tg[aria-pressed='false'] { background: transparent; border-style: dashed; color: var(--muted); text-decoration: line-through; }
+.tg.pick.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 
 /* Action bar: gate in, tray, gate out */
 .actions { display: flex; gap: 10px; align-items: stretch; margin-bottom: 10px; flex-wrap: wrap; }
@@ -231,3 +232,29 @@ button { cursor: pointer; touch-action: manipulation; }
   .hbtn, .sync { height: 44px; font-size: 13px; }
   .log td, .log th { padding: 6px 4px; font-size: 13px; }
 }
+
+/* "Split" look: dark frame (header) with a light work area for the board, like a dashboard. */
+html[data-look='split']:not([data-theme='sun']) .wrap {
+  color-scheme: light;
+  --bg: #eef2f6;
+  --panel: #ffffff;
+  --panel2: #f5f7fa;
+  --line: #d3dae2;
+  --text: #13202c;
+  --muted: #5a6b7b;
+  --accent: #1f7bc1;
+  --accent-ink: #ffffff;
+  --plain-bg: #ffffff;
+  --plain-fg: #13202c;
+  --ok: #1f9a4a;
+  --warn: #c98a00;
+  --bad: #d23f28;
+  --drop: rgba(31, 123, 193, 0.14);
+  --tile-border: #cfd7e0;
+  background: var(--bg);
+  color: var(--text);
+  min-height: calc(100vh - 70px);
+}
+html[data-look='split']:not([data-theme='sun']) .wrap .c { box-shadow: 0 1px 2px rgba(19, 32, 44, 0.08); }
+html[data-look='split']:not([data-theme='sun']) .wrap .col .head,
+html[data-look='split']:not([data-theme='sun']) .wrap .stats > * { box-shadow: 0 1px 3px rgba(19, 32, 44, 0.06); }
