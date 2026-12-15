@@ -71,6 +71,8 @@ export default function Board(p: Props) {
   // Import until it's reused (from the containers sheet, or moved to Export); then Export.
   const [hiddenSides, setHiddenSides] = usePref<string[]>('yard-hidden-sides', []);
   const [coloursOff, setColoursOff] = usePref<string[]>('yard-colours-off', []);
+  // Which Key & filters sections are dropped down (closed by default to keep the panel short).
+  const [openGroups, setOpenGroups] = usePref<string[]>('yard-open-groups', []);
   const [lq, setLq] = useState('');
   const [viewOpen, setViewOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -328,8 +330,7 @@ export default function Board(p: Props) {
 
         <div className={`view ${viewOpen ? 'open' : ''}`} id="view-panel" aria-label="Key and filters">
           {B.colourTags && (
-            <div className="vrow">
-              <span className="vl">Loading</span>
+            <Group label="Loading" open={openGroups.includes('loading')} flagged={coloursOff.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'loading'))}>
               {(Object.keys(TAGS) as TagKey[]).map((k) => {
                 const isOff = coloursOff.includes(k);
                 return (
@@ -341,35 +342,32 @@ export default function Board(p: Props) {
               <button className="tg" onClick={() => setColoursOff(coloursOff.length >= Object.keys(TAGS).length ? [] : Object.keys(TAGS))}>
                 {coloursOff.length >= Object.keys(TAGS).length ? 'Colours on' : 'Colours off'}
               </button>
-            </div>
+            </Group>
           )}
           {B.colourTags && (
-          <div className="vrow">
-            <span className="vl">Import / Export</span>
+          <Group label="Import / Export" open={openGroups.includes('sides')} flagged={hiddenSides.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'sides'))}>
             {(['import', 'export'] as const).map((side) => (
               <button key={side} className={`tg side-${side}`} aria-pressed={!hiddenSides.includes(side)} onClick={() => setHiddenSides(toggle(hiddenSides, side))}>
                 {side === 'import' ? 'Import' : 'Export'} · {onBoard.filter((c) => sideOf(c) === side).length}
               </button>
             ))}
-          </div>
+          </Group>
           )}
-          <div className="vrow">
-            <span className="vl">Customers</span>
+          <Group label="Customers" open={openGroups.includes('cust')} flagged={hiddenCust.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'cust'))}>
             {custList.map((k) => (
               <button key={k} className="tg" aria-pressed={!hiddenCust.includes(k)} onClick={() => setHiddenCust(toggle(hiddenCust, k))}>
                 {k} · {onBoard.filter((c) => (c.customer || 'None') === k).length}
               </button>
             ))}
-          </div>
-          <div className="vrow">
-            <span className="vl">Columns</span>
+          </Group>
+          <Group label="Columns" open={openGroups.includes('cols')} flagged={H.length > 0} onToggle={() => setOpenGroups(toggle(openGroups, 'cols'))}>
             {B.zones.map((z) => (
               <button key={z.id} className="tg" aria-pressed={!H.includes(z.id)} onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: toggle(H, z.id) })}>
                 {z.name}
               </button>
             ))}
             {H.length > 0 && <button className="tg" onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: [] })}>Show all</button>}
-          </div>
+          </Group>
         </div>
 
         <div className="actions">
@@ -550,6 +548,22 @@ export default function Board(p: Props) {
         ))}
       </div>
     </DndContext>
+  );
+}
+
+// A Key & filters section that drops down. The dot shows something in it is switched off.
+function Group({ label, open, flagged, onToggle, children }: { label: string; open: boolean; flagged: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <div className={`vrow grp ${open ? 'open' : ''}`}>
+      <button className="vhead" aria-expanded={open} onClick={onToggle}>
+        <span className="vl">
+          {label}
+          {flagged ? ' •' : ''}
+        </span>
+        <span className="chev" aria-hidden>▾</span>
+      </button>
+      {open && <div className="vbody">{children}</div>}
+    </div>
   );
 }
 
