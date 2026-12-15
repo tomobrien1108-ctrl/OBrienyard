@@ -197,7 +197,7 @@ export default function Board(p: Props) {
   );
 
   return (
-    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)} autoScroll={{ threshold: { x: 0, y: 0.1 }, acceleration: 8 }}>
+    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)} autoScroll={{ threshold: { x: 0, y: 0.1 }, acceleration: 5 }}>
       <header className="hdr">
         <div className="brand">
           <img src={p.logo} alt="O'Brien Logistics" />
@@ -459,6 +459,7 @@ function Tile({ canMove, pending, hit, onOpen, ...v }: TileProps & { canMove: bo
       className={[isDragging ? 'dragging' : '', pending ? 'pending' : '', hit ? 'hit' : ''].join(' ')}
       onClick={() => onOpen(v.c.id)}
       onKeyDown={(e) => e.key === 'Enter' && onOpen(v.c.id)}
+      onContextMenu={(e) => e.preventDefault()}
     />
   );
 }
