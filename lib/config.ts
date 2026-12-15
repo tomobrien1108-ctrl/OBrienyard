@@ -66,6 +66,9 @@ export const TAGS = {
 } as const;
 export type TagKey = keyof typeof TAGS;
 
+// Quick picks when gating out. Anything else typed in is remembered from the log too.
+export const TRUCKS = ['Gipps', 'Amrik', 'Raj'];
+
 export const CUSTOMERS = ['Mars', 'GEO'] as const;
 
 // Free days, counted from the ETA. GEO containers always get 7.

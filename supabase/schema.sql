@@ -126,8 +126,9 @@ begin
       return jsonb_build_object('ok', false, 'error', 'not-found');
     end if;
     update containers set active = false, updated_at = now(), updated_by = p_staff where id = v_id;
-    insert into movements (op_id, container_id, board, action, from_place, to_place, staff_name, at)
-    values (v_op, v_id, c.board, 'gate-out', c.zone || '/' || c.slot, null, p_staff, v_at);
+    insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
+    values (v_op, v_id, c.board, 'gate-out', c.zone || '/' || c.slot, null,
+            case when coalesce(btrim(p_op->>'truck'), '') <> '' then 'Truck: ' || left(btrim(p_op->>'truck'), 40) end, p_staff, v_at);
 
   elsif v_type = 'update' then
     if not v_exists or not c.active then
