@@ -69,7 +69,10 @@ class SupabaseStore implements Store {
     if (error) throw error;
     if (!s) return { ok: false as const, error: 'wrong' as const };
     if (s.locked_until && new Date(s.locked_until) > new Date()) return { ok: false as const, error: 'locked' as const };
-    const good = await bcrypt.compare(pin, s.pin_hash);
+    // A PIN typed straight into the database (not hashed) still works once, then gets hashed.
+    const hashed = typeof s.pin_hash === 'string' && /^\$2[aby]\$\d\d\$/.test(s.pin_hash);
+    const good = hashed ? await bcrypt.compare(pin, s.pin_hash).catch(() => false) : String(s.pin_hash ?? '').trim() === pin;
+    if (good && !hashed) await this.db.from('staff').update({ pin_hash: await bcrypt.hash(pin, 10) }).eq('id', staffId);
     if (!good) {
       const fails = s.failed_attempts + 1;
       await this.db
@@ -79,7 +82,7 @@ class SupabaseStore implements Store {
       return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
     }
     if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', staffId);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin } };
   }
 
   async getState(): Promise<BoardState> {
