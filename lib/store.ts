@@ -23,7 +23,14 @@ export interface Store {
   gatedOut(): Promise<{ id: string; eta: string | null }[]>;
   getSetting<T>(key: string): Promise<T | null>;
   setSetting(key: string, value: unknown): Promise<void>;
+  // For undoing a sheet upload.
+  uploadMovements(since: string): Promise<Movement[]>;
+  movementsFor(ids: string[]): Promise<Movement[]>;
+  getContainer(id: string): Promise<(Container & { active: boolean }) | null>;
+  deleteContainer(id: string): Promise<void>;
 }
+
+const UPLOAD_NAME = '%sheet upload)';
 
 function normalise(op: Op): Op {
   return { ...op, container: op.container.replace(/\s/g, '').toUpperCase() };
@@ -108,6 +115,35 @@ class SupabaseStore implements Store {
     if (error) throw error;
   }
 
+  async uploadMovements(since: string) {
+    const { data, error } = await this.db.from('movements').select('id,container_id,board,action,from_place,to_place,detail,staff_name,at').ilike('staff_name', UPLOAD_NAME).gte('at', since).order('id', { ascending: false }).limit(5000);
+    if (error) throw error;
+    return data as Movement[];
+  }
+
+  async movementsFor(ids: string[]) {
+    const out: Movement[] = [];
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await this.db.from('movements').select('id,container_id,board,action,from_place,to_place,detail,staff_name,at').in('container_id', ids.slice(i, i + 200)).order('id', { ascending: true }).limit(20000);
+      if (error) throw error;
+      out.push(...(data as Movement[]));
+    }
+    return out;
+  }
+
+  async getContainer(id: string) {
+    const { data, error } = await this.db.from('containers').select('*').eq('id', id).maybeSingle();
+    if (error) throw error;
+    return (data as (Container & { active: boolean }) | null) ?? null;
+  }
+
+  async deleteContainer(id: string) {
+    const a = await this.db.from('movements').delete().eq('container_id', id);
+    if (a.error) throw a.error;
+    const b = await this.db.from('containers').delete().eq('id', id);
+    if (b.error) throw b.error;
+  }
+
   async gatedOut() {
     const { data, error } = await this.db.from('containers').select('id,eta').eq('active', false).limit(20000);
     if (error) throw error;
@@ -128,6 +164,20 @@ class SupabaseStore implements Store {
 // ---------- Memory (demo: sample data, resets on restart) ----------
 class MemoryStore implements Store {
   demo = true;
+  async uploadMovements(since: string) {
+    return this.movements.filter((m) => /sheet upload\)$/i.test(m.staff_name) && m.at >= since).sort((a, b) => b.id - a.id);
+  }
+  async movementsFor(ids: string[]) {
+    const s = new Set(ids);
+    return this.movements.filter((m) => s.has(m.container_id)).sort((a, b) => a.id - b.id);
+  }
+  async getContainer(id: string) {
+    return this.containers.get(id) ?? null;
+  }
+  async deleteContainer(id: string) {
+    this.containers.delete(id);
+    this.movements = this.movements.filter((m) => m.container_id !== id);
+  }
   containers = new Map<string, Container & { active: boolean }>();
   movements: Movement[] = [];
   seen = new Set<string>();
