@@ -66,7 +66,7 @@ function spotFromLabel(t: string): [string, string] | null {
 // The spot named by a box's header (IMPORT FULL | BAY 3, UNLOADED | BAY 1, LINFOX, VISY 20' ...).
 function spotFromHeader(left: string, right: string): [string, string] | null {
   const bay = right.match(/^BAY\s*([1-3])$/);
-  if (bay) return bay[1] === '1' ? ['unloaded', 'bay-1'] : ['import', `bay-${bay[1]}`]; // Bay 1 Unloaded is interstate
+  if (bay) return bay[1] === '1' ? ['unloaded', 'bay-1'] : ['import', `bay-${bay[1]}`]; // Bay 1: QUBU go interstate, see below
   if (right === 'M/T' || right === 'MT') return ['asphalt', ''];
   if (right === 'DOCK') return ['dock', ''];
   return spotFromLabel(left);
@@ -107,6 +107,8 @@ export function parseBunker(buf: ArrayBuffer | Buffer, today: string): BunkerPar
       let spot = spotFromLabel(text(r, c + 1));
       if (!spot && head && head[1]) spot = head;
       if (!spot) continue;
+      // Bay 1 is on both boards: QUBU (GEO interstate) containers go to Interstate, the rest stay on Import.
+      if (spot[0] === 'unloaded' && !m[1].startsWith('QUBU')) spot = ['import', 'bay-1'];
       seen.add(m[1]);
       const cell = ws[addr] as XLSX.CellObject & { s?: { fgColor?: { rgb?: string }; patternType?: string } };
       spots.push({ id: m[1], board: INTERSTATE_ZONES.has(spot[0]) ? 'interstate' : 'import-export', zone: spot[0], slot: spot[1], line: m[2] ? SUFFIX_LINE[m[2]] ?? null : null, tag: tagFromRgb(cell?.s?.fgColor?.rgb), cell: addr });

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, type CollisionDetection, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
-import { BOARDS, TAGS, TRAY, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
+import { BOARDS, TAGS, TRAY, TRUCKS, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
 import { clockFor, fmtDateTime, tileDays, todayISO } from '@/lib/days';
 import { newOpId, type Me } from '@/lib/sync';
 import type { Container, Movement, Op } from '@/lib/types';
@@ -73,6 +73,17 @@ export default function Board(p: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [bunkerOpen, setBunkerOpen] = useState(false);
   const [undoOpen, setUndoOpen] = useState(false);
+  const [truck, setTruck] = useState('');
+  // Trucks used for recent gate-outs, newest first, as quick picks.
+  const recentTrucks = useMemo(() => {
+    const out: string[] = [...TRUCKS];
+    for (const m of [...p.movements].sort((a, b) => b.at.localeCompare(a.at))) {
+      const t = m.action === 'gate-out' && m.detail?.startsWith('Truck: ') ? m.detail.slice(7) : null;
+      if (t && !out.includes(t)) out.push(t);
+      if (out.length >= TRUCKS.length + 6) break;
+    }
+    return out;
+  }, [p.movements]);
   // Colour scheme for this tablet: dark, or a light board under a dark top bar. Sunlight still overrides both.
   const [look, setLook] = useState<'dark' | 'split'>('dark');
   useEffect(() => setLook(document.documentElement.dataset.look === 'split' ? 'split' : 'dark'), []);
@@ -158,8 +169,9 @@ export default function Board(p: Props) {
   }
 
   function doGateOut(id: string) {
-    p.enqueue({ opId: newOpId(), at: new Date().toISOString(), type: 'gate-out', container: id });
+    p.enqueue({ opId: newOpId(), at: new Date().toISOString(), type: 'gate-out', container: id, truck: truck.trim() || null });
     setConfirmOut(null);
+    setTruck('');
     setSel(null);
     p.toast({ text: `${id} gated out` });
   }
@@ -200,7 +212,7 @@ export default function Board(p: Props) {
   const logRows = p.movements.filter((m) => m.board === boardId && (!q || m.container_id.includes(q) || custOf(m.container_id).toUpperCase().includes(q) || m.staff_name.toUpperCase().includes(q)));
   const place = (m: Movement, s: string | null) => (s ? placeLabel(m.board, s.split('/')[0], s.split('/')[1]) : '');
   const logText = (m: Movement) =>
-    m.action === 'gate-in' ? ['Gate in', place(m, m.to_place)] : m.action === 'gate-out' ? ['Gate out', `from ${place(m, m.from_place)}`] : m.action === 'update' ? ['Details changed', m.detail || ''] : [m.from_place ? `Moved from ${place(m, m.from_place)}` : 'Moved', place(m, m.to_place)];
+    m.action === 'gate-in' ? ['Gate in', place(m, m.to_place)] : m.action === 'gate-out' ? ['Gate out', `from ${place(m, m.from_place)}${m.detail ? ` · ${m.detail}` : ''}`] : m.action === 'update' ? ['Details changed', m.detail || ''] : [m.from_place ? `Moved from ${place(m, m.from_place)}` : 'Moved', place(m, m.to_place)];
 
   const drag = dragId ? byId.get(dragId) : null;
   const selected = sel ? byId.get(sel) : null;
@@ -403,6 +415,15 @@ export default function Board(p: Props) {
           <div className="modal" role="alertdialog" aria-label="Confirm gate out">
             <h2>Gate out {confirmOut}?</h2>
             <p className="lp">It comes off the board. Its history stays in the movement log.</p>
+            <label htmlFor="truck">Truck it went out on</label>
+            {recentTrucks.length > 0 && (
+              <div className="seg" style={{ flexWrap: 'wrap', marginBottom: 8 }}>
+                {recentTrucks.map((t) => (
+                  <button key={t} className={truck === t ? 'on' : ''} aria-pressed={truck === t} onClick={() => setTruck(truck === t ? '' : t)}>{t}</button>
+                ))}
+              </div>
+            )}
+            <input id="truck" className="inp" style={{ width: '100%', textTransform: 'none', letterSpacing: 0 }} maxLength={40} placeholder="Or type another truck (optional)" value={truck} onChange={(e) => setTruck(e.target.value)} />
             <div className="btns">
               <button onClick={() => setConfirmOut(null)}>Cancel</button>
               <button className="bad" onClick={() => doGateOut(confirmOut)}>Gate out</button>

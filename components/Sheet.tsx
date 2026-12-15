@@ -108,7 +108,7 @@ export default function Sheet({ c, board, movements, canMove, enqueue, onClose, 
                 <li key={m.id}>
                   <time>{fmtDateTime(m.at)} · {m.staff_name}</time>
                   <b>
-                    {m.action === 'gate-in' ? `Gate in to ${place(m.to_place)}` : m.action === 'gate-out' ? 'Gate out' : m.action === 'update' ? `Changed ${m.detail ?? ''}` : `Moved to ${place(m.to_place)}`}
+                    {m.action === 'gate-in' ? `Gate in to ${place(m.to_place)}` : m.action === 'gate-out' ? `Gate out${m.detail ? ` · ${m.detail}` : ''}` : m.action === 'update' ? `Changed ${m.detail ?? ''}` : `Moved to ${place(m.to_place)}`}
                   </b>
                   {m.action === 'move' && m.from_place && <div className="sub">from {place(m.from_place)}</div>}
                 </li>
