@@ -10,6 +10,7 @@ export type ZoneDef = {
   slots: SlotDef[]; // for a list zone, its sections (usually one)
   capacity?: number; // max containers per slot (e.g. a dock holds one)
   slim?: boolean; // one-line slots when empty
+  side?: 'import' | 'export'; // Import/Export group, for the quick column picks and header colour
 };
 export type BoardDef = { id: string; name: string; colourTags: boolean; dayCounts: boolean; note?: string; zones: ZoneDef[] };
 
@@ -22,20 +23,20 @@ export const BOARDS: BoardDef[] = [
     colourTags: true,
     dayCounts: true,
     zones: [
-      { id: 'on-vessel', name: 'On Vessel', list: true, slots: s('Not yet at MIT') },
-      { id: 'mit', name: 'MIT', list: true, slots: s('At MIT') },
+      { id: 'on-vessel', side: 'import', name: 'On Vessel', list: true, slots: s('Not yet at MIT') },
+      { id: 'mit', side: 'import', name: 'MIT', list: true, slots: s('At MIT') },
       // Matches the yard layout on the Bunker daily operations sheet.
-      { id: 'import', name: 'Import', slots: [
+      { id: 'import', side: 'import', name: 'Import', slots: [
         { id: 'bay-1', label: 'Bay 1' },
         { id: 'bay-2', label: 'Bay 2 · Export full' },
         { id: 'bay-3', label: 'Bay 3 · Import full' },
       ] },
-      { id: 'dock', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3', 'Dock 4', 'Dock 5'), capacity: 1, slim: true },
-      { id: 'asphalt', name: 'Empty', slots: s('Asphalt 1', 'Asphalt 2') }, // M/T on the Bunker sheet
-      { id: 'at-customer', name: 'At Customer', list: true, slots: [{ id: 'geofabrics', label: 'GEO' }, { id: 'linfox', label: 'Linfox' }] },
-      { id: 'export', name: 'Export', list: true, slots: s('Packed') },
-      { id: 'mit-exports', name: 'MIT Exports', list: true, slots: s('At MIT') },
-      { id: 'vessel', name: 'Vessel', list: true, slots: s('Loaded') },
+      { id: 'dock', side: 'import', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3', 'Dock 4', 'Dock 5'), capacity: 1, slim: true },
+      { id: 'asphalt', side: 'import', name: 'Empty', slots: s('Asphalt 1', 'Asphalt 2') }, // M/T on the Bunker sheet
+      { id: 'at-customer', side: 'import', name: 'At Customer', list: true, slots: [{ id: 'geofabrics', label: 'GEO' }, { id: 'linfox', label: 'Linfox' }] },
+      { id: 'export', side: 'export', name: 'Export', list: true, slots: s('Packed') },
+      { id: 'mit-exports', side: 'export', name: 'MIT Exports', list: true, slots: s('At MIT') },
+      { id: 'vessel', side: 'export', name: 'Vessel', list: true, slots: s('Loaded') },
     ],
   },
   {
