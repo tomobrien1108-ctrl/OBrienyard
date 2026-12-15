@@ -11,7 +11,7 @@ if (!name || !/^\d{4}$/.test(pin ?? '')) {
   console.error('Usage: node scripts/set-pin.mjs "<name>" <4-digit PIN> [--view]');
   process.exit(1);
 }
-const url = process.env.SUPABASE_URL;
+const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !key) throw new Error('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY first');
 const db = createClient(url, key, { auth: { persistSession: false } });

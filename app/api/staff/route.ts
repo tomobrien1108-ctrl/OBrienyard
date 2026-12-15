@@ -1,11 +1,63 @@
+import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
+import { createSession, getSession } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
-// Names for the sign-in screen.
+// Names for the sign-in screen. needsSetup: nobody exists yet, so the first person sets themselves up.
 export async function GET() {
   const store = getStore();
-  const staff = await store.listStaff();
-  return NextResponse.json({ staff: staff.map(({ id, name }) => ({ id, name })), demo: store.demo });
+  try {
+    const staff = await store.listStaff();
+    const session = await getSession();
+    const full = session?.isAdmin;
+    return NextResponse.json({
+      staff: staff.map(({ id, name, can_move, is_admin }) => (full ? { id, name, can_move, is_admin } : { id, name })),
+      demo: store.demo,
+      needsSetup: !store.demo && staff.length === 0,
+    });
+  } catch (e) {
+    return serverError('staff list', e);
+  }
+}
+
+// Add or change a person. Allowed for a manager, or for anyone when nobody exists yet (that person becomes a manager).
+export async function POST(req: Request) {
+  try {
+  const store = getStore();
+  const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean } | null;
+  const name = String(b?.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  const pin = b?.pin ? String(b.pin) : null;
+  if (!name) return NextResponse.json({ error: 'Enter a name.' }, { status: 400 });
+  if (pin !== null && !/^\d{4}$/.test(pin)) return NextResponse.json({ error: 'The PIN must be 4 numbers.' }, { status: 400 });
+  const session = await getSession();
+  const first = (await store.listStaff()).length === 0;
+  if (!first && !session?.isAdmin) return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
+  if (first) {
+    if (!pin) return NextResponse.json({ error: 'Choose a PIN.' }, { status: 400 });
+    await store.saveStaff(name, pin, true, true);
+    const me = (await store.listStaff()).find((s) => s.name === name)!;
+    await createSession({ sub: me.id, name: me.name, canMove: true, isAdmin: true });
+    return NextResponse.json({ ok: true, signedIn: true });
+  }
+  try {
+    await store.saveStaff(name, pin, b?.canMove !== false, b?.isAdmin === true);
+  } catch (e) {
+    return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save.' }, { status: 400 });
+  }
+  return NextResponse.json({ ok: true });
+  } catch (e) {
+    return serverError('staff', e);
+  }
+}
+
+export async function DELETE(req: Request) {
+  const session = await getSession();
+  if (!session?.isAdmin) return NextResponse.json({ error: 'Only a manager can remove people.' }, { status: 403 });
+  const id = new URL(req.url).searchParams.get('id');
+  if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
+  if (id === session.sub) return NextResponse.json({ error: "You can't remove yourself." }, { status: 400 });
+  await getStore().removeStaff(id);
+  return NextResponse.json({ ok: true });
 }

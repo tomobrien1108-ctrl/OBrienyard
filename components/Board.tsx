@@ -8,6 +8,8 @@ import type { Container, Movement, Op } from '@/lib/types';
 import type { SyncStatus } from './App';
 import Sheet from './Sheet';
 import GateIn from './GateIn';
+import SheetSync from './SheetSync';
+import StaffAdmin from './StaffAdmin';
 
 export type Toast = { key: string; text: string; bad?: boolean; ms?: number; action?: { label: string; run: () => void } };
 
@@ -67,6 +69,8 @@ export default function Board(p: Props) {
   const [coloursOff, setColoursOff] = usePref<string[]>('yard-colours-off', []);
   const [lq, setLq] = useState('');
   const [viewOpen, setViewOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [staffOpen, setStaffOpen] = useState(false);
   const [logAll, setLogAll] = useState(false);
   const lastDrag = useRef(0);
   const today = todayISO();
@@ -193,7 +197,7 @@ export default function Board(p: Props) {
   );
 
   return (
-    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)} autoScroll={{ threshold: { x: 0, y: 0.1 }, acceleration: 8 }}>
+    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)} autoScroll={{ threshold: { x: 0, y: 0.1 }, acceleration: 5 }}>
       <header className="hdr">
         <div className="brand">
           <img src={p.logo} alt="O'Brien Logistics" />
@@ -215,6 +219,7 @@ export default function Board(p: Props) {
           ☀ Sunlight
         </button>
         <span className="who">{p.me.name}{p.me.canMove ? '' : ' (view only)'}</span>
+        {p.me.isAdmin && <button className="hbtn" onClick={() => setStaffOpen(true)}>Staff</button>}
         <button className="hbtn" onClick={p.signOut}>Sign out</button>
       </header>
       {p.demo && <div className="demo-banner">Demo mode: sample data, not connected to the database. Changes reset when the server restarts.</div>}
@@ -264,6 +269,12 @@ export default function Board(p: Props) {
             ))}
             {H.length > 0 && <button className="tg" onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: [] })}>Show all</button>}
           </div>
+          {p.me.canMove && boardId === 'import-export' && (
+            <div className="vrow">
+              <span className="vl">Sheet</span>
+              <button className="tg" onClick={() => setSheetOpen(true)}>Update from containers sheet</button>
+            </div>
+          )}
         </div>
         )}
 
@@ -361,6 +372,8 @@ export default function Board(p: Props) {
           }}
         />
       )}
+      {staffOpen && <StaffAdmin me={p.me.name} onClose={() => setStaffOpen(false)} />}
+      {sheetOpen && <SheetSync onClose={() => setSheetOpen(false)} onDone={() => p.toast({ text: 'Board updated from the containers sheet' })} />}
       {confirmOut && (
         <div className="modal-wrap" onClick={(e) => e.target === e.currentTarget && setConfirmOut(null)}>
           <div className="modal" role="alertdialog" aria-label="Confirm gate out">
@@ -446,6 +459,7 @@ function Tile({ canMove, pending, hit, onOpen, ...v }: TileProps & { canMove: bo
       className={[isDragging ? 'dragging' : '', pending ? 'pending' : '', hit ? 'hit' : ''].join(' ')}
       onClick={() => onOpen(v.c.id)}
       onKeyDown={(e) => e.key === 'Enter' && onOpen(v.c.id)}
+      onContextMenu={(e) => e.preventDefault()}
     />
   );
 }

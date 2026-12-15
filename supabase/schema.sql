@@ -13,6 +13,8 @@ create table if not exists staff (
   created_at timestamptz not null default now()
 );
 
+alter table staff add column if not exists is_admin boolean not null default false;
+
 create table if not exists containers (
   id text primary key,                 -- container number, e.g. OOCU6323280
   board text not null,

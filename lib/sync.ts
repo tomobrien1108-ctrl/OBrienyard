@@ -9,7 +9,7 @@ import type { BoardState, Container, Op, OpResult } from './types';
 const QUEUE_KEY = 'yard-queue-v1';
 const CACHE_KEY = 'yard-cache-v1';
 
-export type Me = { name: string; canMove: boolean };
+export type Me = { name: string; canMove: boolean; isAdmin?: boolean };
 export type Cached = BoardState & { me: Me; fetchedAt: string };
 
 export function loadQueue(): Op[] {
@@ -86,11 +86,11 @@ export async function sendOps(ops: Op[]): Promise<SendResult> {
   }
 }
 
-export async function fetchBoard(): Promise<{ kind: 'ok'; data: Cached } | { kind: 'offline' } | { kind: 'signed-out' } | { kind: 'error' }> {
+export async function fetchBoard(): Promise<{ kind: 'ok'; data: Cached } | { kind: 'offline' } | { kind: 'signed-out' } | { kind: 'error'; message?: string }> {
   try {
     const r = await fetch('/api/board', { cache: 'no-store' });
     if (r.status === 401) return { kind: 'signed-out' };
-    if (!r.ok) return { kind: 'error' };
+    if (!r.ok) return { kind: 'error', message: (await r.json().catch(() => null))?.error ?? `Server problem (code ${r.status})` };
     const data = await r.json();
     return { kind: 'ok', data: { ...data, fetchedAt: new Date().toISOString() } };
   } catch {

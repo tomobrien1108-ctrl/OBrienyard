@@ -27,7 +27,7 @@ export type Movement = {
   at: string; // when it happened on the device
 };
 
-export type Staff = { id: string; name: string; can_move: boolean };
+export type Staff = { id: string; name: string; can_move: boolean; is_admin: boolean };
 
 export type Op =
   | { opId: string; at: string; type: 'gate-in'; container: string; board: string; zone: string; slot: string; customer?: string | null; line?: string | null; eta?: string | null; tag?: TagKey | null }
@@ -39,4 +39,4 @@ export type OpResult = { opId: string; ok: boolean; error?: string };
 
 export type BoardState = { containers: Container[]; movements: Movement[]; demo: boolean };
 
-export type Session = { sub: string; name: string; canMove: boolean };
+export type Session = { sub: string; name: string; canMove: boolean; isAdmin: boolean };
