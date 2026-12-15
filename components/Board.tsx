@@ -255,9 +255,7 @@ export default function Board(p: Props) {
           ☀ Sunlight
         </button>
         <span className="who">{p.me.name}{p.me.canMove ? '' : ' (view only)'}</span>
-        {p.me.isAdmin && <button className="hbtn" onClick={() => setStaffOpen(true)}>Staff</button>}
-        <button className="hbtn" onClick={p.signOut}>Sign out</button>
-        <button className={`hbtn ${settingsOpen ? 'on' : ''}`} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-label="Settings" title="Settings" style={{ fontSize: 22 }}>⚙</button>
+        <button className={`hbtn gear ${settingsOpen ? 'on' : ''}`} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-label="Settings" title="Settings" style={{ fontSize: 22 }}>⚙</button>
       </header>
       {p.demo && <div className="demo-banner">Demo mode: sample data, not connected to the database. Changes reset when the server restarts.</div>}
 
@@ -421,6 +419,11 @@ export default function Board(p: Props) {
                 </div>
               </>
             )}
+            <label>Account</label>
+            <div className="seg" style={{ marginBottom: 14 }}>
+              {p.me.isAdmin && <button onClick={() => { setSettingsOpen(false); setStaffOpen(true); }}>Staff</button>}
+              <button onClick={p.signOut}>Sign out</button>
+            </div>
             <div className="btns">
               <button onClick={() => setSettingsOpen(false)}>Close</button>
             </div>

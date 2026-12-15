@@ -275,3 +275,7 @@ html[data-look='split']:not([data-theme='sun']) body { background: #ffffff; }
   .viewbtn { display: none; }
   .stats { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
 }
+
+/* Keep the top bar on one line on the tablet, with Settings in the top-right corner. */
+@media (min-width: 1001px) { .hdr { flex-wrap: nowrap; } .tab { white-space: nowrap; } }
+.hdr .gear { margin-left: auto; }
