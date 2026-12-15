@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { CUSTOMERS, EMPTY_WEIGHT, SHIPPING_LINES, TAGS, isTag, placeLabel, type BoardDef, type TagKey } from '@/lib/config';
+import { CUSTOMERS, EMPTY_WEIGHT, LOADS, loadOf, SHIPPING_LINES, TAGS, isTag, placeLabel, type BoardDef, type LoadKey, type TagKey } from '@/lib/config';
 import { clockFor, fmtDate, fmtDateTime } from '@/lib/days';
 import { newOpId } from '@/lib/sync';
 import type { Container, Movement, Op } from '@/lib/types';
@@ -86,6 +86,18 @@ export default function Sheet({ c, board, movements, canMove, enqueue, onClose, 
               ) : c.size ? `${c.size}ft` : 'Not set'}
             </dd>
           </div>
+          <div className="full">
+            <dt>Full or empty</dt>
+            <dd>
+              {canMove ? (
+                <div className="seg">
+                  {(Object.keys(LOADS) as LoadKey[]).map((k) => (
+                    <button key={k} className={`ld ld-${k}`} aria-pressed={loadOf(c) === k} onClick={() => loadOf(c) !== k && set({ load: k })}>{LOADS[k].label}</button>
+                  ))}
+                </div>
+              ) : LOADS[loadOf(c)].label}
+            </dd>
+          </div>
           {(['import_weight', 'export_weight'] as const).map((k) => (
             <div key={k}>
               <dt>{k === 'import_weight' ? 'Import weight' : 'Export weight'}</dt>
@@ -130,7 +142,7 @@ export default function Sheet({ c, board, movements, canMove, enqueue, onClose, 
                 <li key={m.id}>
                   <time>{fmtDateTime(m.at)} · {m.staff_name}</time>
                   <b>
-                    {m.action === 'gate-in' ? `Gate in to ${place(m.to_place)}` : m.action === 'gate-out' ? `Gate out${m.detail ? ` · ${m.detail}` : ''}` : m.action === 'update' ? `Changed ${m.detail ?? ''}` : `Moved to ${place(m.to_place)}`}
+                    {m.action === 'gate-in' ? `Gate in to ${place(m.to_place)}` : m.action === 'gate-out' ? `Gate out${m.detail ? ` · ${m.detail}` : ''}` : m.action === 'update' ? `Changed ${(m.detail ?? '').replace(/\bload:/g, 'full/empty:')}` : `Moved to ${place(m.to_place)}`}
                   </b>
                   {m.action === 'move' && m.from_place && <div className="sub">from {place(m.from_place)}</div>}
                 </li>

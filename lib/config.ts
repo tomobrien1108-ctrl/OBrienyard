@@ -61,6 +61,17 @@ export const BOARDS: BoardDef[] = [
   },
 ];
 
+// Full or empty. Set on the container; if it isn't set, anything in the Empty (asphalt) column counts as empty
+// and everything else as full.
+export const LOADS = {
+  full: { label: 'Full', colour: '#e65100' },
+  empty: { label: 'Empty', colour: '#78909c' },
+} as const;
+export type LoadKey = keyof typeof LOADS;
+export function loadOf(c: { load?: LoadKey | null; zone: string }): LoadKey {
+  return c.load ?? (c.zone === 'asphalt' ? 'empty' : 'full');
+}
+
 // Loading colours (from the spreadsheet). Text colour chosen for contrast.
 export const TAGS = {
   this: { label: 'This week', bg: '#E0A82E', fg: '#141414' },

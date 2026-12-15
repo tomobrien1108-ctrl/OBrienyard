@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { CUSTOMERS, SHIPPING_LINES, TAGS, TRAY, type BoardDef, type TagKey } from '@/lib/config';
+import { CUSTOMERS, SHIPPING_LINES, LOADS, TAGS, TRAY, type BoardDef, type LoadKey, type TagKey } from '@/lib/config';
 import { checkDigitOk, cleanNumber } from '@/lib/container-number';
 import { newOpId } from '@/lib/sync';
 import type { Op } from '@/lib/types';
@@ -13,6 +13,7 @@ export default function GateIn({ board, existing, onCancel, onSave }: { board: B
   const [line, setLine] = useState('');
   const [tag, setTag] = useState<TagKey | null>(null);
   const [size, setSize] = useState<'20' | '40' | null>(null);
+  const [load, setLoad] = useState<LoadKey | null>(null);
   const [weight, setWeight] = useState('');
   const w = weight.trim() === '' ? null : Number(weight);
   const badWeight = w != null && !(w >= 0 && w < 100);
@@ -27,7 +28,7 @@ export default function GateIn({ board, existing, onCancel, onSave }: { board: B
     if (!/^[A-Z]{4}\d{7}$/.test(n)) return setErr('Enter 4 letters and 7 numbers, like OOCU6323280.');
     if (existing.has(n)) return setErr(`${n} is already on the board.`);
     const [zone, slot] = place.split('|');
-    onSave({ opId: newOpId(), at: new Date().toISOString(), type: 'gate-in', container: n, board: board.id, zone, slot, customer, line: line || null, tag, eta: eta || null, size, import_weight: badWeight ? null : w });
+    onSave({ opId: newOpId(), at: new Date().toISOString(), type: 'gate-in', container: n, board: board.id, zone, slot, customer, line: line || null, tag, eta: eta || null, size, import_weight: badWeight ? null : w, load });
   }
 
   return (
@@ -53,6 +54,13 @@ export default function GateIn({ board, existing, onCancel, onSave }: { board: B
         <div className="seg">
           {(['20', '40'] as const).map((z) => (
             <button key={z} aria-pressed={size === z} onClick={() => setSize(size === z ? null : z)}>{z}ft</button>
+          ))}
+        </div>
+
+        <label>Full or empty</label>
+        <div className="seg">
+          {(Object.keys(LOADS) as LoadKey[]).map((k) => (
+            <button key={k} className={`ld ld-${k}`} aria-pressed={load === k} onClick={() => setLoad(load === k ? null : k)}>{LOADS[k].label}</button>
           ))}
         </div>
 
