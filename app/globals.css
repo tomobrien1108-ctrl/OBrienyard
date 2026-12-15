@@ -286,3 +286,6 @@ html[data-look='split']:not([data-theme='sun']) body { background: #ffffff; }
 .tg.side-import[aria-pressed='true'], .tg.side-export[aria-pressed='true'] { outline: 3px solid var(--text); outline-offset: 2px; }
 .col.side-import > .head { border-top: 6px solid #6d3fc0; }
 .col.side-export > .head { border-top: 6px solid #00838f; }
+
+/* Container size on the tile. */
+.c small .sz { float: right; font-weight: 900; }
