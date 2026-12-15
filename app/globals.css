@@ -284,8 +284,9 @@ html[data-look='split']:not([data-theme='sun']) body { background: #ffffff; }
 .tg.side-import { background: #6d3fc0; border: 2px solid #6d3fc0; color: #fff; text-decoration: none; }
 .tg.side-export { background: #00838f; border: 2px solid #00838f; color: #fff; text-decoration: none; }
 .tg.side-import[aria-pressed='false'], .tg.side-export[aria-pressed='false'] { background: transparent; color: var(--muted); border-style: dashed; text-decoration: line-through; }
-.c.side-import { box-shadow: inset 6px 0 0 #6d3fc0; padding-left: 12px; }
-.c.side-export { box-shadow: inset 6px 0 0 #00838f; padding-left: 12px; }
+.c.side-import, .c.side-export { padding-left: 12px; }
+.c.side-import::before, .c.side-export::before { content: ''; position: absolute; left: -2px; top: -2px; bottom: -2px; width: 7px; border-radius: 8px 0 0 8px; background: #6d3fc0; pointer-events: none; }
+.c.side-export::before { background: #00838f; }
 
 /* Container size on the tile. */
 .c small .sz { float: right; font-weight: 900; }
