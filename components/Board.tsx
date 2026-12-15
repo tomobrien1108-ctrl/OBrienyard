@@ -96,6 +96,7 @@ export default function Board(p: Props) {
     } catch {}
   };
   const [staffOpen, setStaffOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [logAll, setLogAll] = useState(false);
   const lastDrag = useRef(0);
   const today = todayISO();
@@ -247,6 +248,7 @@ export default function Board(p: Props) {
         <span className="who">{p.me.name}{p.me.canMove ? '' : ' (view only)'}</span>
         {p.me.isAdmin && <button className="hbtn" onClick={() => setStaffOpen(true)}>Staff</button>}
         <button className="hbtn" onClick={p.signOut}>Sign out</button>
+        <button className={`hbtn ${settingsOpen ? 'on' : ''}`} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog">⚙ Settings</button>
       </header>
       {p.demo && <div className="demo-banner">Demo mode: sample data, not connected to the database. Changes reset when the server restarts.</div>}
 
@@ -294,20 +296,6 @@ export default function Board(p: Props) {
             ))}
             {H.length > 0 && <button className="tg" onClick={() => setHiddenCols({ ...hiddenCols, [boardId]: [] })}>Show all</button>}
           </div>
-          <div className="vrow">
-            <span className="vl">Colours</span>
-            {([['dark', 'Dark'], ['split', 'Light board']] as const).map(([k, label]) => (
-              <button key={k} className={`tg pick ${look === k ? 'on' : ''}`} aria-current={look === k} onClick={() => chooseLook(k)}>{label}</button>
-            ))}
-          </div>
-          {p.me.canMove && boardId === 'import-export' && (
-            <div className="vrow">
-              <span className="vl">Sheet</span>
-              <button className="tg" onClick={() => setSheetOpen(true)}>Containers sheet</button>
-              <button className="tg" onClick={() => setBunkerOpen(true)}>Bunker sheet</button>
-              {p.me.isAdmin && <button className="tg" onClick={() => setUndoOpen(true)}>Undo upload</button>}
-            </div>
-          )}
         </div>
 
         <div className="actions">
@@ -403,6 +391,32 @@ export default function Board(p: Props) {
             p.toast({ text: `${op.container} gated in to ${placeLabel(op.board, op.zone, op.slot)}${op.zone === TRAY.zone ? '. Drag it to its spot.' : ''}` });
           }}
         />
+      )}
+      {settingsOpen && (
+        <div className="modal-wrap" onClick={(e) => e.target === e.currentTarget && setSettingsOpen(false)}>
+          <div className="modal" role="dialog" aria-label="Settings">
+            <h2>Settings</h2>
+            <label>Colours</label>
+            <div className="seg" style={{ marginBottom: 14 }}>
+              {([['dark', 'Dark'], ['split', 'Light board']] as const).map(([k, label]) => (
+                <button key={k} aria-pressed={look === k} onClick={() => chooseLook(k)}>{label}</button>
+              ))}
+            </div>
+            {p.me.canMove && (
+              <>
+                <label>Upload a sheet</label>
+                <div className="seg" style={{ marginBottom: 14 }}>
+                  <button onClick={() => { setSettingsOpen(false); setSheetOpen(true); }}>Containers sheet</button>
+                  <button onClick={() => { setSettingsOpen(false); setBunkerOpen(true); }}>Bunker sheet</button>
+                  {p.me.isAdmin && <button onClick={() => { setSettingsOpen(false); setUndoOpen(true); }}>Undo upload</button>}
+                </div>
+              </>
+            )}
+            <div className="btns">
+              <button onClick={() => setSettingsOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
       )}
       {staffOpen && <StaffAdmin me={p.me.name} onClose={() => setStaffOpen(false)} />}
       {sheetOpen && <SheetSync onClose={() => setSheetOpen(false)} onDone={() => p.toast({ text: 'Board updated from the containers sheet' })} />}
