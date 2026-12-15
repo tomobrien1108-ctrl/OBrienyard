@@ -1,0 +1,48 @@
+import 'server-only';
+
+// Reads the workbooks through Microsoft Graph with an Entra app registration (app-only).
+// IT grants the app read access to just the two files (Files.SelectedOperations.Selected),
+// so the sheets can stay shared inside the company only.
+// Set MS_TENANT_ID, MS_CLIENT_ID and MS_CLIENT_SECRET in Vercel to switch this on.
+
+export const hasGraph = () => !!(process.env.MS_TENANT_ID && process.env.MS_CLIENT_ID && process.env.MS_CLIENT_SECRET);
+
+let cached: { token: string; until: number } | null = null;
+
+async function token(): Promise<string> {
+  if (cached && cached.until > Date.now() + 60e3) return cached.token;
+  const body = new URLSearchParams({
+    client_id: process.env.MS_CLIENT_ID!,
+    client_secret: process.env.MS_CLIENT_SECRET!,
+    scope: 'https://graph.microsoft.com/.default',
+    grant_type: 'client_credentials',
+  });
+  const r = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(process.env.MS_TENANT_ID!)}/oauth2/v2.0/token`, { method: 'POST', body, signal: AbortSignal.timeout(20e3) });
+  const d = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string };
+  if (!r.ok || !d.access_token) throw new Error(`Microsoft sign-in failed: ${(d.error_description ?? `code ${r.status}`).split('\n')[0]}`);
+  cached = { token: d.access_token, until: Date.now() + (d.expires_in ?? 3600) * 1e3 };
+  return d.access_token;
+}
+
+// A share link -> the Graph "shares" id (u!<base64url of the link>).
+export const shareId = (link: string) => 'u!' + Buffer.from(link.trim()).toString('base64').replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
+
+// Where to fetch the file: "drives/{driveId}/items/{itemId}" if given, otherwise the share link.
+export function graphPaths(link: string): string[] {
+  const t = link.trim();
+  const ids = t.match(/drives\/([^/\s]+)\/items\/([^/\s?]+)/);
+  if (ids) return [`drives/${ids[1]}/items/${ids[2]}/content`];
+  return [`shares/${shareId(t)}/driveItem/content`];
+}
+
+export async function graphDownload(link: string): Promise<Buffer> {
+  const t = await token();
+  let last = '';
+  for (const p of graphPaths(link)) {
+    const r = await fetch(`https://graph.microsoft.com/v1.0/${p}`, { headers: { Authorization: `Bearer ${t}` }, redirect: 'follow', signal: AbortSignal.timeout(30e3) });
+    if (r.ok) return Buffer.from(await r.arrayBuffer());
+    const e = (await r.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+    last = `${r.status} ${e?.error?.code ?? ''}`.trim();
+  }
+  throw new Error(`Microsoft said no to reading the file (${last}). Check IT gave the board app read access to this file.`);
+}

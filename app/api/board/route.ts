@@ -1,6 +1,6 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { autoSync } from '@/lib/sheet-auto';
+import { autoSyncAll } from '@/lib/sheet-auto';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
 
@@ -14,7 +14,7 @@ export async function GET() {
     const store = getStore();
     const state = await store.getState();
     // While the board is open, re-read the OneDrive sheet every 10 minutes, after answering.
-    after(() => autoSync(store).catch((e) => console.error('[sheet auto]', e)));
+    after(() => autoSyncAll(store).catch((e) => console.error('[sheet auto]', e)));
     return NextResponse.json({ ...state, me: { name: session.name, canMove: session.canMove, isAdmin: session.isAdmin } }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('board', e);

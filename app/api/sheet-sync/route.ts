@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
-import { syncBuffer } from '@/lib/sheet-auto';
+import { syncBuffer, syncBunker } from '@/lib/sheet-auto';
 import { serverError } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -17,12 +17,15 @@ export async function POST(req: Request) {
     const file = form?.get('file');
     if (!(file instanceof File)) return NextResponse.json({ error: 'Choose the containers workbook (.xlsx).' }, { status: 400 });
     if (file.size > 20e6) return NextResponse.json({ error: 'That file is too big.' }, { status: 400 });
-    const preview = !!new URL(req.url).searchParams.get('preview');
+    const q = new URL(req.url).searchParams;
+    const preview = !!q.get('preview');
     try {
-      const r = await syncBuffer(getStore(), Buffer.from(await file.arrayBuffer()), session.name + ' (sheet upload)', preview);
+      const buf = Buffer.from(await file.arrayBuffer());
+      if (q.get('kind') === 'bunker') return NextResponse.json({ preview, ...(await syncBunker(getStore(), buf, session.name + ' (Bunker sheet upload)', preview)) });
+      const r = await syncBuffer(getStore(), buf, session.name + ' (sheet upload)', preview);
       return NextResponse.json({ preview, ...r });
     } catch (e) {
-      if (e instanceof Error && /IMPORT tab|Column "/.test(e.message)) return NextResponse.json({ error: e.message }, { status: 400 });
+      if (e instanceof Error && /IMPORT tab|Column "|day tab/.test(e.message)) return NextResponse.json({ error: e.message }, { status: 400 });
       throw e;
     }
   } catch (e) {

@@ -70,6 +70,7 @@ export default function Board(p: Props) {
   const [lq, setLq] = useState('');
   const [viewOpen, setViewOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [bunkerOpen, setBunkerOpen] = useState(false);
   const [staffOpen, setStaffOpen] = useState(false);
   const [logAll, setLogAll] = useState(false);
   const lastDrag = useRef(0);
@@ -91,7 +92,7 @@ export default function Board(p: Props) {
   const H = hiddenCols[boardId] || [];
   const zones = B.zones.filter((z) => !H.includes(z.id));
   const inSlot = (zone: string, slot: string) => shown.filter((c) => c.zone === zone && c.slot === slot).sort((a, b) => a.updated_at.localeCompare(b.updated_at));
-  const tray = shown.filter((c) => c.zone === TRAY.zone || !findZone(boardId, c.zone));
+  const tray = shown.filter((c) => c.zone === TRAY.zone || !findZone(boardId, c.zone)?.slots.some((s) => s.id === c.slot));
   const byId = useMemo(() => new Map(p.containers.map((c) => [c.id, c])), [p.containers]);
 
   const sensors = useSensors(
@@ -165,7 +166,7 @@ export default function Board(p: Props) {
     const docks = findZone(boardId, 'dock')!.slots;
     const used = docks.filter((s) => onBoard.some((c) => c.zone === 'dock' && c.slot === s.id)).length;
     tiles = [
-      ['Containers in yard', zc('import') + zc('dock') + zc('empty') + zc('export') + zc(TRAY.zone), 'var(--accent)'],
+      ['Containers in yard', zc('import') + zc('asphalt') + zc('dock') + zc('export') + zc(TRAY.zone), 'var(--accent)'],
       ['On vessel', zc('on-vessel'), 'var(--accent)'],
       ['Imports at MIT', zc('mit'), 'var(--accent)'],
       ['Exports', zc('export'), 'var(--accent)'],
@@ -273,6 +274,7 @@ export default function Board(p: Props) {
             <div className="vrow">
               <span className="vl">Sheet</span>
               <button className="tg" onClick={() => setSheetOpen(true)}>Containers sheet</button>
+              <button className="tg" onClick={() => setBunkerOpen(true)}>Bunker sheet</button>
             </div>
           )}
         </div>
@@ -374,6 +376,7 @@ export default function Board(p: Props) {
       )}
       {staffOpen && <StaffAdmin me={p.me.name} onClose={() => setStaffOpen(false)} />}
       {sheetOpen && <SheetSync onClose={() => setSheetOpen(false)} onDone={() => p.toast({ text: 'Board updated from the containers sheet' })} />}
+      {bunkerOpen && <SheetSync kind="bunker" onClose={() => setBunkerOpen(false)} onDone={() => p.toast({ text: 'Board updated from the Bunker sheet' })} />}
       {confirmOut && (
         <div className="modal-wrap" onClick={(e) => e.target === e.currentTarget && setConfirmOut(null)}>
           <div className="modal" role="alertdialog" aria-label="Confirm gate out">
