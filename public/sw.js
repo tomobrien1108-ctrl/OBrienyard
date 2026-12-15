@@ -1,7 +1,7 @@
 // Keeps the board opening when there is no signal.
 // Pages and app files: use the network, fall back to the last copy saved on this device.
 // The board data itself is saved by the app (localStorage), not here. API calls are never cached.
-const CACHE = 'yard-shell-v1';
+const CACHE = 'yard-shell-v2';
 const SHELL = ['/', '/logo.svg', '/logo-dark.svg', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {
