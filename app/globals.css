@@ -236,10 +236,10 @@ button { cursor: pointer; touch-action: manipulation; }
 /* "Split" look: dark frame (header) with a light work area for the board, like a dashboard. */
 html[data-look='split']:not([data-theme='sun']) .wrap {
   color-scheme: light;
-  --bg: #eef2f6;
+  --bg: #ffffff;
   --panel: #ffffff;
-  --panel2: #f5f7fa;
-  --line: #d3dae2;
+  --panel2: #f7f9fb;
+  --line: #dfe4ea;
   --text: #13202c;
   --muted: #5a6b7b;
   --accent: #1f7bc1;
@@ -250,7 +250,7 @@ html[data-look='split']:not([data-theme='sun']) .wrap {
   --warn: #c98a00;
   --bad: #d23f28;
   --drop: rgba(31, 123, 193, 0.14);
-  --tile-border: #cfd7e0;
+  --tile-border: #d5dbe2;
   background: var(--bg);
   color: var(--text);
   min-height: calc(100vh - 70px);
@@ -258,3 +258,5 @@ html[data-look='split']:not([data-theme='sun']) .wrap {
 html[data-look='split']:not([data-theme='sun']) .wrap .c { box-shadow: 0 1px 2px rgba(19, 32, 44, 0.08); }
 html[data-look='split']:not([data-theme='sun']) .wrap .col .head,
 html[data-look='split']:not([data-theme='sun']) .wrap .stats > * { box-shadow: 0 1px 3px rgba(19, 32, 44, 0.06); }
+html[data-look='split']:not([data-theme='sun']),
+html[data-look='split']:not([data-theme='sun']) body { background: #ffffff; }
