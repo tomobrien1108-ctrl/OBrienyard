@@ -173,3 +173,12 @@ insert into movements (op_id, container_id, board, action, from_place, to_place,
 select gen_random_uuid(), id, 'interstate', 'move', 'export/visy-20', 'visy/visy-20', 'Visy 20'' is interstate', 'Board update', now() from moved;
 
 -- (A one-off that moved Bay 1 Unloaded containers to Interstate ran on 15 Dec 2026. Removed so Bay 1 can be used again.)
+
+-- One-off (safe to re-run): Bay 1 is on both boards. Only QUBU (GEO interstate) containers belong in Interstate Bay 1.
+with moved as (
+  update containers set board = 'import-export', zone = 'import', slot = 'bay-1', updated_at = now(), updated_by = 'Board update'
+  where board = 'interstate' and zone = 'unloaded' and id not like 'QUBU%'
+  returning id
+)
+insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
+select gen_random_uuid(), id, 'import-export', 'move', 'unloaded/bay-1', 'import/bay-1', 'Only QUBU go in Interstate Bay 1', 'Board update', now() from moved;
