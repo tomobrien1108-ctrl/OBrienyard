@@ -347,10 +347,12 @@ export default function Board(p: Props) {
                 </div>
                 {z.slots.map((s) => {
                   const cs = inSlot(z.id, s.id);
+                  // The yard spots are shared: a dock taken on the other board is taken here too.
+                  const other = z.capacity != null ? p.containers.filter((c) => c.board !== boardId && c.zone === z.id && c.slot === s.id) : [];
                   return (
-                    <Slot key={s.id} id={dropId(boardId, z.id, s.id)} zone={z} full={z.capacity != null && onBoard.filter((c) => c.zone === z.id && c.slot === s.id && c.id !== dragId).length >= z.capacity} dragging={!!dragId} isEmpty={!cs.length}>
+                    <Slot key={s.id} id={dropId(boardId, z.id, s.id)} zone={z} full={z.capacity != null && p.containers.filter((c) => c.zone === z.id && c.slot === s.id && c.id !== dragId).length >= z.capacity} dragging={!!dragId} isEmpty={!cs.length && !other.length}>
                       {(z.slots.length > 1 || !z.list) && <div className="lbl">{s.label}</div>}
-                      {cs.length ? cs.map(tile) : <div className="empty">Empty</div>}
+                      {cs.length ? cs.map(tile) : other.length ? <div className="empty">In use · {other.map((c) => c.id).join(', ')} ({BOARDS.find((b) => b.id === other[0].board)?.name.split(' ')[0]})</div> : <div className="empty">Empty</div>}
                     </Slot>
                   );
                 })}

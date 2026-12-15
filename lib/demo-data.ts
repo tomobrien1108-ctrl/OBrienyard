@@ -19,7 +19,7 @@ const rows: Row[] = [
   ['FFAU5491635', 'OOCL', 'Mars', 'import-export', 'on-vessel', 'not-yet-at-mit', null, '2026-12-09'],
   ['OOLU6799000', 'OOCL', 'Mars', 'import-export', 'on-vessel', 'not-yet-at-mit', null, '2026-12-09'],
   ['TRHU5795845', 'OOCL', 'Mars', 'import-export', 'mit', 'at-mit', null, '2026-11-28'],
-  ['QUBU9101250', 'ANL', 'GEO', 'interstate', 'unloaded', 'bay-1', null, '2026-12-01'],
+  ['QUBU9101250', 'ANL', 'GEO', 'interstate', 'import', 'bay-1', null, '2026-12-01'],
   ['OOCU6323280', 'OOCL', 'Mars', 'import-export', 'import', 'bay-2', 'this', '2026-11-28', '2026-12-07'],
   ['FFAU6377592', 'OOCL', 'Mars', 'import-export', 'import', 'bay-2', 'this', '2026-11-28', '2026-12-04'],
   ['OOCU8684425', 'OOCL', 'Mars', 'import-export', 'import', 'bay-2', 'this', '2026-11-28', '2026-12-04'],
@@ -34,10 +34,10 @@ const rows: Row[] = [
   ['CMAU6125740', 'CMA CGM', 'Mars', 'import-export', 'mit-exports', 'at-mit', null, '2026-12-01'],
   ['MRSU6727610', 'MAERSK', 'Mars', 'import-export', 'mit-exports', 'at-mit', null, '2026-12-01'],
   ['CAAU7002004', 'MAERSK', 'Mars', 'import-export', 'mit-exports', 'at-mit', null, '2026-12-01'],
-  ['QUBU9102889', 'ANL', 'GEO', 'interstate', 'yard', '1'],
-  ['CBHU5867486', 'Visy', null, 'interstate', 'yard', '2'],
-  ['RWLU8354630', 'Visy', null, 'interstate', 'yard', '3'],
-  ['RWLU8381682', 'Visy', null, 'interstate', 'yard', '4'],
+  ['QUBU9102889', 'ANL', 'GEO', 'interstate', 'import', 'bay-1'],
+  ['CBHU5867486', 'Visy', null, 'interstate', 'visy', 'visy-20'],
+  ['RWLU8354630', 'Visy', null, 'interstate', 'visy', 'visy-20'],
+  ['RWLU8381682', 'Visy', null, 'interstate', 'visy', 'visy-20'],
 ];
 
 export function demoContainers(): Container[] {
