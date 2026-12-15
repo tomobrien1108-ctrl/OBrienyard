@@ -68,7 +68,8 @@ export const TAGS = {
 export type TagKey = keyof typeof TAGS;
 
 // Quick picks when gating out. Anything else typed in is remembered from the log too.
-export const TRUCKS = ['Gipps', 'Amrik', 'Raj'];
+export const TRUCKS = ['Gipps', 'Amrik', 'Raj']; // drivers
+export const DESTINATIONS = ['Somerton', 'Lathar', 'Westlink', 'CCIS', 'DPW'];
 
 export const CUSTOMERS = ['Mars', 'GEO'] as const;
 

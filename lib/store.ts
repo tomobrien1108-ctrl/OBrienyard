@@ -40,6 +40,8 @@ function validate(op: Op): string | null {
   if (!/^[0-9a-f-]{36}$/i.test(op.opId)) return 'bad-op';
   if (!/^[A-Z]{4}\d{6,7}$/.test(op.container)) return 'bad-container-number';
   if (op.type === 'gate-out' && op.truck != null && (typeof op.truck !== 'string' || op.truck.length > 40)) return 'bad-truck';
+  if (op.type === 'gate-out' && op.dest != null && (typeof op.dest !== 'string' || op.dest.length > 40)) return 'bad-dest';
+  if (op.type === 'gate-out' && op.out != null && op.out !== 'dehire' && op.out !== 'export') return 'bad-out';
   if ((op.type === 'move' || op.type === 'gate-in') && !isValidPlace(op.board, op.zone, op.slot)) return 'bad-place';
   return null;
 }
@@ -284,7 +286,7 @@ class MemoryStore implements Store {
     } else if (op.type === 'gate-out') {
       if (!c?.active) return fail('not-found');
       c.active = false;
-      log({ board: c.board, action: 'gate-out', from_place: `${c.zone}/${c.slot}`, to_place: null, detail: op.truck?.trim() ? `Truck: ${op.truck.trim()}` : null });
+      log({ board: c.board, action: 'gate-out', from_place: `${c.zone}/${c.slot}`, to_place: null, detail: [op.out === 'dehire' ? 'Dehire' : op.out === 'export' ? 'Export' : null, op.truck?.trim() && `Driver: ${op.truck.trim()}`, op.dest?.trim() && `To: ${op.dest.trim()}`].filter(Boolean).join(' · ') || null });
     } else if (op.type === 'update') {
       if (!c?.active) return fail('not-found');
       const f = op.fields;
