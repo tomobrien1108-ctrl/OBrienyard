@@ -185,3 +185,12 @@ with moved as (
 )
 insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
 select gen_random_uuid(), id, 'import-export', 'move', 'unloaded/bay-1', 'import/bay-1', 'Only QUBU go in Interstate Bay 1', 'Board update', now() from moved;
+
+-- One-off (safe to re-run): QUBU (GEO interstate) containers in Import Bay 1 belong in Interstate/Rail Bay 1.
+with moved as (
+  update containers set board = 'interstate', zone = 'unloaded', slot = 'bay-1', updated_at = now(), updated_by = 'Board update'
+  where active and board = 'import-export' and zone = 'import' and slot = 'bay-1' and id like 'QUBU%'
+  returning id
+)
+insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
+select gen_random_uuid(), id, 'interstate', 'move', 'import/bay-1', 'unloaded/bay-1', 'QUBU go in Interstate/Rail Bay 1', 'Board update', now() from moved;
