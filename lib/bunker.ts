@@ -48,6 +48,7 @@ function tagFromRgb(rgb: string | undefined): TagKey | null {
   return null;
 }
 
+const INTERSTATE_ZONES = new Set(['visy', 'unloaded']);
 const norm = (v: unknown) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
 
 // The spot named in the cell next to a container (ASPHALT 1, DOCK 4, LINFOX, GEO, EXPORT, VISY 20").
@@ -65,7 +66,7 @@ function spotFromLabel(t: string): [string, string] | null {
 // The spot named by a box's header (IMPORT FULL | BAY 3, UNLOADED | BAY 1, LINFOX, VISY 20' ...).
 function spotFromHeader(left: string, right: string): [string, string] | null {
   const bay = right.match(/^BAY\s*([1-3])$/);
-  if (bay) return ['import', `bay-${bay[1]}`];
+  if (bay) return bay[1] === '1' ? ['unloaded', 'bay-1'] : ['import', `bay-${bay[1]}`]; // Bay 1 Unloaded is interstate
   if (right === 'M/T' || right === 'MT') return ['asphalt', ''];
   if (right === 'DOCK') return ['dock', ''];
   return spotFromLabel(left);
@@ -108,7 +109,7 @@ export function parseBunker(buf: ArrayBuffer | Buffer, today: string): BunkerPar
       if (!spot) continue;
       seen.add(m[1]);
       const cell = ws[addr] as XLSX.CellObject & { s?: { fgColor?: { rgb?: string }; patternType?: string } };
-      spots.push({ id: m[1], board: spot[0] === 'visy' ? 'interstate' : 'import-export', zone: spot[0], slot: spot[1], line: m[2] ? SUFFIX_LINE[m[2]] ?? null : null, tag: tagFromRgb(cell?.s?.fgColor?.rgb), cell: addr });
+      spots.push({ id: m[1], board: INTERSTATE_ZONES.has(spot[0]) ? 'interstate' : 'import-export', zone: spot[0], slot: spot[1], line: m[2] ? SUFFIX_LINE[m[2]] ?? null : null, tag: tagFromRgb(cell?.s?.fgColor?.rgb), cell: addr });
     }
   return { tab, spots };
 }
@@ -131,12 +132,7 @@ export function planBunker(spots: BunkerSpot[], board: Container[]): BunkerPlan 
       plan.added++;
       continue;
     }
-    // Interstate containers already on that board somewhere else are left where staff put them.
-    if (c.board !== s.board && c.board !== 'import-export') {
-      plan.otherBoard.push(s.id);
-      continue;
-    }
-    if (c.board === s.board && (c.zone === s.zone || s.board === 'interstate') && (c.slot === s.slot || s.board === 'interstate')) plan.already++;
+    if (c.board === s.board && c.zone === s.zone && c.slot === s.slot) plan.already++;
     else {
       moves.push({ ...op(), type: 'move', container: s.id, board: s.board, zone: s.zone, slot: s.slot });
       plan.placed++;
@@ -151,7 +147,7 @@ export function planBunker(spots: BunkerSpot[], board: Container[]): BunkerPlan 
   }
   const onSheet = new Set(spots.map((s) => s.id));
   for (const c of board)
-    if (((c.board === 'import-export' && MIRRORED.has(c.zone)) || (c.board === 'interstate' && c.zone === 'visy')) && !onSheet.has(c.id)) {
+    if (((c.board === 'import-export' && MIRRORED.has(c.zone)) || (c.board === 'interstate' && INTERSTATE_ZONES.has(c.zone))) && !onSheet.has(c.id)) {
       moves.push({ ...op(), type: 'move', container: c.id, board: c.board, zone: 'tray', slot: 'tray' });
       plan.toPlace++;
     }

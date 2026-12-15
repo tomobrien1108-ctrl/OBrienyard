@@ -28,7 +28,6 @@ export const BOARDS: BoardDef[] = [
       { id: 'import', name: 'Bays', slots: [
         { id: 'bay-3', label: 'Bay 3 · Import full' },
         { id: 'bay-2', label: 'Bay 2 · Export full' },
-        { id: 'bay-1', label: 'Bay 1 · Unloaded' },
       ] },
       { id: 'asphalt', name: 'Asphalt M/T', slots: s('Asphalt 1', 'Asphalt 2') },
       { id: 'dock', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3', 'Dock 4', 'Dock 5'), capacity: 1, slim: true },
@@ -46,7 +45,9 @@ export const BOARDS: BoardDef[] = [
     note: 'Staff add interstate containers by hand with Gate in. These columns are placeholders until confirmed.',
     // TODO(Tom): replace with the real Interstate columns.
     zones: [
-      { id: 'visy', name: "Visy 20'", list: true, slots: [{ id: 'visy-20', label: "Visy 20'" }] }, // from the Bunker sheet
+      // From the Bunker sheet: Bay 1 Unloaded and Visy 20' are interstate.
+      { id: 'unloaded', name: 'Unloaded', list: true, slots: [{ id: 'bay-1', label: 'Bay 1' }] },
+      { id: 'visy', name: "Visy 20'", list: true, slots: [{ id: 'visy-20', label: "Visy 20'" }] },
       { id: 'inbound', name: 'Inbound', list: true, slots: s('On the road') },
       { id: 'yard', name: 'Yard', slots: s('1', '2', '3', '4') },
       { id: 'dock', name: 'Dock', slots: s('Dock 1', 'Dock 2', 'Dock 3'), capacity: 1, slim: true },

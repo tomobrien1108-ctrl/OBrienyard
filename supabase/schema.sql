@@ -170,3 +170,12 @@ with moved as (
 )
 insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
 select gen_random_uuid(), id, 'interstate', 'move', 'export/visy-20', 'visy/visy-20', 'Visy 20'' is interstate', 'Board update', now() from moved;
+
+-- One-off (safe to re-run): Bay 1 Unloaded containers belong on the Interstate board.
+with moved as (
+  update containers set board = 'interstate', zone = 'unloaded', slot = 'bay-1', updated_at = now(), updated_by = 'Board update'
+  where board = 'import-export' and zone = 'import' and slot = 'bay-1'
+  returning id
+)
+insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
+select gen_random_uuid(), id, 'interstate', 'move', 'import/bay-1', 'unloaded/bay-1', 'Bay 1 Unloaded is interstate', 'Board update', now() from moved;
