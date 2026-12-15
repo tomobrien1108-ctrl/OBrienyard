@@ -70,6 +70,9 @@ export const isTag = (t: unknown): t is TagKey => typeof t === 'string' && t in 
 
 // Quick picks when gating out. Anything else typed in is remembered from the log too.
 export const TRUCKS = ['Gipps', 'Amrik', 'Raj']; // drivers
+// Empty (tare) weight in tonnes, used for the "Empty" weight button. TODO(Tom): 20ft empty weight.
+export const EMPTY_WEIGHT: Partial<Record<'20' | '40', number>> = { '40': 3.8 };
+
 export const DESTINATIONS = ['Somerton', 'Lathar', 'Westlink', 'CCIS', 'DPW'];
 
 export const CUSTOMERS = ['Mars', 'GEO'] as const;

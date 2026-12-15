@@ -31,6 +31,9 @@ create table if not exists containers (
   updated_by text
 );
 create index if not exists containers_active_idx on containers (active);
+alter table containers add column if not exists size text check (size in ('20', '40')); -- feet
+alter table containers add column if not exists import_weight numeric(5, 2); -- tonnes
+alter table containers add column if not exists export_weight numeric(5, 2); -- tonnes
 
 create table if not exists movements (
   id bigint generated always as identity primary key,
@@ -96,12 +99,13 @@ begin
     if v_exists and c.active then
       return jsonb_build_object('ok', false, 'error', 'already-in-yard');
     end if;
-    insert into containers (id, board, zone, slot, customer, line, tag, eta, reused_at, notes, active, updated_at, updated_by)
+    insert into containers (id, board, zone, slot, customer, line, tag, eta, reused_at, notes, size, import_weight, active, updated_at, updated_by)
     values (v_id, p_op->>'board', p_op->>'zone', p_op->>'slot', nullif(p_op->>'customer', ''), nullif(p_op->>'line', ''),
             nullif(p_op->>'tag', ''), nullif(p_op->>'eta', '')::date,
-            case when p_op->>'zone' = 'export' then v_at::date end, null, true, now(), p_staff)
+            case when p_op->>'zone' = 'export' then v_at::date end, null, nullif(p_op->>'size', ''), nullif(p_op->>'import_weight', '')::numeric, true, now(), p_staff)
     on conflict (id) do update set board = excluded.board, zone = excluded.zone, slot = excluded.slot,
       customer = excluded.customer, line = excluded.line, tag = excluded.tag, eta = excluded.eta,
+      size = coalesce(excluded.size, containers.size), import_weight = excluded.import_weight, export_weight = null,
       reused_at = excluded.reused_at, notes = null, active = true, updated_at = now(), updated_by = p_staff;
     insert into movements (op_id, container_id, board, action, from_place, to_place, staff_name, at)
     values (v_op, v_id, p_op->>'board', 'gate-in', null, v_to, p_staff, v_at);
@@ -125,11 +129,13 @@ begin
     if not v_exists or not c.active then
       return jsonb_build_object('ok', false, 'error', 'not-found');
     end if;
-    update containers set active = false, updated_at = now(), updated_by = p_staff where id = v_id;
+    update containers set active = false, export_weight = coalesce(nullif(p_op->>'export_weight', '')::numeric, export_weight),
+      updated_at = now(), updated_by = p_staff where id = v_id;
     insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
     values (v_op, v_id, c.board, 'gate-out', c.zone || '/' || c.slot, null,
             nullif(concat_ws(' · ',
               case p_op->>'out' when 'dehire' then 'Dehire' when 'export' then 'Export' end,
+              case when coalesce(p_op->>'export_weight', '') <> '' then 'Weight: ' || (p_op->>'export_weight') || 'T' end,
               case when coalesce(btrim(p_op->>'truck'), '') <> '' then 'Driver: ' || left(btrim(p_op->>'truck'), 40) end,
               case when coalesce(btrim(p_op->>'dest'), '') <> '' then 'To: ' || left(btrim(p_op->>'dest'), 40) end), ''), p_staff, v_at);
 
@@ -144,6 +150,9 @@ begin
       tag = case when f ? 'tag' then nullif(f->>'tag', '') else tag end,
       eta = case when f ? 'eta' then nullif(f->>'eta', '')::date else eta end,
       notes = case when f ? 'notes' then nullif(f->>'notes', '') else notes end,
+      size = case when f ? 'size' then nullif(f->>'size', '') else size end,
+      import_weight = case when f ? 'import_weight' then nullif(f->>'import_weight', '')::numeric else import_weight end,
+      export_weight = case when f ? 'export_weight' then nullif(f->>'export_weight', '')::numeric else export_weight end,
       updated_at = now(), updated_by = p_staff
     where id = v_id;
     select string_agg(key || ': ' || coalesce(nullif(value #>> '{}', ''), '(none)'), ', ') into v_detail from jsonb_each(f);

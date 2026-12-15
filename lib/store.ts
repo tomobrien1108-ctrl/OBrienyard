@@ -42,6 +42,16 @@ function validate(op: Op): string | null {
   if (op.type === 'gate-out' && op.truck != null && (typeof op.truck !== 'string' || op.truck.length > 40)) return 'bad-truck';
   if (op.type === 'gate-out' && op.dest != null && (typeof op.dest !== 'string' || op.dest.length > 40)) return 'bad-dest';
   if (op.type === 'gate-out' && op.out != null && op.out !== 'dehire' && op.out !== 'export') return 'bad-out';
+  if (op.type === 'gate-in' && op.size != null && op.size !== '20' && op.size !== '40') return 'bad-size';
+  const badW = (w: unknown) => w != null && (typeof w !== 'number' || !(w >= 0 && w < 100));
+  if (op.type === 'gate-in' && badW(op.import_weight)) return 'bad-weight';
+  if (op.type === 'gate-out' && badW(op.export_weight)) return 'bad-weight';
+  if (op.type === 'update') {
+    const f = op.fields;
+    if ('size' in f && f.size != null && f.size !== '20' && f.size !== '40') return 'bad-size';
+    for (const k of ['import_weight', 'export_weight'] as const)
+      if (k in f && f[k] != null && (typeof f[k] !== 'number' || !(f[k]! >= 0 && f[k]! < 100))) return 'bad-weight';
+  }
   if ((op.type === 'move' || op.type === 'gate-in') && !isValidPlace(op.board, op.zone, op.slot)) return 'bad-place';
   return null;
 }
@@ -99,7 +109,7 @@ class SupabaseStore implements Store {
 
   async getState(): Promise<BoardState> {
     const [c, m] = await Promise.all([
-      this.db.from('containers').select('id,board,zone,slot,customer,line,tag,eta,reused_at,notes,updated_at,updated_by').eq('active', true).limit(5000),
+      this.db.from('containers').select('id,board,zone,slot,customer,line,tag,eta,reused_at,notes,size,import_weight,export_weight,updated_at,updated_by').eq('active', true).limit(5000),
       this.db.from('movements').select('id,container_id,board,action,from_place,to_place,detail,staff_name,at').order('at', { ascending: false }).limit(LOG_LIMIT),
     ]);
     if (c.error) throw c.error;
@@ -272,7 +282,7 @@ class MemoryStore implements Store {
       if (c?.active) return fail('already-in-yard');
       this.containers.set(op.container, {
         id: op.container, board: op.board, zone: op.zone, slot: op.slot, customer: op.customer || null, line: op.line || null,
-        tag: op.tag || null, eta: op.eta || null, reused_at: op.zone === 'export' ? op.at.slice(0, 10) : null, notes: null,
+        tag: op.tag || null, eta: op.eta || null, reused_at: op.zone === 'export' ? op.at.slice(0, 10) : null, notes: null, size: op.size || null, import_weight: op.import_weight ?? null, export_weight: null,
         updated_at: now, updated_by: staff, active: true,
       });
       log({ board: op.board, action: 'gate-in', from_place: null, to_place: `${op.zone}/${op.slot}`, detail: null });
@@ -286,11 +296,13 @@ class MemoryStore implements Store {
     } else if (op.type === 'gate-out') {
       if (!c?.active) return fail('not-found');
       c.active = false;
-      log({ board: c.board, action: 'gate-out', from_place: `${c.zone}/${c.slot}`, to_place: null, detail: [op.out === 'dehire' ? 'Dehire' : op.out === 'export' ? 'Export' : null, op.truck?.trim() && `Driver: ${op.truck.trim()}`, op.dest?.trim() && `To: ${op.dest.trim()}`].filter(Boolean).join(' · ') || null });
+      if (op.export_weight != null) c.export_weight = op.export_weight;
+      log({ board: c.board, action: 'gate-out', from_place: `${c.zone}/${c.slot}`, to_place: null, detail: [op.out === 'dehire' ? 'Dehire' : op.out === 'export' ? 'Export' : null, op.export_weight != null && `Weight: ${op.export_weight}T`, op.truck?.trim() && `Driver: ${op.truck.trim()}`, op.dest?.trim() && `To: ${op.dest.trim()}`].filter(Boolean).join(' · ') || null });
     } else if (op.type === 'update') {
       if (!c?.active) return fail('not-found');
       const f = op.fields;
-      for (const k of ['customer', 'line', 'tag', 'eta', 'notes'] as const) if (k in f) (c as Record<string, unknown>)[k] = f[k] || null;
+      for (const k of ['customer', 'line', 'tag', 'eta', 'notes', 'size'] as const) if (k in f) (c as Record<string, unknown>)[k] = f[k] || null;
+      for (const k of ['import_weight', 'export_weight'] as const) if (k in f) (c as Record<string, unknown>)[k] = f[k] ?? null;
       c.updated_at = now;
       c.updated_by = staff;
       log({ board: c.board, action: 'update', from_place: null, to_place: null, detail: Object.entries(f).map(([k, v]) => `${k}: ${v || '(none)'}`).join(', ') });

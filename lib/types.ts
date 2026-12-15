@@ -11,6 +11,9 @@ export type Container = {
   eta: string | null; // YYYY-MM-DD
   reused_at: string | null; // YYYY-MM-DD, set when it first goes to Export
   notes: string | null;
+  size?: '20' | '40' | null; // feet
+  import_weight?: number | null; // tonnes
+  export_weight?: number | null; // tonnes
   updated_at: string;
   updated_by: string | null;
 };
@@ -30,10 +33,10 @@ export type Movement = {
 export type Staff = { id: string; name: string; can_move: boolean; is_admin: boolean };
 
 export type Op =
-  | { opId: string; at: string; type: 'gate-in'; container: string; board: string; zone: string; slot: string; customer?: string | null; line?: string | null; eta?: string | null; tag?: TagKey | null }
+  | { opId: string; at: string; type: 'gate-in'; container: string; board: string; zone: string; slot: string; customer?: string | null; line?: string | null; eta?: string | null; tag?: TagKey | null; size?: '20' | '40' | null; import_weight?: number | null }
   | { opId: string; at: string; type: 'move'; container: string; board: string; zone: string; slot: string }
-  | { opId: string; at: string; type: 'gate-out'; container: string; truck?: string | null; dest?: string | null; out?: 'dehire' | 'export' | null }
-  | { opId: string; at: string; type: 'update'; container: string; fields: Partial<Pick<Container, 'customer' | 'line' | 'tag' | 'eta' | 'notes'>> };
+  | { opId: string; at: string; type: 'gate-out'; container: string; truck?: string | null; dest?: string | null; out?: 'dehire' | 'export' | null; export_weight?: number | null }
+  | { opId: string; at: string; type: 'update'; container: string; fields: Partial<Pick<Container, 'customer' | 'line' | 'tag' | 'eta' | 'notes' | 'size' | 'import_weight' | 'export_weight'>> };
 
 export type OpResult = { opId: string; ok: boolean; error?: string };
 

@@ -1,6 +1,6 @@
 'use client';
-import { useEffect } from 'react';
-import { CUSTOMERS, SHIPPING_LINES, TAGS, isTag, placeLabel, type BoardDef, type TagKey } from '@/lib/config';
+import { useEffect, useState } from 'react';
+import { CUSTOMERS, EMPTY_WEIGHT, SHIPPING_LINES, TAGS, isTag, placeLabel, type BoardDef, type TagKey } from '@/lib/config';
 import { clockFor, fmtDate, fmtDateTime } from '@/lib/days';
 import { newOpId } from '@/lib/sync';
 import type { Container, Movement, Op } from '@/lib/types';
@@ -74,6 +74,28 @@ export default function Sheet({ c, board, movements, canMove, enqueue, onClose, 
               ) : c.eta ? fmtDate(c.eta) : 'Not set'}
             </dd>
           </div>
+          <div className="full">
+            <dt>Size</dt>
+            <dd>
+              {canMove ? (
+                <div className="seg">
+                  {(['20', '40'] as const).map((z) => (
+                    <button key={z} aria-pressed={c.size === z} onClick={() => set({ size: c.size === z ? null : z })}>{z}ft</button>
+                  ))}
+                </div>
+              ) : c.size ? `${c.size}ft` : 'Not set'}
+            </dd>
+          </div>
+          {(['import_weight', 'export_weight'] as const).map((k) => (
+            <div key={k}>
+              <dt>{k === 'import_weight' ? 'Import weight' : 'Export weight'}</dt>
+              <dd>
+                {canMove ? (
+                  <Weight value={c[k] ?? null} empty={c.size ? EMPTY_WEIGHT[c.size] : undefined} onSave={(v) => set({ [k]: v })} />
+                ) : c[k] != null ? `${c[k]}T` : 'Not set'}
+              </dd>
+            </div>
+          ))}
         </dl>
 
         {board.dayCounts && (
@@ -121,6 +143,24 @@ export default function Sheet({ c, board, movements, canMove, enqueue, onClose, 
 
         {canMove && <button className="danger" onClick={onGateOut}>Gate out</button>}
       </aside>
+    </div>
+  );
+}
+
+// Weight in tonnes. Saves when you leave the box; "Empty" fills in the empty weight for its size.
+function Weight({ value, empty, onSave }: { value: number | null; empty?: number; onSave: (v: number | null) => void }) {
+  const [text, setText] = useState(value == null ? '' : String(value));
+  useEffect(() => setText(value == null ? '' : String(value)), [value]);
+  const save = (t: string) => {
+    const n = t.trim() === '' ? null : Number(t.replace(/[^0-9.]/g, ''));
+    if (n != null && !(n >= 0 && n < 100)) return setText(value == null ? '' : String(value));
+    if (n !== value) onSave(n);
+  };
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+      <input className="inp" style={{ width: '100%', textTransform: 'none', letterSpacing: 0 }} inputMode="decimal" placeholder="Tonnes" value={text} onChange={(e) => setText(e.target.value)} onBlur={(e) => save(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+      <span>T</span>
+      {empty != null && <button className="tg" style={{ flex: '0 0 auto' }} onClick={() => { setText(String(empty)); save(String(empty)); }}>Empty {empty}T</button>}
     </div>
   );
 }
