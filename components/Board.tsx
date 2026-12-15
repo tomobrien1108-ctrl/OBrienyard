@@ -4,6 +4,7 @@ import { DndContext, DragOverlay, pointerWithin, rectIntersection, type Collisio
 import { BOARDS, DESTINATIONS, TAGS, isTag, TRAY, TRUCKS, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
 import { AT_RISK_DAYS, clockFor, fmtDateTime, tileDays, todayISO } from '@/lib/days';
 import { newOpId, type Me } from '@/lib/sync';
+import { stepFor, stillAsLeft, type UndoStep } from '@/lib/undo-steps';
 import type { Container, Movement, Op } from '@/lib/types';
 import type { SyncStatus } from './App';
 import Sheet from './Sheet';
@@ -130,13 +131,57 @@ export default function Board(p: Props) {
   const tray = shown.filter((c) => c.zone === TRAY.zone || !findZone(boardId, c.zone)?.slots.some((s) => s.id === c.slot));
   const byId = useMemo(() => new Map(p.containers.map((c) => [c.id, c])), [p.containers]);
 
+  // ---- Undo (Excel-style): every change made here can be stepped back, newest first. ----
+  const [undoSteps, setUndoSteps] = useState<UndoStep[]>([]);
+  const stepsRef = useRef<UndoStep[]>([]);
+  const setSteps = (s: UndoStep[]) => {
+    stepsRef.current = s.slice(-50);
+    setUndoSteps(stepsRef.current);
+  };
+  // Send a change and remember how to undo it. Returns the undo step, if it has one.
+  function send(op: Op): UndoStep | null {
+    const step = stepFor(op, byId.get(op.container));
+    p.enqueue(op);
+    if (step) setSteps([...stepsRef.current, step]);
+    return step;
+  }
+  function undo(only?: string) {
+    const steps = stepsRef.current;
+    const step = steps.at(-1);
+    if (!step) return;
+    if (only && step.id !== only) {
+      p.toast({ text: 'Something else has changed since. Use Undo at the top to step back.', bad: true });
+      return;
+    }
+    setSteps(steps.slice(0, -1));
+    if (!stillAsLeft(step, byId.get(step.container))) {
+      p.toast({ text: `Can't undo the ${step.label}: it has changed since.`, bad: true });
+      return;
+    }
+    for (const op of step.make()) p.enqueue(op);
+    p.toast({ text: `Undone: ${step.label}` });
+  }
+  const undoRef = useRef(undo);
+  undoRef.current = undo;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      e.preventDefault();
+      undoRef.current();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
+
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     // Hold for a moment before dragging, so a quick swipe still scrolls the page.
     useSensor(TouchSensor, { activationConstraint: { delay: 140, tolerance: 12 } })
   );
 
-  function move(c: Container, zone: string, slot: string, opts: { undo?: boolean } = {}) {
+  function move(c: Container, zone: string, slot: string) {
     const z = findZone(c.board, zone);
     if (z?.capacity != null) {
       const n = p.containers.filter((x) => x.board === c.board && x.zone === zone && x.slot === slot && x.id !== c.id).length;
@@ -145,16 +190,14 @@ export default function Board(p: Props) {
         return;
       }
     }
-    const from = { zone: c.zone, slot: c.slot };
-    p.enqueue({ opId: newOpId(), at: new Date().toISOString(), type: 'move', container: c.id, board: c.board, zone, slot });
+    const step = send({ opId: newOpId(), at: new Date().toISOString(), type: 'move', container: c.id, board: c.board, zone, slot });
     if (navigator.vibrate) navigator.vibrate(30);
     setHit(c.id);
     setTimeout(() => setHit((h) => (h === c.id ? null : h)), 1200);
-    if (!opts.undo)
-      p.toast({
-        text: `${c.id} moved to ${placeLabel(c.board, zone, slot)}`,
-        action: { label: 'Undo', run: () => move({ ...c, zone, slot }, from.zone, from.slot, { undo: true }) },
-      });
+    p.toast({
+      text: `${c.id} moved to ${placeLabel(c.board, zone, slot)}`,
+      action: step ? { label: 'Undo', run: () => undo(step.id) } : undefined,
+    });
   }
 
   function onDragStart(e: DragStartEvent) {
@@ -180,14 +223,14 @@ export default function Board(p: Props) {
   }
 
   function doGateOut(id: string) {
-    p.enqueue({ opId: newOpId(), at: new Date().toISOString(), type: 'gate-out', container: id, truck: truck.trim() || null, dest: dest.trim() || null, out: outKind, export_weight: outWeight.trim() && Number(outWeight) >= 0 && Number(outWeight) < 100 ? Number(outWeight) : null });
+    const step = send({ opId: newOpId(), at: new Date().toISOString(), type: 'gate-out', container: id, truck: truck.trim() || null, dest: dest.trim() || null, out: outKind, export_weight: outWeight.trim() && Number(outWeight) >= 0 && Number(outWeight) < 100 ? Number(outWeight) : null });
     setConfirmOut(null);
     setTruck('');
     setDest('');
     setOutKind(null);
     setOutWeight('');
     setSel(null);
-    p.toast({ text: `${id} gated out` });
+    p.toast({ text: `${id} gated out`, action: step ? { label: 'Undo', run: () => undo(step.id) } : undefined });
   }
 
   // ---- Stats ----
@@ -260,6 +303,11 @@ export default function Board(p: Props) {
           <i />
           {syncText}
         </div>
+        {p.me.canMove && (
+          <button className="hbtn undo" onClick={() => undo()} disabled={!undoSteps.length} title={undoSteps.length ? `Undo the ${undoSteps.at(-1)!.label} (Ctrl+Z)` : 'Nothing to undo'}>
+            ↶ Undo
+          </button>
+        )}
         <button className={`hbtn ${p.sun ? 'on' : ''}`} onClick={p.toggleSun} aria-pressed={p.sun}>
           ☀ Sunlight
         </button>
@@ -406,7 +454,7 @@ export default function Board(p: Props) {
       <DragOverlay dropAnimation={null}>{drag ? <TileView c={drag} colours={B.colourTags} off={coloursOff} days={B.dayCounts} today={today} className="overlay" /> : null}</DragOverlay>
 
       {selected && (
-        <Sheet c={selected} board={B} movements={p.movements.filter((m) => m.container_id === selected.id)} canMove={p.me.canMove} enqueue={p.enqueue} onClose={() => setSel(null)} onGateOut={() => setConfirmOut(selected.id)} />
+        <Sheet c={selected} board={B} movements={p.movements.filter((m) => m.container_id === selected.id)} canMove={p.me.canMove} enqueue={send} onClose={() => setSel(null)} onGateOut={() => setConfirmOut(selected.id)} />
       )}
       {gateIn && (
         <GateIn
@@ -414,9 +462,9 @@ export default function Board(p: Props) {
           existing={new Set(p.containers.map((c) => c.id))}
           onCancel={() => setGateIn(false)}
           onSave={(op) => {
-            p.enqueue(op);
+            const step = send(op);
             setGateIn(false);
-            p.toast({ text: `${op.container} gated in to ${placeLabel(op.board, op.zone, op.slot)}${op.zone === TRAY.zone ? '. Drag it to its spot.' : ''}` });
+            p.toast({ text: `${op.container} gated in to ${placeLabel(op.board, op.zone, op.slot)}${op.zone === TRAY.zone ? '. Drag it to its spot.' : ''}`, action: step ? { label: 'Undo', run: () => undo(step.id) } : undefined });
           }}
         />
       )}
