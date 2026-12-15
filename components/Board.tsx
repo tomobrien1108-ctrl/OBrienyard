@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, type CollisionDetection, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { BOARDS, DESTINATIONS, TAGS, isTag, TRAY, TRUCKS, findZone, placeLabel, type BoardDef, type TagKey, type ZoneDef } from '@/lib/config';
-import { clockFor, fmtDateTime, tileDays, todayISO } from '@/lib/days';
+import { AT_RISK_DAYS, clockFor, fmtDateTime, tileDays, todayISO } from '@/lib/days';
 import { newOpId, type Me } from '@/lib/sync';
 import type { Container, Movement, Op } from '@/lib/types';
 import type { SyncStatus } from './App';
@@ -194,13 +194,18 @@ export default function Board(p: Props) {
   const zc = (z: string) => onBoard.filter((c) => c.zone === z).length;
   let tiles: [string, string | number, string][];
   if (boardId === 'import-export') {
+    // At risk: 3 or fewer free days left. Near end: 4 to 7 left. Over: past free days.
     let near = 0,
+      risk = 0,
       over = 0;
     for (const c of onBoard) {
       if (c.zone === 'on-vessel') continue;
       const k = clockFor(c, today);
       if (k.level === 'over') over++;
-      else if (k.level === 'near') near++;
+      else if (k.level === 'near') {
+        if (k.left != null && k.left <= AT_RISK_DAYS) risk++;
+        else near++;
+      }
     }
     const docks = findZone(boardId, 'dock')!.slots;
     const used = docks.filter((s) => onBoard.some((c) => c.zone === 'dock' && c.slot === s.id)).length;
@@ -212,6 +217,7 @@ export default function Board(p: Props) {
       ['At customer', zc('at-customer'), 'var(--accent)'],
       ['Docks in use', `${used}/${docks.length}`, 'var(--accent)'],
       ['Free days near end', near, near ? 'var(--warn)' : 'var(--ok)'],
+      ['At risk containers', risk, risk ? 'var(--bad)' : 'var(--ok)'],
       ['Over free days', over, over ? 'var(--bad)' : 'var(--ok)'],
     ];
   } else tiles = B.zones.map((z) => [z.name, zc(z.id), 'var(--accent)']);

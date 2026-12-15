@@ -2,6 +2,8 @@ import { freeDays } from './config';
 import type { Container } from './types';
 
 const DAY = 864e5;
+// A container still at import with this many free days left (or fewer) counts as at risk.
+export const AT_RISK_DAYS = 3;
 // Calendar days in Melbourne time, so the count ticks over at local midnight.
 export function todayISO(now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Melbourne', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);

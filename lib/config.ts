@@ -51,9 +51,12 @@ export const BOARDS: BoardDef[] = [
     colourTags: false,
     dayCounts: false,
     zones: [
+      // Containers on their way in. Not a physical spot, so it isn't shared with the other board.
+      { id: 'expected', name: 'Expected Arrivals', list: true, slots: [{ id: 'arrivals', label: 'Expected' }] },
       ...CORE_ZONES.map((z) => ({ ...z, side: undefined })),
       // From the Bunker sheet: QUBU (GEO) containers in Bay 1, and Visy 20', are interstate.
-      { id: 'visy', name: "Visy 20'", list: true, slots: [{ id: 'visy-20', label: "Visy 20'" }] },
+      // Shown as "Outbound"; the id stays 'visy' so existing containers and the sheet import keep working.
+      { id: 'visy', name: 'Outbound', list: true, slots: [{ id: 'visy-20', label: 'Outbound' }] },
     ],
   },
 ];
