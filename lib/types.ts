@@ -31,7 +31,9 @@ export type Movement = {
   at: string; // when it happened on the device
 };
 
-export type Staff = { id: string; name: string; can_move: boolean; is_admin: boolean };
+export type Staff = { id: string; name: string; can_move: boolean; is_admin: boolean; email?: string | null };
+// Email + password sign in (computers). email: null removes it; password: null keeps the current one.
+export type StaffLogin = { email?: string | null; password?: string | null };
 
 export type Op =
   | { opId: string; at: string; type: 'gate-in'; container: string; board: string; zone: string; slot: string; customer?: string | null; line?: string | null; eta?: string | null; tag?: TagKey | null; size?: '20' | '40' | null; import_weight?: number | null; load?: 'full' | 'empty' | null }

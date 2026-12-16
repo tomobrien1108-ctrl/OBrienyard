@@ -14,6 +14,10 @@ create table if not exists staff (
 );
 
 alter table staff add column if not exists is_admin boolean not null default false;
+-- Email + password sign in for computers. Tablets registered by a manager keep the name + PIN sign in.
+alter table staff add column if not exists email text;
+alter table staff add column if not exists password_hash text;
+create unique index if not exists staff_email_idx on staff (lower(email)) where email is not null and active;
 
 create table if not exists containers (
   id text primary key,                 -- container number, e.g. OOCU6323280

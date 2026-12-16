@@ -210,7 +210,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .linkbtn { margin-top: 16px; background: none; border: 0; color: var(--accent); font-size: 17px; font-weight: 700; min-height: 52px; }
 
 /* Web-style sign in: light page, big logo, name + PIN, one big button, service status. */
-.login.wl { background: #eeeeee; color: #333; align-items: flex-start; padding-top: max(8vh, 24px); }
+.login.wl { color-scheme: light; background: #eeeeee; color: #333; align-items: flex-start; padding-top: max(8vh, 24px); }
 .wl .lg { width: min(380px, 100%); text-align: left; }
 .wl .wl-logo { width: 100%; height: auto; margin: 0 0 6px; }
 .wl .wl-app { color: #666; font-weight: 900; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 22px 4px; }
@@ -223,6 +223,8 @@ button { cursor: pointer; touch-action: manipulation; }
 .wl-status i { width: 14px; height: 14px; border-radius: 50%; background: #18a42c; }
 .wl-status.bad i { background: #d93025; }
 .wl-status.wait i { background: #f2a600; }
+.wl-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: #555; line-height: 1.35; cursor: pointer; }
+.wl-check input { width: 20px; height: 20px; margin: 0; flex: none; appearance: auto; -webkit-appearance: checkbox; accent-color: #3d75b5; background: #fff; }
 .wl-note { color: #666; font-size: 14px; margin-top: 14px; text-align: center; }
 .wl .lp { color: #555; }
 

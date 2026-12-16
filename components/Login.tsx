@@ -13,6 +13,11 @@ export default function Login({ onIn }: { onIn: () => void; logo?: string }) {
   const [offline, setOffline] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [loadErr, setLoadErr] = useState('');
+  // 'email' on a computer once managers have email sign ins; 'pin' on a registered yard tablet.
+  const [mode, setMode] = useState<'pin' | 'email'>('pin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [tablet, setTablet] = useState(false);
 
   useEffect(() => {
     fetch('/api/staff', { cache: 'no-store' })
@@ -22,10 +27,30 @@ export default function Login({ onIn }: { onIn: () => void; logo?: string }) {
         setStaff(d.staff);
         setDemo(d.demo);
         setNeedsSetup(!!d.needsSetup);
+        setMode(d.mode === 'email' ? 'email' : 'pin');
       })
       .catch(() => setOffline(true));
     // (a server error comes back as JSON with an error message, shown above the names)
   }, []);
+
+  async function submitEmail() {
+    if (busy) return;
+    if (!email.trim() || !password) return setErr('Enter your email and password.');
+    setBusy(true);
+    setErr('');
+    try {
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, tablet }) });
+      const d = await r.json().catch(() => ({ error: `Server problem (code ${r.status}). Try again in a minute.` }));
+      if (!r.ok) {
+        setErr(d.error || `Could not sign in (code ${r.status})`);
+        setPassword('');
+      } else onIn();
+    } catch {
+      setErr("Couldn't reach the server. Check the signal or wifi and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(p = pin) {
     if (!who || p.length !== 4 || busy) return;
@@ -65,6 +90,23 @@ export default function Login({ onIn }: { onIn: () => void; logo?: string }) {
         <div className="wl-app">Yard board</div>
         {needsSetup ? (
           <FirstPerson onIn={onIn} />
+        ) : mode === 'email' ? (
+          <form
+            className="wl-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitEmail();
+            }}
+          >
+            <input className="wl-in" aria-label="Email" placeholder="Email" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErr(''); }} />
+            <input className="wl-in" aria-label="Password" placeholder="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setErr(''); }} />
+            <button className="wl-btn" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign In'}</button>
+            {err && <p className="err" role="alert">{err}</p>}
+            <label className="wl-check">
+              <input type="checkbox" checked={tablet} onChange={(e) => setTablet(e.target.checked)} />
+              Keep this as a yard tablet (managers). After this, staff sign in here with their name and PIN.
+            </label>
+          </form>
         ) : (
           <form
             className="wl-form"
@@ -113,12 +155,12 @@ export default function Login({ onIn }: { onIn: () => void; logo?: string }) {
             {err && <p className="err" role="alert">{err}</p>}
           </form>
         )}
-        {staff && staff.length === 0 && !needsSetup && <p className="lp">No staff set up yet.</p>}
+        {staff && staff.length === 0 && !needsSetup && mode === 'pin' && <p className="lp">No staff set up yet.</p>}
         <div className={`wl-status ${status.cls}`}>
           <i />
           {status.text}
         </div>
-        {demo && <p className="wl-note">Demo mode: every PIN is 1234.</p>}
+        {demo && mode === 'pin' && <p className="wl-note">Demo mode: every PIN is 1234.</p>}
       </div>
     </div>
   );
