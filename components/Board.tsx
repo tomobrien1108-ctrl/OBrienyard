@@ -503,6 +503,7 @@ export default function Board(p: Props) {
               {p.me.isAdmin && <button onClick={() => { setSettingsOpen(false); setStaffOpen(true); }}>Staff</button>}
               <button onClick={p.signOut}>Sign out</button>
             </div>
+            {p.me.isAdmin && <TabletSetting />}
             <div className="btns">
               <button onClick={() => setSettingsOpen(false)}>Close</button>
             </div>
@@ -560,6 +561,34 @@ export default function Board(p: Props) {
         ))}
       </div>
     </DndContext>
+  );
+}
+
+// Managers can make this device a yard tablet (name + PIN sign in) or stop it being one.
+function TabletSetting() {
+  const [tablet, setTablet] = useState<boolean | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    fetch('/api/device', { cache: 'no-store' }).then((r) => r.json()).then((d) => setTablet(!!d.tablet)).catch(() => {});
+  }, []);
+  async function set(on: boolean) {
+    setErr('');
+    const r = await fetch('/api/device', { method: on ? 'POST' : 'DELETE' }).catch(() => null);
+    const d = await r?.json().catch(() => null);
+    if (!r?.ok) return setErr(d?.error || 'Could not change it. Check the signal.');
+    setTablet(!!d.tablet);
+  }
+  if (tablet == null) return null;
+  return (
+    <>
+      <label>This device</label>
+      <p className="sub" style={{ marginTop: 0 }}>{tablet ? 'Yard tablet: staff sign in with their name and PIN.' : 'Not a yard tablet: sign in needs an email and password (once a manager has one).'}</p>
+      <div className="seg" style={{ marginBottom: 14 }}>
+        <button aria-pressed={tablet} onClick={() => !tablet && set(true)}>Yard tablet</button>
+        <button aria-pressed={!tablet} onClick={() => tablet && set(false)}>Computer</button>
+      </div>
+      {err && <p className="err">{err}</p>}
+    </>
   );
 }
 

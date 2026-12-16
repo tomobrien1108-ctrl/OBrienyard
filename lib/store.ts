@@ -2,7 +2,7 @@ import 'server-only';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 import { findZone, isValidPlace } from './config';
-import type { BoardState, Container, Movement, Op, OpResult, Staff } from './types';
+import type { StaffLogin, BoardState, Container, Movement, Op, OpResult, Staff } from './types';
 import { demoContainers, demoStaff } from './demo-data';
 import { supabaseServiceKey, supabaseUrl } from './env';
 
@@ -14,9 +14,12 @@ export interface Store {
   demo: boolean;
   listStaff(): Promise<Staff[]>;
   // Add someone, or change their PIN/permissions if the name already exists.
-  saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean): Promise<void>;
+  saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin): Promise<void>;
   removeStaff(id: string): Promise<void>;
   checkPin(staffId: string, pin: string): Promise<{ ok: true; staff: Staff } | { ok: false; error: 'locked' | 'wrong' }>;
+  checkPassword(email: string, password: string): Promise<{ ok: true; staff: Staff } | { ok: false; error: 'locked' | 'wrong' }>;
+  // Once a manager has an email sign in, computers must use it; only registered tablets get the name + PIN screen.
+  hasEmailLogins(): Promise<boolean>;
   getState(): Promise<BoardState>;
   apply(op: Op, staffName: string): Promise<OpResult>;
   // Containers gated out on the board (id + ETA of that trip), so the sheet doesn't add them back.
@@ -71,16 +74,25 @@ class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
 
   async listStaff() {
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin').eq('active', true).order('name');
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email').eq('active', true).order('name');
     if (error) throw error;
     return data as Staff[];
   }
 
-  async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean) {
+  async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin) {
     const row: Record<string, unknown> = { name, can_move: canMove, is_admin: isAdmin, active: true };
     if (pin) Object.assign(row, { pin_hash: await bcrypt.hash(pin, 10), failed_attempts: 0, locked_until: null });
     const { data: existing } = await this.db.from('staff').select('id').eq('name', name).maybeSingle();
     if (!existing && !pin) throw new Error('A new person needs a PIN');
+    if (login && 'email' in login) {
+      if (login.email) {
+        const { data: taken } = await this.db.from('staff').select('id').ilike('email', login.email).eq('active', true).maybeSingle();
+        if (taken && taken.id !== existing?.id) throw new Error('Someone else already uses that email.');
+      }
+      row.email = login.email || null;
+      if (!login.email) row.password_hash = null;
+    }
+    if (login?.password) row.password_hash = await bcrypt.hash(login.password, 10);
     const { error } = existing ? await this.db.from('staff').update(row).eq('id', existing.id) : await this.db.from('staff').insert(row);
     if (error) throw error;
   }
@@ -88,6 +100,30 @@ class SupabaseStore implements Store {
   async removeStaff(id: string) {
     const { error } = await this.db.from('staff').update({ active: false }).eq('id', id);
     if (error) throw error;
+  }
+
+  async hasEmailLogins() {
+    const { count, error } = await this.db.from('staff').select('id', { count: 'exact', head: true }).eq('active', true).eq('is_admin', true).not('email', 'is', null).not('password_hash', 'is', null);
+    if (error) throw error;
+    return (count ?? 0) > 0;
+  }
+
+  async checkPassword(email: string, password: string) {
+    const { data: s, error } = await this.db.from('staff').select('*').ilike('email', email).eq('active', true).maybeSingle();
+    if (error) throw error;
+    if (!s?.password_hash) return { ok: false as const, error: 'wrong' as const };
+    if (s.locked_until && new Date(s.locked_until) > new Date()) return { ok: false as const, error: 'locked' as const };
+    const good = await bcrypt.compare(password, s.password_hash).catch(() => false);
+    if (!good) {
+      const fails = s.failed_attempts + 1;
+      await this.db
+        .from('staff')
+        .update({ failed_attempts: fails >= MAX_FAILS ? 0 : fails, locked_until: fails >= MAX_FAILS ? new Date(Date.now() + LOCK_MINUTES * 60e3).toISOString() : null })
+        .eq('id', s.id);
+      return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
+    }
+    if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', s.id);
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin } };
   }
 
   async checkPin(staffId: string, pin: string) {
@@ -211,14 +247,42 @@ class MemoryStore implements Store {
   }
 
   async listStaff() {
-    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin }) => ({ id, name, can_move, is_admin }));
+    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email }) => ({ id, name, can_move, is_admin, email: email ?? null }));
   }
 
-  async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean) {
-    const s = demoStaff.find((x) => x.name === name);
+  async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin) {
+    if (login?.email && demoStaff.some((x) => x.name !== name && x.active !== false && x.email?.toLowerCase() === login.email!.toLowerCase())) throw new Error('Someone else already uses that email.');
+    let s = demoStaff.find((x) => x.name === name);
     if (s) Object.assign(s, { can_move: canMove, is_admin: isAdmin, active: true }, pin ? { pin } : {});
-    else if (pin) demoStaff.push({ id: 'demo-' + Math.random().toString(36).slice(2), name, pin, can_move: canMove, is_admin: isAdmin });
+    else if (pin) demoStaff.push((s = { id: 'demo-' + Math.random().toString(36).slice(2), name, pin, can_move: canMove, is_admin: isAdmin }));
     else throw new Error('A new person needs a PIN');
+    if (login && 'email' in login) {
+      s.email = login.email || null;
+      if (!login.email) s.password = null;
+    }
+    if (login?.password) s.password = login.password;
+  }
+
+  async hasEmailLogins() {
+    return demoStaff.some((s) => s.active !== false && s.is_admin && s.email && s.password);
+  }
+
+  async checkPassword(email: string, password: string) {
+    const s = demoStaff.find((x) => x.active !== false && x.email?.toLowerCase() === email.toLowerCase());
+    if (!s?.password) return { ok: false as const, error: 'wrong' as const };
+    const f = this.fails.get(s.id) ?? { n: 0, until: 0 };
+    if (f.until > Date.now()) return { ok: false as const, error: 'locked' as const };
+    if (password !== s.password) {
+      f.n++;
+      if (f.n >= MAX_FAILS) {
+        f.n = 0;
+        f.until = Date.now() + LOCK_MINUTES * 60e3;
+      }
+      this.fails.set(s.id, f);
+      return { ok: false as const, error: f.until > Date.now() ? ('locked' as const) : ('wrong' as const) };
+    }
+    this.fails.delete(s.id);
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin } };
   }
 
   async removeStaff(id: string) {

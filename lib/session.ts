@@ -31,6 +31,7 @@ export async function getSession(): Promise<Session | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret());
+    if (payload.typ === 'device' || !payload.sub) return null;
     return { sub: String(payload.sub), name: String(payload.name), canMove: payload.canMove === true, isAdmin: payload.isAdmin === true };
   } catch {
     return null;
@@ -39,4 +40,29 @@ export async function getSession(): Promise<Session | null> {
 
 export async function clearSession() {
   (await cookies()).delete(COOKIE);
+}
+
+// A registered yard tablet: set when a manager signs in with email + password and keeps the device as a tablet.
+// It lets the device use the quick name + PIN sign in. Lasts about a year (browsers cap cookies at 400 days).
+const DEVICE = 'yard_device';
+const DEVICE_DAYS = 395;
+
+export async function registerDevice(by: string) {
+  const token = await new SignJWT({ typ: 'device', by }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime(`${DEVICE_DAYS}d`).sign(secret());
+  (await cookies()).set(DEVICE, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: DEVICE_DAYS * 86400 });
+}
+
+export async function isRegisteredDevice(): Promise<boolean> {
+  const token = (await cookies()).get(DEVICE)?.value;
+  if (!token) return false;
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    return payload.typ === 'device';
+  } catch {
+    return false;
+  }
+}
+
+export async function forgetDevice() {
+  (await cookies()).delete(DEVICE);
 }
