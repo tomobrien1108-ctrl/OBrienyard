@@ -306,18 +306,21 @@ export default function Board(p: Props) {
         <div className="sp" />
         <div className={`sync ${p.status === 'offline' || p.status === 'error' ? 'off' : p.queued ? 'wait' : ''}`} role="status" title={`Last updated ${fmtDateTime(p.lastSync)}`}>
           <i />
-          {syncText}
+          <span className={syncText === 'All saved' ? 'hl' : undefined}>{syncText}</span>
         </div>
         {p.me.canMove && (
           <button className="hbtn undo" onClick={() => undo()} disabled={!undoSteps.length} title={undoSteps.length ? `Undo the ${undoSteps.at(-1)!.label} (Ctrl+Z)` : 'Nothing to undo'}>
-            ↶ Undo
+            ↶ <span className="hl">Undo</span>
           </button>
         )}
         <a className="hbtn" href="/dock" title="Dock bookings, dock timeline, driver check-in and forklift jobs">
-          Dock bookings
+          Dock
         </a>
-        <button className={`hbtn ${p.sun ? 'on' : ''}`} onClick={p.toggleSun} aria-pressed={p.sun}>
-          ☀ Sunlight
+        <a className="hbtn" href="/portal" title="Driver portal: truck bookings, dispatch timeline and the drivers' phone app">
+          Drivers
+        </a>
+        <button className={`hbtn ${p.sun ? 'on' : ''}`} onClick={p.toggleSun} aria-pressed={p.sun} title="Sunlight mode">
+          ☀ <span className="hl">Sunlight</span>
         </button>
         <span className="who">{p.me.name}{p.me.canMove ? '' : ' (view only)'}</span>
         <button className={`hbtn gear ${settingsOpen ? 'on' : ''}`} onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-label="Settings" title="Settings" style={{ fontSize: 22 }}>⚙</button>
