@@ -1,0 +1,219 @@
+import 'server-only';
+import crypto from 'node:crypto';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { supabaseServiceKey, supabaseUrl } from './env';
+
+// Storage for the Dock bookings app. It keeps its data as JSON documents in three collections:
+// 'appts' (bookings), 'docks' (bays) and 'settings' (one document, 'docklists': carriers, suppliers, drivers…).
+// Photos, signatures-as-images and attached documents go to a private Supabase Storage bucket.
+
+export const DOCK_COLS = ['appts', 'docks', 'settings'] as const;
+export type DockCol = (typeof DOCK_COLS)[number];
+export type Doc = Record<string, unknown> & { id: string };
+export type DockData = { appts: Doc[]; docks: Doc[]; lists: Record<string, unknown> | null };
+// Only what changed since a time, plus every id (so a phone can drop deleted ones). listsChanged: lists is new.
+export type DockDelta = DockData & { listsChanged: boolean; ids: { appts: string[]; docks: string[] } };
+
+export const isCol = (c: unknown): c is DockCol => typeof c === 'string' && (DOCK_COLS as readonly string[]).includes(c);
+export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
+
+const BUCKET = 'dock-files';
+export const MAX_FILE = 8 * 1024 * 1024;
+
+type Store = {
+  all(): Promise<DockData>;
+  since(t: string): Promise<DockDelta>;
+  get(col: DockCol, id: string): Promise<Doc | null>;
+  put(col: DockCol, id: string, data: Doc): Promise<void>;
+  del(col: DockCol, id: string): Promise<void>;
+  saveFile(bytes: Uint8Array, mime: string): Promise<string>;
+  getFile(id: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
+};
+
+type Row = { col: string; id: string; data: unknown; updated_at?: string };
+
+function delta(changed: Row[], ids: { col: string; id: string }[]): DockDelta {
+  const d = split(changed);
+  return {
+    ...d,
+    listsChanged: changed.some((r) => r.col === 'settings' && r.id === 'docklists'),
+    ids: { appts: ids.filter((r) => r.col === 'appts').map((r) => r.id), docks: ids.filter((r) => r.col === 'docks').map((r) => r.id) },
+  };
+}
+
+function split(rows: { col: string; id: string; data: unknown }[]): DockData {
+  const out: DockData = { appts: [], docks: [], lists: null };
+  for (const r of rows) {
+    const d = { ...(r.data as object), id: r.id } as Doc;
+    if (r.col === 'appts') out.appts.push(d);
+    else if (r.col === 'docks') out.docks.push(d);
+    else if (r.col === 'settings' && r.id === 'docklists') out.lists = r.data as Record<string, unknown>;
+  }
+  return out;
+}
+
+class SupabaseDock implements Store {
+  private bucketReady = false;
+  constructor(private db: SupabaseClient) {}
+
+  async all() {
+    const rows: { col: string; id: string; data: unknown }[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await this.db.from('dock_docs').select('col,id,data').order('col').order('id').range(from, from + 999);
+      if (error) throw new Error(error.message);
+      rows.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    return split(rows);
+  }
+  async since(t: string) {
+    const { data: changed, error } = await this.db.from('dock_docs').select('col,id,data').gt('updated_at', t).limit(1000);
+    if (error) throw new Error(error.message);
+    const ids: { col: string; id: string }[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error: e2 } = await this.db.from('dock_docs').select('col,id').order('col').order('id').range(from, from + 999);
+      if (e2) throw new Error(e2.message);
+      ids.push(...(data ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    return delta(changed ?? [], ids);
+  }
+  async get(col: DockCol, id: string) {
+    const { data, error } = await this.db.from('dock_docs').select('data').eq('col', col).eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data ? ({ ...(data.data as object), id } as Doc) : null;
+  }
+  async put(col: DockCol, id: string, data: Doc) {
+    const { error } = await this.db.from('dock_docs').upsert({ col, id, data, updated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message);
+  }
+  async del(col: DockCol, id: string) {
+    const { error } = await this.db.from('dock_docs').delete().eq('col', col).eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+  private async bucket() {
+    if (this.bucketReady) return;
+    const { data } = await this.db.storage.getBucket(BUCKET);
+    if (!data) {
+      const { error } = await this.db.storage.createBucket(BUCKET, { public: false });
+      if (error && !/exist/i.test(error.message)) throw new Error(error.message);
+    }
+    this.bucketReady = true;
+  }
+  async saveFile(bytes: Uint8Array, mime: string) {
+    await this.bucket();
+    const id = crypto.randomUUID();
+    const { error } = await this.db.storage.from(BUCKET).upload(id, bytes, { contentType: mime, upsert: false });
+    if (error) throw new Error(error.message);
+    return id;
+  }
+  async getFile(id: string) {
+    const { data, error } = await this.db.storage.from(BUCKET).download(id);
+    if (error || !data) return null;
+    return { bytes: new Uint8Array(await data.arrayBuffer()), mime: data.type || 'application/octet-stream' };
+  }
+}
+
+// Demo mode (no database): kept in memory until the server restarts.
+class MemoryDock implements Store {
+  private docs = new Map<string, Row>();
+  private files = new Map<string, { bytes: Uint8Array; mime: string }>();
+  async all() {
+    return split([...this.docs.values()]);
+  }
+  async since(t: string) {
+    const rows = [...this.docs.values()];
+    return delta(rows.filter((r) => (r.updated_at ?? '') > t), rows);
+  }
+  async get(col: DockCol, id: string) {
+    const r = this.docs.get(col + '/' + id);
+    return r ? ({ ...(r.data as object), id } as Doc) : null;
+  }
+  async put(col: DockCol, id: string, data: Doc) {
+    this.docs.set(col + '/' + id, { col, id, data: structuredClone(data), updated_at: new Date().toISOString() });
+  }
+  async del(col: DockCol, id: string) {
+    this.docs.delete(col + '/' + id);
+  }
+  async saveFile(bytes: Uint8Array, mime: string) {
+    const id = crypto.randomUUID();
+    this.files.set(id, { bytes, mime });
+    return id;
+  }
+  async getFile(id: string) {
+    return this.files.get(id) ?? null;
+  }
+}
+
+const g = globalThis as unknown as { __dockStore?: Store };
+export function dockStore(): Store {
+  if (g.__dockStore) return g.__dockStore;
+  const url = supabaseUrl();
+  const key = supabaseServiceKey();
+  g.__dockStore = url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock();
+  return g.__dockStore;
+}
+
+// ---- What a driver's phone (no sign in) may see and change ----
+
+const ymd = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+const dayOffset = (n: number) => ymd(new Date(Date.now() + n * 86400000));
+
+// Bookings a driver could be checking in for: yesterday to a week ahead, not finished.
+export function driverVisible(a: Doc) {
+  const date = String(a.date ?? '');
+  return date >= dayOffset(-1) && date <= dayOffset(7);
+}
+
+// Only what the driver screens show. No phone numbers, notes, documents or office history.
+export function forDriver(a: Doc): Doc {
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'status', 'steps', 'delayed', 'pod', 'lic'];
+  const out: Record<string, unknown> = {};
+  for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
+  return out as Doc;
+}
+
+export function listsForDriver(l: Record<string, unknown> | null) {
+  if (!l) return null;
+  return { carriers: l.carriers ?? [], suppliers: [], induct: l.induct, site: l.site, hours: l.hours, drivers: [] };
+}
+
+const DRIVER_STEPS = ['arrived', 'signed'];
+const STATUSES = ['Booked', 'Confirmed', 'Arrived', 'At Door', 'In Progress', 'Delayed', 'Completed'];
+const str = (v: unknown, max = 120) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+
+// A driver saving a booking: take only the driver's own changes from what the phone sent.
+export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc {
+  const next: Doc = { ...cur };
+  const s = (sent.steps ?? {}) as Record<string, unknown>;
+  const steps = { ...((cur.steps as Record<string, unknown>) ?? {}) };
+  for (const k of DRIVER_STEPS) if (typeof s[k] === 'number' && !steps[k]) steps[k] = s[k];
+  next.steps = steps;
+  if (typeof sent.delayed === 'boolean') next.delayed = sent.delayed;
+  if (typeof sent.status === 'string' && STATUSES.includes(sent.status)) next.status = sent.status;
+  for (const k of ['lic', 'driver', 'phone'] as const) {
+    const v = str(sent[k]);
+    if (v !== undefined) next[k] = v;
+  }
+  if (sent.pod && typeof sent.pod === 'object') next.pod = sent.pod;
+  // History: keep the office's list and add what the phone appended (at most a few lines a save).
+  const had = Array.isArray(cur.history) ? cur.history : [];
+  const got = Array.isArray(sent.history) ? sent.history : [];
+  const added = got.slice(-3).filter((h) => h && typeof h === 'object' && !had.some((x) => JSON.stringify(x) === JSON.stringify(h)));
+  next.history = [
+    ...had,
+    ...added.map((h) => ({ t: Number((h as { t?: unknown }).t) || Date.now(), what: str((h as { what?: unknown }).what, 200) ?? '', by: str((h as { by?: unknown }).by, 80) || driverName || 'Driver' })),
+  ];
+  return next;
+}
+
+// A driver finishing the site induction: add (or replace) only their own driver record.
+export function addInductedDriver(lists: Record<string, unknown> | null, rec: Record<string, unknown>) {
+  const lic = str(rec.lic, 30);
+  const name = str(rec.name, 80);
+  if (!lic || !name) return null;
+  const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: str(rec.carrier, 80) ?? '', inducted: Date.now(), site: str(rec.site, 120) ?? '' };
+  const base = lists ?? { carriers: [], suppliers: [] };
+  const drivers = Array.isArray(base.drivers) ? (base.drivers as { lic?: string }[]) : [];
+  return { ...base, drivers: [...drivers.filter((d) => d.lic !== lic), clean] };
+}

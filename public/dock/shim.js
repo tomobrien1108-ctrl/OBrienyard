@@ -1,0 +1,228 @@
+// Connects the Dock bookings page to the yard board's server and database.
+// The page was first built as a Claude artifact that saves through window.claude ('db' and 'assets').
+// This file provides those same calls, backed by /api/dock, so the page itself barely changes.
+//   /dock     office, forklift and timeline screens (needs the yard board sign in)
+//   /checkin  the driver's phone page (no sign in; can only find a booking and check in)
+(function () {
+  'use strict';
+  var DRIVER = location.pathname.replace(/\/+$/, '') === '/checkin';
+  var BASE = DRIVER ? '/api/dock/public' : '/api/dock';
+  var QKEY = 'ob-dock-queue';
+  var POLL_MS = 4000;
+
+  // The page opens straight into the dock app (it used to offer a choice with the yard board).
+  try { sessionStorage.setItem('ob-app', 'dock'); } catch (e) {}
+  if (DRIVER) {
+    document.documentElement.classList.add('ob-driver');
+    if (location.hash !== '#driver') history.replaceState(null, '', '#driver');
+    addEventListener('hashchange', function () { if (location.hash !== '#driver') location.replace('#driver'); }, true);
+  }
+
+  var cache = { appts: [], docks: [], lists: null };
+  var known = {}; // drivers this phone has looked up or inducted (driver page only)
+  var subs = { appts: [], docks: [], lists: [] };
+  var sent = { appts: '', docks: '', lists: '' };
+  var queue = [];
+  try { queue = JSON.parse(localStorage.getItem(QKEY) || '[]') || []; } catch (e) { queue = []; }
+  var writeGen = 0, flushing = false, firstLoad = null, me = null;
+
+  function saveQueue() { try { localStorage.setItem(QKEY, JSON.stringify(queue)); } catch (e) {} }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function listsOut() {
+    if (!DRIVER) return cache.lists;
+    var l = Object.assign({ carriers: [], suppliers: [] }, cache.lists || {});
+    var ds = (l.drivers || []).slice();
+    Object.keys(known).forEach(function (lic) { if (!ds.some(function (d) { return d.lic === lic; })) ds.push(known[lic]); });
+    l.drivers = ds;
+    return l;
+  }
+  function snapCol(col) {
+    return { docs: cache[col].map(function (d) { var x = clone(d); return { id: d.id, data: function () { return x; } }; }) };
+  }
+  function snapLists() { var l = listsOut(); return { exists: !!l, data: function () { return l ? clone(l) : null; } }; }
+  function emit(force) {
+    ['appts', 'docks'].forEach(function (c) {
+      var s = JSON.stringify(cache[c]);
+      if (force || s !== sent[c]) { sent[c] = s; subs[c].forEach(function (cb) { cb(snapCol(c)); }); }
+    });
+    var ls = JSON.stringify(listsOut());
+    if (force || ls !== sent.lists) { sent.lists = ls; subs.lists.forEach(function (cb) { cb(snapLists()); }); }
+  }
+  function applyLocal(op) {
+    if (op.col === 'settings') { if (op.op === 'put') cache.lists = clone(op.data); return; }
+    var a = cache[op.col], i = a.findIndex(function (x) { return x.id === op.id; });
+    if (op.op === 'del') { if (i >= 0) a.splice(i, 1); return; }
+    var d = Object.assign(clone(op.data), { id: op.id });
+    if (i < 0) a.push(d); else a[i] = d;
+  }
+
+  // ---- status line in the side bar ----
+  var state = 'ok';
+  function status(s) {
+    state = s;
+    var el = document.getElementById('obstat');
+    if (!el) return;
+    el.textContent = s === 'offline' ? 'No signal. Changes will save when it comes back.' : s === 'error' ? 'Could not save. Trying again…' : '';
+    el.hidden = !el.textContent;
+  }
+
+  function api(method, url, body) {
+    return fetch(url, {
+      method: method,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (r) {
+      if (r.status === 401 && !DRIVER) { location.href = '/?next=' + encodeURIComponent('/dock' + location.hash); throw new Error('Please sign in.'); }
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error(j.error || 'Server problem (' + r.status + ')'); e.status = r.status; throw e; }
+        return j;
+      });
+    });
+  }
+
+  function flush() {
+    if (flushing || !queue.length) return Promise.resolve();
+    flushing = true;
+    var op = queue[0];
+    var body = DRIVER ? { col: op.col, id: op.id, data: op.data } : op;
+    return api('POST', BASE, body).then(function () {
+      queue.shift(); saveQueue(); writeGen++; flushing = false; status('ok');
+      return flush();
+    }, function (e) {
+      flushing = false;
+      if (e.status && e.status >= 400 && e.status < 500) {
+        // The server said no (e.g. a driver changing a finished booking). Drop it and show the server's copy.
+        queue.shift(); saveQueue(); writeGen++;
+        alertMsg(e.message);
+        return flush().then(poll);
+      }
+      status(navigator.onLine === false ? 'offline' : 'error');
+    });
+  }
+  function alertMsg(m) {
+    var el = document.getElementById('obstat');
+    if (el) { el.textContent = m; el.hidden = false; setTimeout(function () { if (state === 'ok') status('ok'); }, 6000); }
+  }
+  function write(op) {
+    applyLocal(op);
+    queue.push(op); saveQueue(); writeGen++;
+    emit();
+    return flush();
+  }
+
+  var since = null; // office page: after the first full load, ask only for what changed
+  function merge(list, changed, ids) {
+    var keep = {}; ids.forEach(function (id) { keep[id] = 1; });
+    var byId = {}; changed.forEach(function (d) { byId[d.id] = d; });
+    var out = list.filter(function (d) { return keep[d.id]; }).map(function (d) { return byId[d.id] || d; });
+    changed.forEach(function (d) { if (!out.some(function (x) { return x.id === d.id; })) out.push(d); });
+    return out;
+  }
+  function poll() {
+    var gen = writeGen;
+    var url = BASE + (!DRIVER && since ? '?since=' + encodeURIComponent(since) : '');
+    return api('GET', url).then(function (j) {
+      if (j.me) setMe(j.me);
+      if (j.staff) window.obStaff = j.staff;
+      // Ignore an answer that started before our own latest save, or while saves are waiting.
+      if (gen !== writeGen || queue.length) return;
+      if (j.delta) {
+        cache.appts = merge(cache.appts, j.appts || [], j.ids.appts);
+        cache.docks = merge(cache.docks, j.docks || [], j.ids.docks);
+        if (j.listsChanged) cache.lists = j.lists || null;
+      } else {
+        cache.appts = j.appts || []; cache.docks = j.docks || []; cache.lists = j.lists || null;
+      }
+      if (j.at) since = j.at;
+      emit();
+    }, function (e) { if (!e.status) status('offline'); throw e; });
+  }
+  function tick() {
+    flush().then(function () { return queue.length ? null : poll(); }).catch(function () {}).then(function () { setTimeout(tick, document.hidden ? POLL_MS * 4 : POLL_MS); });
+  }
+
+  function setMe(m) {
+    if (me && me.name === m.name) return;
+    me = m;
+    function put() {
+      var box = document.getElementById('me');
+      if (!box) return setTimeout(put, 50);
+      if (box.value !== m.name) { box.value = m.name; box.dispatchEvent(new Event('change', { bubbles: true })); }
+      var who = document.getElementById('obme');
+      if (who) who.innerHTML = '<span class="note">Signed in as</span><b style="display:block;margin-top:2px"></b>', who.querySelector('b').textContent = m.name;
+    }
+    put();
+  }
+
+  // Driver page: ask the server about one licence at a time (the driver list isn't sent to phones).
+  window.obDriver = DRIVER ? function (lic) {
+    return api('GET', BASE + '/driver?lic=' + encodeURIComponent(lic)).then(function (j) {
+      if (!j.driver) return null;
+      known[j.driver.lic] = j.driver; emit();
+      return j.driver;
+    }, function () { return null; });
+  } : null;
+
+  function start() {
+    if (firstLoad) return firstLoad;
+    var pre = Promise.resolve();
+    if (DRIVER) {
+      try { var lic = (JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}).dvl; if (lic) pre = window.obDriver(lic); } catch (e) {}
+    }
+    firstLoad = pre.then(function () {
+      function first() {
+        return flush().then(poll).catch(function (e) {
+          if (e && e.status === 401) return new Promise(function () {});
+          return new Promise(function (ok) { setTimeout(ok, 3000); }).then(first);
+        });
+      }
+      return first();
+    }).then(function () { setTimeout(tick, POLL_MS); });
+    return firstLoad;
+  }
+
+  var db = {
+    collection: function (col) {
+      return {
+        onSnapshot: function (cb) {
+          subs[col].push(cb);
+          start().then(function () { cb(snapCol(col)); });
+          return function () { subs[col] = subs[col].filter(function (x) { return x !== cb; }); };
+        },
+      };
+    },
+    doc: function (path) {
+      var p = String(path).split('/'), col = p[0], id = p[1];
+      return {
+        set: function (o) {
+          if (col === 'settings' && DRIVER) (o.drivers || []).forEach(function (d) { if (d && d.lic) known[d.lic] = d; });
+          return write({ op: 'put', col: col, id: id, data: clone(o) });
+        },
+        delete: function () { return write({ op: 'del', col: col, id: id }); },
+        onSnapshot: function (cb) {
+          if (col === 'settings') { subs.lists.push(cb); start().then(function () { cb(snapLists()); }); }
+          return function () {};
+        },
+      };
+    },
+  };
+
+  var assets = {
+    upload: function (blob) {
+      return fetch('/api/dock/files', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'Upload failed'); return { url: j.url }; }); });
+    },
+  };
+
+  window.claude = {
+    use: function (name) {
+      if (name === 'db') return Promise.resolve(db);
+      if (name === 'assets') return Promise.resolve(assets);
+      return Promise.resolve(null); // downloads: the page falls back to a normal browser download
+    },
+  };
+
+  addEventListener('online', function () { flush(); });
+})();
