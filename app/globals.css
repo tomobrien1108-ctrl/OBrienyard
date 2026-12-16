@@ -330,3 +330,7 @@ html[data-look='split']:not([data-theme='sun']) body { background: #ffffff; }
 .c.load-full, .c.load-empty { padding-right: 10px; }
 .c.side-import, .c.side-export { padding-left: 10px; }
 .c.load-full b, .c.load-empty b { font-size: clamp(10px, 12.5cqw, 18px); }
+
+/* Dark board: near-black slots and a bright outline on every container, so containers stand out (Tom picked style D). */
+html:not([data-theme='sun']):not([data-look='split']) .box:not(.over):not(.full) { background: #0c0c0c; }
+html:not([data-theme='sun']):not([data-look='split']) .c { border: 3px solid #e8e8e8; }
