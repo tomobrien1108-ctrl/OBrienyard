@@ -1,0 +1,51 @@
+import { NextResponse } from 'next/server';
+import { serverError } from '@/lib/api-error';
+import { getSession } from '@/lib/session';
+import { dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
+import { getStore } from '@/lib/store';
+
+export const dynamic = 'force-dynamic';
+
+// Dock bookings for signed-in staff: everything, plus who is signed in.
+// ?since=<time from the last answer> sends only what changed, so phones and tablets poll cheaply.
+export async function GET(req: Request) {
+  const s = await getSession();
+  if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  try {
+    // A few seconds of overlap so a save landing during the last read is never missed.
+    const now = new Date(Date.now() - 5000).toISOString();
+    const since = new URL(req.url).searchParams.get('since');
+    const me = { name: s.name, isAdmin: s.isAdmin };
+    // Staff names, for picking the forklift operator on each bay.
+    const staff = since ? undefined : (await getStore().listStaff()).map((x) => x.name);
+    const headers = { 'Cache-Control': 'no-store' };
+    if (since && !Number.isNaN(Date.parse(since))) {
+      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me }, { headers });
+    }
+    const data = await dockStore().all();
+    return NextResponse.json({ ...data, at: now, me, staff }, { headers });
+  } catch (e) {
+    return serverError('dock load', e);
+  }
+}
+
+// Save or remove one booking, bay, or the lists. Body: { op: 'put' | 'del', col, id, data? }
+export async function POST(req: Request) {
+  const s = await getSession();
+  if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  const body = (await req.json().catch(() => null)) as { op?: string; col?: unknown; id?: unknown; data?: unknown } | null;
+  if (!body || !isCol(body.col) || !isDocId(body.id)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  if (body.col === 'settings' && body.id !== 'docklists') return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  try {
+    if (body.op === 'del') {
+      await dockStore().del(body.col, body.id);
+    } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
+      await dockStore().put(body.col, body.id, { ...(body.data as Doc), id: body.id });
+    } else {
+      return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+    }
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return serverError('dock save', e);
+  }
+}

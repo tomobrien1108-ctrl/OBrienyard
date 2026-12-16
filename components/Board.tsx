@@ -313,6 +313,9 @@ export default function Board(p: Props) {
             ↶ Undo
           </button>
         )}
+        <a className="hbtn" href="/dock" title="Dock bookings, dock timeline, driver check-in and forklift jobs">
+          Dock bookings
+        </a>
         <button className={`hbtn ${p.sun ? 'on' : ''}`} onClick={p.toggleSun} aria-pressed={p.sun}>
           ☀ Sunlight
         </button>

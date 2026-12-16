@@ -63,6 +63,7 @@ button { cursor: pointer; touch-action: manipulation; }
 .hbtn { height: 48px; min-width: 48px; padding: 0 14px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); font-weight: 900; font-size: 15px; }
 .hbtn:disabled { opacity: .45; cursor: default; }
 .hbtn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+a.hbtn { display: inline-flex; align-items: center; text-decoration: none; color: inherit; white-space: nowrap; }
 .who { font-weight: 900; font-size: 15px; }
 .demo-banner { background: #5b3b00; color: #fff; text-align: center; font-size: 14px; font-weight: 700; padding: 6px 10px; }
 [data-theme='sun'] .demo-banner { background: #ffe08a; color: #000; }

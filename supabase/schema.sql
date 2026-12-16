@@ -182,6 +182,17 @@ create table if not exists settings (
 );
 alter table settings enable row level security;
 
+-- Dock bookings app: bookings ('appts'), bays ('docks') and its lists ('settings'/'docklists'), stored as JSON documents.
+create table if not exists dock_docs (
+  col text not null,
+  id text not null,
+  data jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key (col, id)
+);
+create index if not exists dock_docs_updated_idx on dock_docs (updated_at);
+alter table dock_docs enable row level security;
+
 -- One-off (safe to re-run): Visy 20' containers belong on the Interstate board.
 with moved as (
   update containers set board = 'interstate', zone = 'visy', slot = 'visy-20', updated_at = now(), updated_by = 'Board update'

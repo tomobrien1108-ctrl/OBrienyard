@@ -146,7 +146,19 @@ export default function App() {
     );
   if (signedOut || !server)
     return signedOut || status !== 'offline' ? (
-      <Login logo={logo} onIn={() => { setSignedOut(false); sync(); }} />
+      <Login
+        logo={logo}
+        onIn={() => {
+          // Sent here from the Dock bookings page to sign in: go back to it.
+          const next = new URLSearchParams(location.search).get('next');
+          if (next && /^\/dock(#[a-z]*)?$/.test(next)) {
+            location.href = next;
+            return;
+          }
+          setSignedOut(false);
+          sync();
+        }}
+      />
     ) : (
       <div className="login"><div className="lg"><img src={logo} alt="O'Brien Logistics" /><p className="lp">No signal and nothing saved on this device yet. Connect once to load the board.</p></div></div>
     );
