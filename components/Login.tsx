@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 
 type Person = { id: string; name: string };
 
-export default function Login({ onIn, logo }: { onIn: () => void; logo: string }) {
+export default function Login({ onIn }: { onIn: () => void; logo?: string }) {
   const [staff, setStaff] = useState<Person[] | null>(null);
   const [demo, setDemo] = useState(false);
   const [who, setWho] = useState<Person | null>(null);
@@ -50,68 +50,75 @@ export default function Login({ onIn, logo }: { onIn: () => void; logo: string }
     }
   }
 
-  function press(k: string) {
-    setErr('');
-    if (k === 'back') return setPin((p) => p.slice(0, -1));
-    if (k === 'ok') return submit();
-    if (pin.length >= 4) return;
-    const next = pin + k;
-    setPin(next);
-    if (next.length === 4) submit(next);
-  }
-
-  useEffect(() => {
-    if (!who) return;
-    const h = (e: KeyboardEvent) => {
-      if (/^\d$/.test(e.key)) press(e.key);
-      else if (e.key === 'Backspace') press('back');
-      else if (e.key === 'Enter') press('ok');
-    };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  });
+  const status = offline
+    ? { cls: 'bad', text: 'No signal' }
+    : loadErr
+      ? { cls: 'bad', text: 'Server problem' }
+      : staff
+        ? { cls: 'ok', text: 'All services operating' }
+        : { cls: 'wait', text: 'Connecting…' };
 
   return (
-    <div className="login">
+    <div className="login wl">
       <div className="lg">
-        <img src={logo} alt="O'Brien Logistics" />
-        <h1>Sign in to the yard board</h1>
-        {offline && <p className="err">No signal. Sign in needs signal the first time each shift.</p>}
-        {loadErr && <p className="err">{loadErr} Try again in a minute.</p>}
+        <img className="wl-logo" src="/logo-dark.svg" alt="O'Brien Logistics" />
+        <div className="wl-app">Yard board</div>
         {needsSetup ? (
           <FirstPerson onIn={onIn} />
-        ) : !who ? (
-          <>
-            <p className="lp">Who are you?</p>
-            <div className="names">
-              {(staff ?? []).map((p) => (
-                <button key={p.id} onClick={() => { setWho(p); setPin(''); setErr(''); }}>
-                  {p.name}
-                </button>
-              ))}
-            </div>
-            {staff && staff.length === 0 && <p className="lp">No staff set up yet.</p>}
-          </>
         ) : (
-          <>
-            <p className="lp">Hi {who.name}, enter your PIN</p>
-            <div className="dots" aria-label={`${pin.length} of 4 digits entered`}>
-              {[0, 1, 2, 3].map((i) => <i key={i} className={i < pin.length ? 'on' : ''} />)}
-            </div>
-            <p className="err" role="alert">{err}</p>
-            <div className="pad">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'back', '0', 'ok'].map((k) => (
-                <button key={k} className={k === 'ok' ? 'ok' : ''} onClick={() => press(k)} disabled={busy} aria-label={k === 'back' ? 'Delete' : k === 'ok' ? 'Sign in' : k}>
-                  {k === 'back' ? '⌫' : k === 'ok' ? 'Sign in' : k}
-                </button>
+          <form
+            className="wl-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!who) return setErr('Choose your name.');
+              if (pin.length !== 4) return setErr('Enter your 4-number PIN.');
+              submit();
+            }}
+          >
+            <select
+              className="wl-in"
+              aria-label="Your name"
+              value={who?.id ?? ''}
+              onChange={(e) => {
+                setWho((staff ?? []).find((p) => p.id === e.target.value) ?? null);
+                setPin('');
+                setErr('');
+              }}
+            >
+              <option value="">Choose your name</option>
+              {(staff ?? []).map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
-            </div>
-            <button className="linkbtn" onClick={() => { setWho(null); setPin(''); setErr(''); }}>
-              Not {who.name}?
-            </button>
-          </>
+            </select>
+            {who && (
+              <input
+                className="wl-in"
+                aria-label="PIN"
+                placeholder="4-number PIN"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                autoFocus
+                maxLength={4}
+                value={pin}
+                onChange={(e) => {
+                  setErr('');
+                  const v = e.target.value.replace(/\D/g, '').slice(0, 4);
+                  setPin(v);
+                  if (v.length === 4) submit(v);
+                }}
+              />
+            )}
+            <button className="wl-btn" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign In'}</button>
+            {err && <p className="err" role="alert">{err}</p>}
+          </form>
         )}
-        {demo && <p className="lp" style={{ fontSize: 14, marginTop: 18 }}>Demo mode: every PIN is 1234.</p>}
+        {staff && staff.length === 0 && !needsSetup && <p className="lp">No staff set up yet.</p>}
+        <div className={`wl-status ${status.cls}`}>
+          <i />
+          {status.text}
+        </div>
+        {demo && <p className="wl-note">Demo mode: every PIN is 1234.</p>}
       </div>
     </div>
   );
