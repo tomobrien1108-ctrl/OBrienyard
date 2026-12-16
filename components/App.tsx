@@ -149,9 +149,9 @@ export default function App() {
       <Login
         logo={logo}
         onIn={() => {
-          // Sent here from the Dock bookings page to sign in: go back to it.
+          // Sent here from the Dock bookings or Driver portal page to sign in: go back to it.
           const next = new URLSearchParams(location.search).get('next');
-          if (next && /^\/dock(#[a-z]*)?$/.test(next)) {
+          if (next && /^\/(dock|portal)(#[a-z]*)?$/.test(next)) {
             location.href = next;
             return;
           }
