@@ -1,6 +1,6 @@
 import 'server-only';
 
-// Reads the workbooks through Microsoft Graph with an Entra app registration (app-only).
+// Reads the workbooks (and the dock bookings mailbox) through Microsoft Graph with an Entra app registration (app-only).
 // IT grants the app read access to just the two files (Files.SelectedOperations.Selected),
 // so the sheets can stay shared inside the company only.
 // Set MS_TENANT_ID, MS_CLIENT_ID and MS_CLIENT_SECRET in Vercel to switch this on.
@@ -45,4 +45,14 @@ export async function graphDownload(link: string): Promise<Buffer> {
     last = `${r.status} ${e?.error?.code ?? ''}`.trim();
   }
   throw new Error(`Microsoft said no to reading the file (${last}). Check IT gave the board app read access to this file.`);
+}
+
+// A Graph read (JSON), e.g. "users/bookings@company.com/mailFolders/inbox/messages?...".
+export async function graphGet(path: string, headers: Record<string, string> = {}): Promise<unknown> {
+  const t = await token();
+  const r = await fetch(`https://graph.microsoft.com/v1.0/${path}`, { headers: { Authorization: `Bearer ${t}`, ...headers }, signal: AbortSignal.timeout(30e3) });
+  const d = (await r.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+  if (r.ok) return d;
+  const why = d?.error?.code === 'ErrorAccessDenied' || r.status === 403 ? 'the board app has not been given access to this mailbox yet' : d?.error?.code === 'ResourceNotFound' || d?.error?.code === 'MailboxNotEnabledForRESTAPI' ? 'that mailbox was not found' : d?.error?.message?.split('\n')[0] ?? `code ${r.status}`;
+  throw new Error(`Microsoft said no to reading the mailbox: ${why}.`);
 }
