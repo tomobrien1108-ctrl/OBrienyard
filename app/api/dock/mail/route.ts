@@ -1,0 +1,75 @@
+import { NextResponse } from 'next/server';
+import { serverError } from '@/lib/api-error';
+import { getSession } from '@/lib/session';
+import { getStore } from '@/lib/store';
+import { hasGraph } from '@/lib/graph';
+import { sheetToText, sheetsToOrders, bookFromEmail, checkMailbox, getMailSettings, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+// Warehouse booking emails: settings, status, "check now", and paste-an-email (try it, or book from it by hand).
+export async function GET() {
+  const s = await getSession();
+  if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  try {
+    const store = getStore();
+    const [settings, status] = await Promise.all([getMailSettings(store), getMailStatus(store)]);
+    const { done: _done, ...st } = status;
+    return NextResponse.json({ settings, status: st, graph: hasGraph(), isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (e) {
+    return serverError('dock mail', e);
+  }
+}
+
+type Body = { op?: string; mailbox?: unknown; subject?: unknown; from?: unknown; on?: unknown; email?: { subject?: unknown; body?: unknown; file?: unknown } };
+const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+export async function POST(req: Request) {
+  const s = await getSession();
+  if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  const b = (await req.json().catch(() => null)) as Body | null;
+  if (!b) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  try {
+    const store = getStore();
+    if (b.op === 'settings') {
+      if (!s.isAdmin) return NextResponse.json({ error: 'Only a manager can change this.' }, { status: 403 });
+      const mailbox = str(b.mailbox, 120);
+      if (mailbox && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mailbox)) return NextResponse.json({ error: 'That mailbox address doesn\'t look right.' }, { status: 400 });
+      await setMailSettings(store, { mailbox, subject: str(b.subject, 80), from: str(b.from, 200), on: !!b.on && !!mailbox });
+      return NextResponse.json({ ok: true });
+    }
+    if (b.op === 'check') {
+      if (!hasGraph()) return NextResponse.json({ error: 'The board\'s Microsoft app isn\'t set up yet (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).' }, { status: 400 });
+      const r = await checkMailbox(store, true);
+      if (!r) return NextResponse.json({ error: 'Add the mailbox and turn it on first.' }, { status: 400 });
+      const { done: _done, ...st } = r;
+      return NextResponse.json({ status: st });
+    }
+    if (b.op === 'try' || b.op === 'book') {
+      const subject = str(b.email?.subject, 300);
+      const body = str(b.email?.body, 50000);
+      // The attachment (Pack Job details.XLS), sent as base64.
+      const file = typeof b.email?.file === 'string' && b.email.file.length < 7e6 ? b.email.file : '';
+      let sheetText = '';
+      let orders: ReturnType<typeof sheetsToOrders> = [];
+      if (file) {
+        try {
+          const buf = Buffer.from(file, 'base64');
+          sheetText = sheetToText(buf);
+          orders = sheetsToOrders([buf]);
+        } catch {
+          return NextResponse.json({ error: 'Couldn\'t read that spreadsheet.' }, { status: 400 });
+        }
+      }
+      if (!body && !subject && !sheetText) return NextResponse.json({ error: 'Paste the email or choose its attachment first.' }, { status: 400 });
+      const html = /<(table|div|p|br|td)\b/i.test(body);
+      if (b.op === 'try') return NextResponse.json({ orders: orders.length ? orders : [parseBookingEmail(subject, sheetText ? sheetText + '\n' + body : body, html && !sheetText)] });
+      const r = await bookFromEmail({ id: 'paste-' + Date.now() + '-' + Math.random(), subject, receivedDateTime: new Date().toISOString(), from: { emailAddress: { address: '', name: s.name } }, body: { contentType: html ? 'html' : 'text', content: body }, sheetText, orders });
+      return NextResponse.json({ results: r });
+    }
+    return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  } catch (e) {
+    return serverError('dock mail', e);
+  }
+}

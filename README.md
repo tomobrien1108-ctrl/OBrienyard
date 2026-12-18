@@ -23,6 +23,33 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
   - leaves out containers reused or dehired more than 2 weeks ago,
   - lists containers marked COMPLETE in the sheet that are still on the board, so staff can gate them out.
 
+## Warehouse booking emails (Dock bookings)
+
+The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads that mailbox through Microsoft Graph (same Microsoft app as the sheets) and:
+
+- **"Pack Job details" email** (attachment `Pack Job details.XLS`: Tenant, Order Slip #, Order Date, items, Delivery Address, Carrier): makes one **Load** booking per Order Slip #. Order Date is the booking date; the time is left blank for the office to set, and the booking notes say so. Delivery address and items go in the notes.
+- **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked, ready to load** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
+- A second Pack Job email for an order already booked updates that booking (date, carrier…) and says what changed in its history.
+
+It checks every 2 minutes while the dock app or yard board is open (or whenever a scheduler calls `/api/dock/mail/cron`). Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
+
+**Mailbox access (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
+
+```powershell
+New-ServicePrincipal -AppId <MS_CLIENT_ID> -ObjectId <Enterprise app Object ID> -DisplayName "O'Brien Yard Board"
+New-ManagementScope -Name "Dock bookings mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'bookings@obrientransport.com.au'"
+New-ManagementRoleAssignment -App <MS_CLIENT_ID> -Role "Application Mail.Read" -CustomResourceScope "Dock bookings mailbox"
+Test-ServicePrincipalAuthorization -Identity <MS_CLIENT_ID> -Resource bookings@obrientransport.com.au
+```
+
+**Without IT (a helper on a computer):** set `DOCK_IMPORT_TOKEN` in Vercel (any long random string). Anything on a computer that can read the emails, such as a Claude Desktop scheduled task using Outlook, can then send the attachments in:
+
+```
+curl -H "Authorization: Bearer <DOCK_IMPORT_TOKEN>" -F "file=@Pack Job details.XLS" -F "subject=<email subject>" https://<site>/api/dock/mail/import
+```
+
+Sending the same file twice changes nothing.
+
 ## Running it
 
 ```bash

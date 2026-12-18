@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
 import { dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
+import { checkMailbox } from '@/lib/dock-mail';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,8 @@ export async function GET(req: Request) {
     // Staff names, for picking the forklift operator on each bay.
     const staff = since ? undefined : (await getStore().listStaff()).map((x) => x.name);
     const headers = { 'Cache-Control': 'no-store' };
+    // While the dock app is open, book any new warehouse emails (every 2 minutes at most), after answering.
+    after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
     if (since && !Number.isNaN(Date.parse(since))) {
       return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me }, { headers });
     }
