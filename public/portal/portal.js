@@ -443,7 +443,10 @@ if (DRIVER) {
     try { await (DRIVER ? loadDriver() : load()); break; }
     catch (err) { if (err.status === 401 && !DRIVER) return; status(err.message, true); await new Promise(ok => setTimeout(ok, 3000)); }
   }
-  route();
+  // /portal#job=1005 (from a dock booking) opens that job.
+  const want = !DRIVER && (location.hash.match(/^#job=([A-Za-z0-9_-]+)$/) || [])[1];
+  const wj = want && B.find(b => b.id === want);
+  if (wj) openForm(wj); else { if (want) location.replace('#bookings'); route(); }
   setTimeout(poll, 5000);
 })();
 })();

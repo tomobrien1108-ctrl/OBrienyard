@@ -131,6 +131,41 @@ export function cleanJobPatch(p: Record<string, unknown>) {
   return out;
 }
 
+// The next job number (1001 upwards), skipping any already taken.
+export async function nextJobNo() {
+  const st = truckStore();
+  const all = await st.list('tjob');
+  let job = Math.max(1000, ...all.map((j) => Number(j.job) || 0)) + 1;
+  while (await st.get('tjob', String(job))) job++;
+  return job;
+}
+
+// A Dock bookings booking as Driver portal job fields: date, time, customer, pallets and notes.
+// bay and site say where the truck picks up (or drops off), so the driver knows which bay to go to.
+export function jobFieldsFromDock(a: Doc, bay: string, site: string) {
+  const notes = str(a.notes, 1600);
+  const deliver = (notes.match(/^Deliver to:\s*(.+)$/im) ?? [])[1]?.trim() ?? '';
+  const isUnload = a.task === 'Unload';
+  const where = [site, bay].filter(Boolean).join(', ');
+  const head = [
+    `Dock booking #${str(String(a.no ?? ''), 12)}${a.ref ? ' · ref ' + str(a.ref, 60) : ''}`,
+    where ? (isUnload ? 'Drop off at ' : 'Pick up from ') + where : '',
+    a.carrier ? 'Carrier: ' + str(a.carrier, 80) : '',
+  ].filter(Boolean);
+  const pallets = Number(a.pallets);
+  return cleanJobPatch({
+    task: isUnload ? 'Unloading' : 'Loading',
+    cust: str(a.supplier, 80),
+    loc: isUnload ? where : deliver || where,
+    date: typeof a.date === 'string' ? a.date : '',
+    start: typeof a.start === 'string' ? a.start : '',
+    dur: Number(a.duration) || 90,
+    plt: [Number.isFinite(pallets) && pallets > 0 ? String(pallets) : '0', '0', '0'],
+    tr: str(a.trailer, 40),
+    notes: [...head, notes].filter(Boolean).join('\n'),
+  });
+}
+
 export function addHist(job: Doc, what: string, who: string) {
   const h = Array.isArray(job.hist) ? (job.hist as unknown[]) : [];
   job.hist = [...h, [stamp(), what, who]].slice(-200);
