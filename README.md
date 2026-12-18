@@ -42,6 +42,14 @@ New-ManagementRoleAssignment -App <MS_CLIENT_ID> -Role "Application Mail.Read" -
 Test-ServicePrincipalAuthorization -Identity <MS_CLIENT_ID> -Resource bookings@obrientransport.com.au
 ```
 
+**Without IT (a helper on a computer):** set `DOCK_IMPORT_TOKEN` in Vercel (any long random string). Anything on a computer that can read the emails, such as a Claude Desktop scheduled task using Outlook, can then send the attachments in:
+
+```
+curl -H "Authorization: Bearer <DOCK_IMPORT_TOKEN>" -F "file=@Pack Job details.XLS" -F "subject=<email subject>" https://<site>/api/dock/mail/import
+```
+
+Sending the same file twice changes nothing.
+
 ## Running it
 
 ```bash
