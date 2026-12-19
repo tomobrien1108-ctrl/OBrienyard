@@ -19,6 +19,7 @@ export default function App() {
   const [sun, setSun] = useState(false);
   const [checked, setChecked] = useState(false);
   const [errMsg, setErrMsg] = useState('');
+  const [leaving, setLeaving] = useState(false);
   const queueRef = useRef<Op[]>([]);
   const busy = useRef(false);
 
@@ -64,6 +65,11 @@ export default function App() {
         setQ(queueRef.current.filter((o) => !done.has(o.opId)));
       } else {
         const b = await fetchBoard();
+        if (b.kind === 'leaving') {
+          // No yard board for this person: on the way to the dock app, so show nothing.
+          setLeaving(true);
+          return;
+        }
         if (b.kind === 'signed-out') {
           setSignedOut(true);
           return;
@@ -139,7 +145,9 @@ export default function App() {
   const pendingIds = useMemo(() => new Set(queue.map((o) => o.container.replace(/\s/g, '').toUpperCase())), [queue]);
   const logo = sun ? '/logo-dark.svg' : '/logo.svg';
 
-  if (!ready || (!server && !checked)) return null;
+  // Show nothing until the server says who is signed in, so a saved board never flashes up for
+  // someone signed out or without yard access. With no signal, the saved board still shows.
+  if (!ready || !checked || leaving) return null;
   if (!signedOut && !server && status === 'error')
     return (
       <div className="login"><div className="lg"><img src={logo} alt="O'Brien Logistics" /><p className="err">{errMsg || 'The server had a problem.'}</p><button className="big" onClick={() => sync()}>Try again</button><br /><button className="linkbtn" onClick={signOut}>Sign out</button></div></div>
@@ -148,20 +156,16 @@ export default function App() {
     return signedOut || status !== 'offline' ? (
       <Login
         logo={logo}
-        onIn={(d?: { dockRole?: string; yard?: boolean }) => {
+        onIn={(d?: { dockRole?: string }) => {
           // Sent here from the Dock bookings or Driver portal page to sign in: go back to it.
           const next = new URLSearchParams(location.search).get('next');
           if (next && /^\/(dock|portal)(#[a-z]*)?$/.test(next)) {
             location.href = next;
             return;
           }
-          // Forklift view users, and anyone without the yard board, go to the dock app.
-          if (d?.dockRole === 'forklift' || d?.yard === false) {
-            location.href = '/dock#forklift';
-            return;
-          }
-          setSignedOut(false);
-          sync();
+          // Dock bookings is the main app: everyone lands there. Forklift view users go to their screen.
+          // The yard board is still at / through the "Yard board" link for people allowed to use it.
+          location.href = d?.dockRole === 'forklift' ? '/dock#forklift' : '/dock';
         }}
       />
     ) : (
