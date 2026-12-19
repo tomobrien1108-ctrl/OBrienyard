@@ -3,6 +3,17 @@ import { useEffect, useState } from 'react';
 
 type Person = { id: string; name: string };
 
+// A different greeting each time the sign in screen opens, to suit the time of day (Melbourne time on the tablet).
+function pick<T>(a: T[]): T {
+  return a[Math.floor(Math.random() * a.length)];
+}
+function greeting(name?: string) {
+  const h = new Date().getHours();
+  const n = name ? `, ${name}` : '';
+  const [long, short] = h >= 2 && h < 12 ? ['Good morning', 'Morning'] : h >= 12 && h < 17 ? ['Good afternoon', 'Afternoon'] : ['Good evening', 'Evening'];
+  return pick([`${long}${n}`, `${long}${n}`, `${short}${n}`]);
+}
+
 export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }) => void; logo?: string }) {
   const [staff, setStaff] = useState<Person[] | null>(null);
   const [demo, setDemo] = useState(false);
@@ -13,6 +24,8 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }
   const [offline, setOffline] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [loadErr, setLoadErr] = useState('');
+  const [hello] = useState(() => greeting());
+  const [hi, setHi] = useState('');
   // 'email' on a computer once managers have email sign ins; 'pin' on a registered yard tablet.
   const [mode, setMode] = useState<'pin' | 'email'>('pin');
   const [email, setEmail] = useState('');
@@ -111,7 +124,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }
       <div className="login">
         <div className="lg">
           <img src={logo || '/logo.svg'} alt="O'Brien Logistics" />
-          <h1>Sign in to the yard board</h1>
+          <h1 className="greet">{who ? hi : hello}</h1>
           {offline && <p className="err">No signal. Sign in needs signal the first time each shift.</p>}
           {loadErr && <p className="err">{loadErr} Try again in a minute.</p>}
           {!who ? (
@@ -119,7 +132,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }
               <p className="lp">Who are you?</p>
               <div className="names">
                 {(staff ?? []).map((p) => (
-                  <button key={p.id} onClick={() => { setWho(p); setPin(''); setErr(''); }}>
+                  <button key={p.id} onClick={() => { setWho(p); setHi(greeting(p.name)); setPin(''); setErr(''); }}>
                     {p.name}
                   </button>
                 ))}
@@ -128,7 +141,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }
             </>
           ) : (
             <>
-              <p className="lp">Hi {who.name}, enter your PIN</p>
+              <p className="lp">Enter your PIN</p>
               <div className="dots" aria-label={`${pin.length} of 4 digits entered`}>
                 {[0, 1, 2, 3].map((i) => <i key={i} className={i < pin.length ? 'on' : ''} />)}
               </div>

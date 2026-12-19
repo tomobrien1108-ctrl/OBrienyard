@@ -76,7 +76,11 @@ th{color:var(--mute);font-weight:500;font-size:13.5px}
 .ghl{position:fixed;z-index:61;pointer-events:none;background:#000e;color:#fff;font-size:12.5px;font-weight:600;padding:3px 8px;border-radius:5px;white-space:nowrap}.ghl.bad{background:var(--red)}
 .dropon{box-shadow:inset 0 0 0 2px var(--or)}
 .unal{margin-top:16px;border:1px dashed #555;border-radius:10px;padding:10px 12px 12px;min-height:84px}.unal h3{margin:0 0 8px;font-size:14px;font-weight:500;color:var(--mute)}
-.unal .uw{display:flex;flex-wrap:wrap;gap:8px}.unal .jb{position:relative;top:auto;bottom:auto;left:auto;right:auto;width:190px;height:62px}
+.qv{position:fixed;z-index:55;width:290px;background:var(--pan);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px #0009;padding:12px 14px;font-size:13.5px;display:none}.qv.on{display:block}
+.qv .qh{display:flex;align-items:baseline;gap:10px}.qv .qh b{color:var(--or);font-size:18px}.qv .qh span{margin-left:auto;color:var(--mute)}
+.qv dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0;padding-bottom:10px;border-bottom:1px solid var(--line)}.qv dt{color:var(--mute)}.qv dd{margin:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qv .qa{display:flex;gap:8px;align-items:center}.qv .qst{flex:1;justify-content:space-between;color:#fff;border-color:#ffffff30}.qv .qst[disabled]{opacity:1;cursor:default}.qv .qed{width:40px;justify-content:center;padding:0}
+.unal.emp{display:none}body.dragging .unal.emp{display:block}.unal .uw{display:flex;flex-wrap:wrap;gap:8px}.unal .jb{position:relative;top:auto;bottom:auto;left:auto;right:auto;width:190px;height:62px}
 .nowl{position:absolute;top:0;bottom:0;width:2px;background:var(--red);z-index:1;pointer-events:none}
 .nowt{position:absolute;bottom:-26px;transform:translateX(-50%);background:var(--red);color:#fff;font-size:12px;padding:2px 6px;border-radius:4px}
 .phone{max-width:400px;margin:0 auto;background:#0e0f10;border:1px solid var(--line);border-radius:34px;padding:18px 16px 22px;min-height:720px;display:flex;flex-direction:column;gap:12px}
@@ -340,7 +344,7 @@ function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
  const c=clash(j);const opt=(arr,v)=>arr.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('');
  const times=[];for(let m=0;m<1440;m+=15)times.push(toT(m));
  return`<div class="bar"><button class="btn ghost" data-a="back" aria-label="Back to bookings">←</button><h2>${j.isNew?(j.cloneOf?'Copy of booking #'+esc(j.cloneOf):'New dock booking'):'Dock booking #'+esc(j.no)}</h2>${j.isNew?'':'<button class="btn" data-a="clone">Clone booking</button>'}<button class="btn" data-a="back">Cancel</button><button class="btn" data-a="save">Save</button><button class="btn o" data-a="alloc">Save &amp; confirm</button></div>${j.cloneOf?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or)">Copied from booking #${esc(j.cloneOf)}. It gets its own booking number (#${esc(j.no)}). Change the date, time or bay, then save.</p>`:''}
- <div class="jobhead panel"><div><small>Booking #</small><b class="num">${esc(j.no)}</b></div><div>${badge(j.status,j)}</div><div style="margin-left:auto"><small>Bay</small><b style="font-size:22px">${esc(dock(j.door)?.name||'Not set')}</b></div><div><small>Created</small><div class="num">${j.created?esc(dmy(ymd(new Date(j.created))))+' '+hm(j.created):''}</div></div></div>
+ <div class="jobhead panel"><div><small>Booking #</small><b class="num">${esc(j.no)}</b></div><div>${badge(j.status,j)}</div><div style="margin-left:auto"><small>Bay</small><b id="jhbay" style="font-size:22px">${esc(dock(j.door)?.name||'Not set')}</b></div><div><small>Created</small><div class="num">${j.created?esc(dmy(ymd(new Date(j.created))))+' '+hm(j.created):''}</div></div></div>
  <form id="jf" class="form" autocomplete="off">
  <div class="panel"><div><span class="note">Task</span><div class="radios">${['Unload','Load','Cross-dock'].map(t=>`<label><input type="radio" name="task" value="${t}" ${j.task===t?'checked':''}>${t}</label>`).join('')}</div></div>
   <label>Carrier<input name="carrier" list="cl" value="${esc(j.carrier)}" required></label><datalist id="cl">${S.lists.carriers.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
@@ -365,10 +369,10 @@ function readForm(){const j=S.edit;const o=Object.fromEntries(new FormData($('#j
 const clashMsg=j=>{const c=clash(j);return c?`${dock(j.door)?.name} already has booking ${c.no} (${c.carrier}) from ${c.start} to ${endT(c)}.`:''};
 async function saveJob(conf){const j=readForm();const w=$('#fw');
  if(!j.carrier){w.textContent='Add a carrier.';return}
- if(conf){if(!j.door){w.textContent='Pick a bay to confirm.';return}if(!j.start){w.textContent='Pick an arrival time.';return}if(clashMsg(j)){w.textContent=clashMsg(j);return}}
+ if(conf){if(clashMsg(j)){w.textContent=clashMsg(j);return}}
  const old=appt(j.id);let h=j.history||[];
  if(j.isNew)h=[...h,{t:Date.now(),what:j.cloneOf?'Booking created (cloned from #'+j.cloneOf+')':'Booking created',by:me()}];
- if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed for '+dock(j.door).name+' at '+j.start,by:me()}]}
+ if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed'+(dock(j.door)?' for '+dock(j.door).name:'')+(j.start?' at '+j.start:'')+(dock(j.door)&&j.start?'':' (place it by dragging it onto the Dock timeline)'),by:me()}]}
  else if(old&&old.status!==j.status){h=[...h,{t:Date.now(),what:'Status set to '+j.status,by:me()}];j.delayed=j.status==='Delayed'}
  else if(old&&(old.door!==j.door||old.start!==j.start||old.date!==j.date))h=[...h,{t:Date.now(),what:'Moved to '+(dock(j.door)?.name||'no bay')+' at '+j.start,by:me()}];
  const{isNew,cloneOf,...rest}=j;rest.history=h;try{await put('appts',rest);S.edit=null;location.hash='bookings'}catch(e){w.textContent='Could not save: '+(e.message||e)}}
@@ -415,7 +419,7 @@ function vTimeline(){
  const L=S.appts.filter(j=>j.date===S.date&&j.start&&!['Cancelled'].includes(j.status));const q=S.tq.toLowerCase();
  const rows=doors().map(d=>({d,js:L.filter(j=>j.door===d.id)}));
  const U=S.appts.filter(j=>j.date===S.date&&(!j.start||!dock(j.door))&&!['Cancelled','Completed','No-show'].includes(j.status)).sort((x,y)=>(x.start||'99').localeCompare(y.start||'99')||(Number(x.no)||0)-(Number(y.no)||0));
- const tray=`<div class="unal" data-dk="" data-tray="1"><h3>Unallocated · ${U.length} booking${U.length===1?'':'s'} with no bay or time yet${U.length?'. Drag one onto a bay.':''}</h3><div class="uw">${U.map(j=>`<button class="jb ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier||'No carrier')}</span><span class="num">${j.start?esc(j.start)+' · ':''}${Number(j.duration||60)} min${dock(j.door)?'':' · no bay'}</span></button>`).join('')}</div></div>`;
+ const tray=`<div class="unal${U.length?'':' emp'}" data-dk="" data-tray="1"><h3>${U.length?`Unallocated · ${U.length} booking${U.length===1?'':'s'} with no bay or time yet. Drag one onto a bay.`:'Unallocated · drop a booking here to take it off its bay'}</h3><div class="uw">${U.map(j=>`<button class="jb ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier||'No carrier')}</span><span class="num">${j.start?esc(j.start)+' · ':''}${Number(j.duration||60)} min${dock(j.door)?'':' · no bay'}</span></button>`).join('')}</div></div>`;
  const pc=m=>(m/1440*100).toFixed(3)+'%';const isT=S.date===today();
  return`<div class="bar"><h2>${esc(longD(S.date))}</h2><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="next" aria-label="Next day">›</button><input type="date" id="tdate" value="${S.date}" style="width:auto;min-height:34px"><input id="tq" placeholder="Search booking, carrier, rego…" value="${esc(S.tq)}" style="max-width:240px;min-height:34px"><span class="seg" role="group" aria-label="Timeline layout"><button class="btn sm${S.tlv?'':' on'}" data-a="tlh" aria-pressed="${!S.tlv}">Horizontal</button><button class="btn sm${S.tlv?' on':''}" data-a="tlv" aria-pressed="${S.tlv}">Vertical</button></span><button class="btn o sm" data-a="new">+ New booking</button></div>
  ${S.tlw?`<p class="warn" id="tlw" role="status">${esc(S.tlw)}</p>`:''}
@@ -423,10 +427,30 @@ function vTimeline(){
  ${S.tlv?tlVert(rows,L,q,isT):`<div class="scroll" style="padding-bottom:30px"><div class="tl"><div class="tlh"><div class="who"></div><div class="hrs">${Array.from({length:12},(_,i)=>`<span style="left:${pc(i*120+(i?0:20))}">${pad(i*2)}:00</span>`).join('')}</div></div>
  ${rows.map((r,ri)=>`<div class="tlr"><div class="who"><b>${esc(r.d.name)}</b>${r.d.id?opSel(r.d):''}</div><div class="lane" data-dk="${esc(r.d.id||'')}">${isT?`<div class="nowl" style="left:${pc(nowM())}">${ri===rows.length-1?`<span class="nowt">${toT(nowM())}</span>`:''}</div>`:''}${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="left:${pc(toM(j.start))};width:calc(${pc(Number(j.duration))} - 3px);background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div></div>`).join('')}</div></div>`}
  ${tray}
- <p class="note">${S.tlv?'One column per bay, time runs down the page.':'One row per bay.'} Click a booking to open it, or drag it to another bay or time (it snaps to 15 minutes). Drag it back into Unallocated to take it off its bay. Colours follow the status; a red outline means the truck is over 15 minutes late.</p>`}
+ <p class="note">${S.tlv?'One column per bay, time runs down the page.':'One row per bay.'} Hover over or click a booking for a quick view (the pencil opens it), or drag it to another bay or time (it snaps to 15 minutes). Drag it back into Unallocated to take it off its bay. Colours follow the status; a red outline means the truck is over 15 minutes late.</p>`}
 
 const mvOK=j=>!['Completed','Cancelled','No-show'].includes(j.status);
 const mvA=j=>mvOK(j)?' data-mv="1"':'';
+/* quick-view card: hover (mouse) or tap a booking on the timeline */
+const NEXT={Booked:['Confirm',j=>({status:'Confirmed'}),'Confirmed'],Confirmed:['Check in',j=>({steps:{...j.steps,arrived:tnow()},delayed:false}),'Checked in at gate'],Delayed:['Check in',j=>({steps:{...j.steps,arrived:tnow()},delayed:false}),'Checked in at gate'],Arrived:['Call to bay',j=>({steps:{...j.steps,called:tnow()}}),j=>'Called to '+(dock(j.door)?.name||'bay')],'At Door':['Start',j=>({steps:{...j.steps,loading:tnow()}}),j=>verb(j)+' started']};
+function qvHtml(j){const nx=NEXT[j.status];const bay=dock(j.door);const row=(k,v)=>v===''||v==null?'':`<dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd>`;
+ return`<div class="qh"><b class="num">#${esc(j.no)}</b><span class="num">${esc(dmy(j.date))}${j.start?' '+esc(j.start)+' - '+esc(endT(j)):''}</span></div>
+ <dl>${row('Bay',bay?bay.name:'Not set')}${row('Task',j.task)}${row('Carrier',j.carrier)}${row(j.task==='Load'?'Customer':'Supplier',j.supplier)}${row('Rego',j.rego)}${row('Pallets',j.pallets)}${row('Ref',j.ref)}</dl>
+ <div class="qa"><button class="btn sm qst" ${nx?`data-qnext="${esc(j.id)}" title="${esc(nx[0])}"`:'disabled'} style="background:${COL[j.status]||'#555'}"><span>${esc(lbl(j.status))}</span>${nx?`<span>${esc(nx[0])} →</span>`:''}</button><button class="btn sm qed" data-open="${esc(j.id)}" aria-label="Edit booking ${esc(j.no)}" title="Edit"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button></div>`}
+const QV={el:null,id:null,pin:false,t:0};
+function qvEl(){if(!QV.el){QV.el=document.createElement('div');QV.el.className='qv';QV.el.setAttribute('role','dialog');document.body.appendChild(QV.el);QV.el.addEventListener('pointerleave',()=>{if(!QV.pin)qvHide()})}return QV.el}
+function qvShow(id,pin){const j=appt(id);if(!j)return qvHide();const b=document.querySelector(`#main .jb[data-open="${CSS.escape(id)}"]`);if(!b)return qvHide();const el=qvEl();QV.id=id;QV.pin=pin||QV.pin&&QV.id===id;el.innerHTML=qvHtml(j);el.classList.add('on');qvPlace(b)}
+function qvPlace(b){const el=QV.el;const r=b.getBoundingClientRect(),w=el.offsetWidth,h=el.offsetHeight;let x=Math.min(Math.max(8,r.left),innerWidth-w-8);let y=r.top-h-8;if(y<8)y=Math.min(r.bottom+8,innerHeight-h-8);el.style.left=x+'px';el.style.top=y+'px'}
+function qvHide(){clearTimeout(QV.t);QV.id=null;QV.pin=false;if(QV.el)QV.el.classList.remove('on')}
+function qvRefresh(){if(!QV.id)return;if(route()!=='timeline'||S.dragging)return qvHide();qvShow(QV.id,QV.pin)}
+document.addEventListener('pointerover',e=>{if(e.pointerType!=='mouse'||S.dragging||route()!=='timeline'||QV.pin)return;const b=e.target.closest('#main .jb[data-open]');clearTimeout(QV.t);if(b){const id=b.dataset.open;QV.t=setTimeout(()=>qvShow(id,false),250)}else if(QV.id&&!e.target.closest('.qv'))QV.t=setTimeout(qvHide,200)});
+document.addEventListener('click',e=>{if(route()!=='timeline')return;if(S.noClick&&Date.now()-S.noClick<400&&e.target.closest('.jb')){e.stopPropagation();e.preventDefault();return}const b=e.target.closest('#main .jb[data-open]');if(b){e.stopPropagation();e.preventDefault();if(QV.pin&&QV.id===b.dataset.open)qvHide();else qvShow(b.dataset.open,true);return}
+ const q=e.target.closest('[data-qnext]');if(q){e.stopPropagation();const j=appt(q.dataset.qnext),nx=j&&NEXT[j.status];if(!nx)return;q.disabled=true;upd(j,nx[1](j),typeof nx[2]==='function'?nx[2](j):nx[2],me()).catch(err=>{q.disabled=false;S.tlw='Could not save: '+(err.message||err);render()});return}
+ if(e.target.closest('.qv [data-open]')){qvHide();return}
+ if(QV.id&&!e.target.closest('.qv'))qvHide()},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&QV.id)qvHide()});
+addEventListener('scroll',()=>{if(QV.id)qvHide()},true);addEventListener('hashchange',qvHide);
+
 /* drag a booking to another bay or time, or to/from the Unallocated tray */
 (function(){let D=null;const SNAP=15;
  const target=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest('#main [data-dk]')};
@@ -443,11 +467,11 @@ const mvA=j=>mvOK(j)?' data-mv="1"':'';
  document.addEventListener('pointerdown',e=>{if(e.button!==0||route()!=='timeline')return;const b=e.target.closest('.jb[data-mv]');if(!b)return;const j=appt(b.dataset.open);if(!j)return;
   const r=b.getBoundingClientRect();const inTray=!!b.closest('[data-tray]');D={j,b,x0:e.clientX,y0:e.clientY,ox:inTray?8:e.clientX-r.left,oy:inTray?8:e.clientY-r.top,w:r.width,h:r.height,on:false,id:e.pointerId}});
  document.addEventListener('pointermove',e=>{if(!D||e.pointerId!==D.id)return;
-  if(!D.on){if(Math.hypot(e.clientX-D.x0,e.clientY-D.y0)<6)return;D.on=true;S.dragging=true;const g=D.b.cloneNode(true);g.classList.add('gh');g.classList.remove('drg','dim');g.removeAttribute('data-open');g.style.width=D.w+'px';g.style.height=D.h+'px';
+  if(!D.on){if(Math.hypot(e.clientX-D.x0,e.clientY-D.y0)<6)return;D.on=true;S.dragging=true;qvHide();document.body.classList.add('dragging');const g=D.b.cloneNode(true);g.classList.add('gh');g.classList.remove('drg','dim');g.removeAttribute('data-open');g.style.width=D.w+'px';g.style.height=D.h+'px';
    D.lab=document.createElement('div');D.lab.className='ghl num';document.body.appendChild(g);document.body.appendChild(D.lab);D.g=g;D.b.classList.add('drg');try{D.b.setPointerCapture(e.pointerId)}catch(_){}}
   e.preventDefault();show(e.clientX,e.clientY)},{passive:false});
  async function end(e,cancel){if(!D||e.pointerId!==D.id)return;const d=D;D=null;if(!d.on)return;
-  d.g.remove();d.lab.remove();d.b.classList.remove('drg');document.querySelectorAll('.dropon').forEach(x=>x.classList.remove('dropon'));S.dragging=false;S.noClick=Date.now();
+  d.g.remove();d.lab.remove();d.b.classList.remove('drg');document.querySelectorAll('.dropon').forEach(x=>x.classList.remove('dropon'));S.dragging=false;document.body.classList.remove('dragging');S.noClick=Date.now();
   const c=cancel?null:d.c;const j=appt(d.j.id)||d.j;S.tlw='';
   if(!c){render();return}
   if(c.tray){if(!dock(j.door)){render();return}await upd(j,{door:''},'Taken off '+(dock(j.door)?.name||'bay')+' (moved to Unallocated)');render();return}
@@ -863,7 +887,7 @@ function vDrivers(){const L=[...drivers()].sort((a,b)=>b.inducted-a.inducted);
 /* ---------- render and events ---------- */
 const views={dash:vDash,bookings:vBookings,booking:vForm,timeline:vTimeline,driver:vDriver,forklift:vFork,docks:vDocks};
 const route=()=>{const h=location.hash.slice(1);return views[h]?h:'bookings'};
-function render(){if(S.dragging)return;render0();if(S.mode!=='loading')shell()}
+function render(){if(S.dragging)return;render0();qvRefresh();if(S.mode!=='loading')shell()}
 function render0(){if(S.mode==='loading')return;const r0=route();
  const lock=usersOn()&&!curU();const r=lock?r0:(can(r0==='booking'?'bookings':r0)?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
  document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'?'none':'';if(so)so.hidden=!window.obMe}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
@@ -871,7 +895,7 @@ function render0(){if(S.mode==='loading')return;const r0=route();
  const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.uf||a.dataset.dvf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
  $('#main').innerHTML=views[r]();roLock();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+(r==='booking'?'bookings':r)));
- if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){$('#fw').textContent=clashMsg(readForm())}}}
+ if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=dock(jj.door)?.name||'Not set'}}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();
  if(r==='forklift'&&S.fk.job){const j=appt(S.fk.job);sigSetup('fksig','fk'+S.fk.job,j&&j.fk&&j.fk.sig);sigSetup('tcop','tcop'+S.fk.job);sigSetup('tcsup','tcsup'+S.fk.job);sigSetup('tcdrv','tcdrv'+S.fk.job)}
  if(fid&&fid!=='me'&&$('#'+fid)){const el=$('#'+fid);el.focus();try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}
