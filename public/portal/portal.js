@@ -45,6 +45,7 @@ async function api(method, url, body) {
   } catch (e) { status('No signal', true); throw new Error('No signal. Try again when you have reception.'); }
   if (r.status === 401 && !DRIVER) { location.href = '/?next=' + encodeURIComponent('/portal' + location.hash); throw new Error('Please sign in.'); }
   const j = await r.json().catch(() => ({}));
+  if (r.status === 403 && j.error === 'no-portal' && !DRIVER) { location.href = '/dock'; throw new Error('No access to the Driver portal.'); }
   if (!r.ok) { const e = new Error(j.error || 'Server problem (' + r.status + ')'); e.status = r.status; throw e; }
   status('');
   return j;

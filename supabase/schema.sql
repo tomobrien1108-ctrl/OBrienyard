@@ -20,6 +20,14 @@ alter table staff add column if not exists password_hash text;
 create unique index if not exists staff_email_idx on staff (lower(email)) where email is not null and active;
 -- Dock bookings app access: 'view', 'booker', 'forklift' (Forklift view) or 'supervisor'. Managers (is_admin) are Super users. Empty = supervisor.
 alter table staff add column if not exists dock_role text;
+-- Which other apps they can open. People added from the dock app's Users page (dock_role set) start with neither;
+-- people added from the yard board keep both. Managers always have both. Empty = allowed.
+alter table staff add column if not exists yard_access boolean;
+alter table staff add column if not exists portal_access boolean;
+update staff set yard_access = (dock_role is null or is_admin) where yard_access is null;
+update staff set portal_access = (dock_role is null or is_admin) where portal_access is null;
+alter table staff alter column yard_access set default true;
+alter table staff alter column portal_access set default true;
 
 create table if not exists containers (
   id text primary key,                 -- container number, e.g. OOCU6323280

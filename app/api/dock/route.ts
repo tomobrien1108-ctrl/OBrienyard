@@ -4,13 +4,17 @@ import { getSession } from '@/lib/session';
 import { dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
-import { dockRoleOf } from '@/lib/roles';
+import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
 
 // What this person can do in the dock app right now (read fresh, so a role change applies within seconds).
 async function roleOf(s: Session) {
   const p = await getStore().getStaff(s.sub);
   return p ? dockRoleOf(p) : null;
+}
+async function accessOf(s: Session) {
+  const p = await getStore().getStaff(s.sub);
+  return p ? { role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) } : null;
 }
 
 export const dynamic = 'force-dynamic';
@@ -24,9 +28,9 @@ export async function GET(req: Request) {
     // A few seconds of overlap so a save landing during the last read is never missed.
     const now = new Date(Date.now() - 5000).toISOString();
     const since = new URL(req.url).searchParams.get('since');
-    const role = await roleOf(s);
-    if (!role) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
-    const me = { name: s.name, isAdmin: role === 'super', role };
+    const acc = await accessOf(s);
+    if (!acc) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+    const me = { name: s.name, isAdmin: acc.role === 'super', ...acc };
     // Staff names, for picking the forklift operator on each bay.
     const staff = since ? undefined : (await getStore().listStaff()).map((x) => x.name);
     const headers = { 'Cache-Control': 'no-store' };
@@ -58,6 +62,16 @@ export async function POST(req: Request) {
     // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
     if (role === 'view') return NextResponse.json({ error: 'View only: you can look but not change anything.' }, { status: 403 });
     if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change bays." }, { status: 403 });
+    if (role === 'booker' && body.op === 'del') return NextResponse.json({ error: "Bookers can't delete bookings." }, { status: 403 });
+    // A Booker's new booking, or a change to its date or time, is only a request: a Supervisor approves it and picks the bay.
+    if (role === 'booker' && body.col === 'appts' && body.op === 'put' && body.data && typeof body.data === 'object') {
+      const d = body.data as Doc;
+      const old = await dockStore().get('appts', body.id);
+      const timed = !old || old.date !== d.date || old.start !== d.start || Number(old.duration) !== Number(d.duration);
+      d.door = old ? (old.door ?? '') : '';
+      d.status = timed ? 'Requested' : old!.status;
+      if (old) d.steps = old.steps;
+    }
     // Bays and the carrier/supplier lists are changed on Bays & carriers, which is for Super users.
     if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return NextResponse.json({ error: 'Only a Super user can remove a bay.' }, { status: 403 });
     if (body.op === 'del') {

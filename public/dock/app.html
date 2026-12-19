@@ -110,7 +110,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--pan);col
 @media(max-width:900px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;align-items:center;overflow-x:auto;padding:10px 12px;border-right:0;border-bottom:1px solid var(--line)}aside .logo{font-size:20px;padding:0 10px 0 0}aside .logo span{font-size:10.5px}aside a{flex:none}aside .me{display:none}}
 @media(max-width:640px){.form{grid-template-columns:1fr}main{padding:18px 12px 50px}.phone{border:0;border-radius:0;padding:4px 0;min-height:0;background:none}}
 @media(prefers-reduced-motion:no-preference){.jb,.jc{transition:filter .15s}.jb:hover,.jc:hover{filter:brightness(1.15)}}
-.s-Confirmed{background:var(--blue)}.s-Arrived{background:var(--amber);color:#1a1a1a}.s-AtDoor{background:var(--orange)}.s-Noshow{background:#8e2b27}
+.s-Requested{background:#8a5cd0}.s-Confirmed{background:var(--blue)}.s-Arrived{background:var(--amber);color:#1a1a1a}.s-AtDoor{background:var(--orange)}.s-Noshow{background:#8e2b27}
 .t-Crossdock{color:#c9a4ff}.t-Crossdock i{background:#9b6cf0}
 .go{background:var(--or);color:#111;border-radius:12px;padding:22px;text-align:center;font-size:20px}.go b{display:block;font-size:40px;font-weight:900}
 .jb.lt{outline:2px solid #ff5a4f;outline-offset:1px}
@@ -170,7 +170,7 @@ html.light input:focus,html.light select:focus,html.light textarea:focus{border-
 html.light .panel,html.light .fkc,html.light .jc,html.light .dt,html.light .appc,html.light .tl,html.light .tvs,html.light dialog{box-shadow:0 1px 2px #10182808}
 html.light tbody tr:hover{background:#0000000a}
 html.light .av{background:#e3e7eb}
-html.light .s-Booked{background:#6b7480}
+html.light .s-Booked{background:#6b7480}html.light .badge.s-Requested{--sc:#8a5cd0}
 html.light .s-Cancelled{background:transparent}
 html.light .t-Shuttle{color:#1f5fc2}html.light .t-Load{color:#1d7a3e}html.light .t-Unload{color:#a06c00}html.light .t-Crossdock{color:#6d3fc4}
 html.light .jb{border-color:#00000018}
@@ -311,8 +311,8 @@ const ampm=m=>{const h=Math.floor(m/60)%24;return(h%12||12)+(h<12?'am':'pm')};
 const greet=()=>{const h=new Date().getHours();return h>=5&&h<12?'Good morning':h>=12&&h<17?'Good afternoon':'Good evening'};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const sc=s=>'s-'+String(s).replace(/[\s-]/g,'');
-const STAT=['Booked','Confirmed','Arrived','At Door','In Progress','Delayed','Completed','No-show','Cancelled'];
-const COL={Booked:'#4a505a',Confirmed:'#2f6fde',Arrived:'#c98f12','At Door':'#e06a2b','In Progress':'#2e9e4f',Delayed:'#d2403a',Completed:'#1f7a3c','No-show':'#8e2b27',Cancelled:'#3a3c40'};
+const STAT=['Requested','Booked','Confirmed','Arrived','At Door','In Progress','Delayed','Completed','No-show','Cancelled'];
+const COL={Requested:'#8a5cd0',Booked:'#4a505a',Confirmed:'#2f6fde',Arrived:'#c98f12','At Door':'#e06a2b','In Progress':'#2e9e4f',Delayed:'#d2403a',Completed:'#1f7a3c','No-show':'#8e2b27',Cancelled:'#3a3c40'};
 const verb=b=>b.task==='Load'?'Loading':b.task==='Cross-dock'?'Cross-docking':'Unloading';
 const STEPS=b=>[['arrived','Arrived at gate'],['called','Called to bay'],['loading',verb(b)+' started'],['loaded',verb(b)+' complete'],['signed','Paperwork signed, departed']];
 const S={appts:[],docks:[],lists:{carriers:[],suppliers:[]},mode:'loading',date:today(),all:false,fs:'',q:'',cf:{},page:0,edit:null,tq:'',dv:{id:null,screen:'find',q:''},fk:{door:'',job:null,stage:''},fd:{},sigs:{},me:''};
@@ -411,6 +411,11 @@ function readForm(){const j=S.edit;const o=Object.fromEntries(new FormData($('#j
 const clashMsg=j=>{const c=clash(j);return c?`${dock(j.door)?.name} already has booking ${c.no} (${c.carrier}) from ${c.start} to ${endT(c)}.`:''};
 function prepJob(conf){const j=readForm();const w=$('#fw');
  if(!j.carrier){w.textContent='Add a carrier.';return null}
+ if(srvRole()==='booker'){const old=appt(j.id);const timed=!old||old.date!==j.date||old.start!==j.start||Number(old.duration)!==Number(j.duration);
+  if(timed&&(!j.date||!j.start)){w.textContent='Pick the date and time you would like.';return null}
+  let h=j.history||[];if(j.isNew)h=[...h,{t:Date.now(),what:'Booking created',by:me()}];
+  if(timed){j.status='Requested';j.door=old?old.door||'':'';j.req={by:me(),t:Date.now()};h=[...h,{t:Date.now(),what:'Time requested: '+dmy(j.date)+' '+j.start+' for '+j.duration+' mins',by:me()}]}else{j.status=old.status;j.door=old.door||''}
+  const{isNew,cloneOf,...rest}=j;rest.history=h;return rest}
  if(conf){if(clashMsg(j)){w.textContent=clashMsg(j);return null}}
  const old=appt(j.id);let h=j.history||[];
  if(j.isNew)h=[...h,{t:Date.now(),what:j.cloneOf?'Booking created (cloned from #'+j.cloneOf+')':'Booking created',by:me()}];
@@ -421,7 +426,7 @@ function prepJob(conf){const j=readForm();const w=$('#fw');
 async function saveJob(conf){const rest=prepJob(conf);if(!rest)return;try{await put('appts',rest);S.edit=null;location.hash='bookings'}catch(e){$('#fw').textContent='Could not save: '+(e.message||e)}}
 
 /* ---------- send a booking to the Driver portal (truck jobs) ---------- */
-const portalOK=()=>S.mode==='db'&&!document.documentElement.classList.contains('ob-driver');
+const portalOK=()=>S.mode==='db'&&!document.documentElement.classList.contains('ob-driver')&&!!window.obMe&&window.obMe.portal!==false&&!['view','forklift'].includes(window.obMe.role);
 const toPortalBtn=j=>!portalOK()||['Cancelled','No-show'].includes(j.status)?'':`<button class="btn b" data-a="toportal" title="Make a truck job for this booking in the driver portal">${j.portal&&j.portal.job?'Update driver portal job':'Send to driver portal'}</button>`;
 const portalNote=j=>j.portal&&j.portal.job?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--blue)">In the driver portal as job <b>${esc(j.portal.job)}</b>, sent ${esc(dhm(j.portal.t))}${j.portal.by?' by '+esc(j.portal.by):''}. <a href="/portal#job=${encodeURIComponent(j.portal.id)}" target="_blank" rel="noopener" style="color:var(--or)">Open in driver portal</a></p>`:'';
 async function sendToPortal(btn){const rest=prepJob(false);if(!rest)return;const w=$('#fw');const old=btn.textContent;btn.disabled=true;btn.textContent='Sending…';
@@ -486,8 +491,8 @@ function vTimeline(){
 const mvOK=j=>!['Completed','Cancelled','No-show'].includes(j.status);
 const mvA=j=>mvOK(j)?' data-mv="1"':'';
 /* quick-view card: hover (mouse) or tap a booking on the timeline */
-const NEXT={Booked:['Confirm',j=>({status:'Confirmed'}),'Confirmed'],Confirmed:['Check in',j=>({steps:{...j.steps,arrived:tnow()},delayed:false}),'Checked in at gate'],Delayed:['Check in',j=>({steps:{...j.steps,arrived:tnow()},delayed:false}),'Checked in at gate'],Arrived:['Call to bay',j=>({steps:{...j.steps,called:tnow()}}),j=>'Called to '+(dock(j.door)?.name||'bay')],'At Door':['Start',j=>({steps:{...j.steps,loading:tnow()}}),j=>verb(j)+' started']};
-function qvHtml(j){const nx=NEXT[j.status];const bay=dock(j.door);const row=(k,v)=>v===''||v==null?'':`<dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd>`;
+const NEXT={Requested:['Approve',j=>({status:'Confirmed'}),j=>'Request approved'+(dock(j.door)?' for '+dock(j.door).name:'')+(j.start?' at '+j.start:'')],Booked:['Confirm',j=>({status:'Confirmed'}),'Confirmed'],Confirmed:['Check in',j=>({steps:{...j.steps,arrived:tnow()},delayed:false}),'Checked in at gate'],Delayed:['Check in',j=>({steps:{...j.steps,arrived:tnow()},delayed:false}),'Checked in at gate'],Arrived:['Call to bay',j=>({steps:{...j.steps,called:tnow()}}),j=>'Called to '+(dock(j.door)?.name||'bay')],'At Door':['Start',j=>({steps:{...j.steps,loading:tnow()}}),j=>verb(j)+' started']};
+function qvHtml(j){const nx=srvRole()==='booker'?null:NEXT[j.status];const bay=dock(j.door);const row=(k,v)=>v===''||v==null?'':`<dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd>`;
  return`<div class="qh"><b class="num">#${esc(j.no)}</b><span class="num">${esc(dmy(j.date))}${j.start?' '+esc(j.start)+' - '+esc(endT(j)):''}</span></div>
  <dl>${row('Bay',bay?bay.name:'Not set')}${row('Task',j.task)}${row('Carrier',j.carrier)}${row(j.task==='Load'?'Customer':'Supplier',j.supplier)}${row('Rego',j.rego)}${row('Pallets',j.pallets)}${row('Ref',j.ref)}</dl>
  <div class="qa"><button class="btn sm qst" ${nx?`data-qnext="${esc(j.id)}" title="${esc(nx[0])}"`:'disabled'} style="background:${COL[j.status]||'#555'}"><span>${esc(lbl(j.status))}</span>${nx?`<span>${esc(nx[0])} →</span>`:''}</button><button class="btn sm qed" data-open="${esc(j.id)}" aria-label="Edit booking ${esc(j.no)}" title="Edit"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button></div>`}
@@ -518,7 +523,7 @@ addEventListener('scroll',()=>{if(QV.id)qvHide()},true);addEventListener('hashch
    if(c.horiz)g.style.width=Math.max(46,c.dur/Number(c.el.dataset.span||1440)*c.r.width-3)+'px';else{g.style.width=c.r.width-8+'px';g.style.height=c.dur*2-3+'px'}}
   else if(c&&c.tray){lab='Unallocated';g.style.width=D.w+'px';g.style.height=D.h+'px'}
   g.classList.toggle('bad',bad);D.lab.classList.toggle('bad',bad);D.lab.textContent=lab;D.lab.style.display=lab?'':'none';g.style.left=(x-D.ox)+'px';g.style.top=(y-D.oy)+'px';D.lab.style.left=(x-D.ox)+'px';D.lab.style.top=(y-D.oy-26)+'px'}
- document.addEventListener('pointerdown',e=>{if(e.button!==0||route()!=='timeline')return;const b=e.target.closest('.jb[data-mv]');if(!b)return;const j=appt(b.dataset.open);if(!j)return;
+ document.addEventListener('pointerdown',e=>{if(e.button!==0||route()!=='timeline'||srvRole()==='booker'||srvRole()==='view')return;const b=e.target.closest('.jb[data-mv]');if(!b)return;const j=appt(b.dataset.open);if(!j)return;
   const r=b.getBoundingClientRect();const inTray=!!b.closest('[data-tray]');D={j,b,x0:e.clientX,y0:e.clientY,ox:inTray?8:e.clientX-r.left,oy:inTray?8:e.clientY-r.top,w:r.width,h:r.height,on:false,id:e.pointerId}});
  document.addEventListener('pointermove',e=>{if(!D||e.pointerId!==D.id)return;
   if(!D.on){if(Math.hypot(e.clientX-D.x0,e.clientY-D.y0)<6)return;D.on=true;S.dragging=true;qvHide();document.body.classList.add('dragging');const g=D.b.cloneNode(true);g.classList.add('gh');g.classList.remove('drg','dim');g.removeAttribute('data-open');g.style.width=D.w+'px';g.style.height=D.h+'px';
@@ -860,7 +865,7 @@ function openIssue(id){const j=appt(id);if(!j)return;const dl=$('#dlg');
 const SCR=[['bookings','Bookings'],['timeline','Dock timeline'],['driver','Driver check-in'],['forklift','Forklift'],['docks','Bays, carriers & users']];
 const ROLES={Admin:['bookings','timeline','driver','forklift','docks'],Supervisor:['bookings','timeline','driver','forklift'],Office:['bookings','timeline','driver'],'Forklift operator':['forklift'],'Gate / driver check-in':['driver'],'Yard staff':[]};
 // Signed in through the yard board's server: the role set under Bays, carriers & users decides the screens.
-const SROLE={view:['bookings','timeline'],booker:['bookings','timeline'],forklift:['forklift'],supervisor:['bookings','timeline','driver','forklift'],super:['bookings','timeline','driver','forklift','docks']};
+const SROLE={view:['bookings','timeline','dash'],booker:['bookings','timeline'],forklift:['forklift'],supervisor:['bookings','timeline'],super:['bookings','timeline','dash','driver','forklift','docks']};
 const srvRole=()=>(window.obMe&&window.obMe.role)||'';
 const YARD_ROLES=['Admin','Supervisor','Office','Yard staff'];
 const yardOK=u=>!u?!usersOn():u.yard!==undefined?!!u.yard:YARD_ROLES.includes(u.role);
@@ -868,7 +873,7 @@ const dockOK=u=>!u?!usersOn():(u.screens||[]).length>0;
 const users=()=>(S.lists&&S.lists.users)||[];
 const usersOn=()=>!window.obMe&&users().length>0;
 const curU=()=>usersOn()?users().find(u=>u.id===S.uid)||null:null;
-const can=k=>{const sr=srvRole();if(sr){const sc=SROLE[sr]||[];return k==='dash'?sc.includes('timeline'):sc.includes(k)}if(!usersOn())return true;const u=curU();if(!u)return false;const sc=u.screens||[];return k==='dash'?sc.includes('timeline'):sc.includes(k)};
+const can=k=>{const sr=srvRole();if(sr){const sc=SROLE[sr]||[];return sc.includes(k)}if(!usersOn())return true;const u=curU();if(!u)return false;const sc=u.screens||[];return k==='dash'?sc.includes('timeline'):sc.includes(k)};
 const firstScr=()=>{const sr=srvRole();if(sr)return(SROLE[sr]||['forklift'])[0];const u=curU();return u&&(u.screens||[])[0]||'bookings'};
 const fkBays=()=>{const u=usersOn()&&S.fkop?users().find(x=>x.name===S.fkop):null;if(u&&isOp(u))return S.docks.filter(d=>d.op&&d.op===u.name).map(d=>d.id);return myBays()};
 const myBays=()=>{if(srvRole()==='forklift'){const b=S.docks.filter(d=>d.op&&d.op===S.me).map(d=>d.id);return b.length?b:null}const u=curU();if(!u)return null;if(!(u.screens||[]).includes('timeline')){return S.docks.filter(d=>d.op&&d.op===u.name).map(d=>d.id)}return u.bays&&u.bays.length?u.bays:null};
@@ -895,9 +900,41 @@ function vDocks(){const ds=[...S.docks].sort((a,b)=>String(a.name).localeCompare
 // View only: hide anything that changes a booking and lock the booking form. Bookers can't pick bay operators.
 const RO_A=['new','save','alloc','clone','toportal','delay','complete','arrive','sigclr','fkstart'],RO_KEEP=['q','fs','tq','tdate'];
 function roLock(){const r=srvRole();if(r!=='view'&&r!=='booker')return;const m=$('#main');if(!m)return;
- m.querySelectorAll('select[data-dkop]').forEach(x=>{x.disabled=true});if(r!=='view')return;
+ m.querySelectorAll('select[data-dkop]').forEach(x=>{x.disabled=true});
+ if(r==='booker'){m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(['alloc','clone','delay','complete','arrive'].includes(d.a)||d.call||d.arr)b.style.display='none'});m.querySelectorAll('#jf select[name=door],#jf select[name=status]').forEach(x=>{x.disabled=true});const sv=m.querySelector('[data-a=save]');if(sv)sv.textContent=S.edit&&!S.edit.isNew&&S.edit.status!=='Requested'?'Save (time changes go to a supervisor)':'Send request';return}
  m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(RO_A.includes(d.a)||d.call||d.arr||d.iss||d.qi)b.style.display='none'});
  m.querySelectorAll('input,select,textarea').forEach(x=>{if(!RO_KEEP.includes(x.id))x.disabled=true})}
+/* ---------- booking requests: Bookers ask for a time, Supervisors approve or adjust ---------- */
+const canApprove=()=>{const r=srvRole();return r?r==='supervisor'||r==='super':!usersOn()||can('timeline')};
+const reqs=()=>S.appts.filter(j=>j.status==='Requested').sort((a,b)=>String(a.date+a.start).localeCompare(String(b.date+b.start)));
+const RQ={seen:new Set(),err:{}};
+// A free bay for the requested slot (the one already set if it's free), for the Approve default.
+function freeBay(j){const ok=d=>!clash({...j,door:d.id});if(j.door&&dock(j.door)&&ok(dock(j.door)))return j.door;const t=j.task==='Load'?'Outbound':j.task==='Unload'?'Inbound':'';const ds=doors();const f=ds.find(d=>(d.type==='Both'||d.type===t)&&ok(d))||ds.find(ok);return f?f.id:''}
+function reqCheck(){const R=canApprove()?reqs():[];let b=$('#reqb');
+ if(!b){b=document.createElement('button');b.id='reqb';b.className='btn o';b.dataset.a='reqs';b.style.cssText='position:fixed;right:18px;bottom:18px;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.25);min-height:48px;font-size:16px';document.body.appendChild(b)}
+ b.hidden=!R.length;b.textContent=R.length+' booking request'+(R.length===1?'':'s')+' to approve';
+ const dl=$('#dlg');if(dl.open&&dl.dataset.req){if(R.length)openReqs();else dl.close();return}
+ const fresh=R.filter(j=>!RQ.seen.has(j.id));R.forEach(j=>RQ.seen.add(j.id));if(fresh.length&&!dl.open)openReqs()}
+function openReqs(){const dl=$('#dlg'),R=reqs();if(!R.length){if(dl.open)dl.close();return}
+ const keep={};if(dl.open&&dl.dataset.req)dl.querySelectorAll('[data-rq]').forEach(r=>{keep[r.dataset.rq]={date:r.querySelector('[data-rf=date]').value,start:r.querySelector('[data-rf=start]').value,door:r.querySelector('[data-rf=door]').value}});
+ const times=[];for(let m=0;m<1440;m+=15)times.push(toT(m));
+ dl.dataset.req='1';dl.style.maxWidth='860px';dl.style.width='calc(100vw - 32px)';
+ dl.innerHTML=`<h3>Booking requests <span class="count">${R.length}</span></h3><p class="note" style="margin:4px 0 12px">Bookers asked for these times. Approve as asked, or change the time or bay first. Open shows the whole booking.</p>
+ <div style="display:grid;gap:10px;max-height:65vh;overflow:auto">${R.map(j=>{const k=keep[j.id]||{date:j.date,start:j.start,door:freeBay(j)};const rq=(j.history||[]).filter(h=>/^Time requested/.test(h.what)).pop();
+  return`<div class="panel" data-rq="${esc(j.id)}" style="display:grid;gap:8px;padding:12px 14px"><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b class="num">#${esc(j.no)}</b><b>${esc(j.carrier)}</b>${task(j.task)}<span class="note">${esc(j.supplier||'')}${j.pallets?' · '+esc(j.pallets)+' pallets':''}${j.ref?' · '+esc(j.ref):''}</span><span class="note" style="margin-left:auto">Asked for ${esc(dmy(j.date))} ${esc(j.start)} · ${esc(j.duration||60)} mins${rq?' · by '+esc(rq.by):''}</span></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" data-rf="date" value="${esc(k.date)}" aria-label="Date" style="width:auto;min-height:38px"><select data-rf="start" aria-label="Time" style="width:auto;min-height:38px">${times.map(t=>`<option ${t===k.start?'selected':''}>${t}</option>`).join('')}</select><select data-rf="door" aria-label="Bay" style="width:auto;min-height:38px"><option value="">Pick a bay</option>${doors().map(d=>`<option value="${esc(d.id)}" ${d.id===k.door?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
+  <span style="margin-left:auto;display:flex;gap:6px"><button class="btn o sm" data-rqok="${esc(j.id)}">Approve</button><button class="btn sm" data-rqopen="${esc(j.id)}">Open</button><button class="btn sm ghost" data-rqno="${esc(j.id)}">Decline</button></span></div>
+  ${RQ.err[j.id]?`<p class="err" style="margin:0">${esc(RQ.err[j.id])}</p>`:''}</div>`}).join('')}</div>
+ <div class="bar" style="margin:12px 0 0;justify-content:flex-end"><button class="btn" data-a="dclose">Later</button></div>`;
+ if(!dl.open)dl.showModal()}
+async function reqAct(kind,id,t){const j=appt(id);if(!j)return;const row=t.closest('[data-rq]');
+ if(kind==='open'){$('#dlg').close();S.edit=JSON.parse(JSON.stringify(j));location.hash='booking';render();return}
+ if(kind==='no'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Tap again to decline';return}delete RQ.err[id];await upd(j,{status:'Cancelled'},'Request declined',me());openReqs();return}
+ const v=k=>row.querySelector('[data-rf='+k+']').value;const n={...j,date:v('date'),start:v('start'),door:v('door')};
+ if(!n.door){RQ.err[id]='Pick a bay.';openReqs();return}const c=clash(n);if(c){RQ.err[id]=dock(n.door).name+' already has booking '+c.no+' ('+c.carrier+') from '+c.start+' to '+endT(c)+'.';openReqs();return}
+ delete RQ.err[id];const same=n.date===j.date&&n.start===j.start;
+ await upd(j,{date:n.date,start:n.start,door:n.door,status:'Confirmed',req:{...(j.req||{}),done:me(),t2:tnow()}},(same?'Request approved':'Request adjusted to '+dmy(n.date)+' '+n.start)+' for '+dock(n.door).name,me());openReqs()}
+document.addEventListener('close',e=>{const dl=e.target;if(dl&&dl.id==='dlg'&&dl.dataset.req){delete dl.dataset.req;dl.style.maxWidth='';dl.style.width=''}},true);
 /* ---------- sign-in users (shared with the yard board) ---------- */
 const SU={loaded:false,busy:'',err:'',msg:'',list:[],d:{}};
 const RL={view:'View only',booker:'Booker',forklift:'Forklift view',supervisor:'Supervisor',super:'Super user'};
@@ -905,28 +942,29 @@ async function suLoad(){try{const r=await fetch('/api/staff',{credentials:'same-
 function vSignUsers(){if(!window.obMe)return'';const head=`<div class="bar" style="margin-top:28px"><h2>Users and sign in</h2></div>`;
  if(!SU.loaded){if(!SU.busy){SU.busy='load';setTimeout(()=>suLoad().finally(()=>{SU.busy=''}),0)}return head+'<p class="note">Loading users…</p>'}
  const v=(id,k,def)=>{const x=SU.d[id];return x&&k in x?x[k]:def};const mine=p=>p&&p.name===window.obMe.name;
- const row=p=>{const id=p?p.id:'new';const role=v(id,'role',p?p.dock_role:'forklift');const mv=v(id,'move',p?(p.can_move?'1':'0'):'0');const ch=!!SU.d[id];
+ const row=p=>{const id=p?p.id:'new';const role=v(id,'role',p?p.dock_role:'forklift');const mv=v(id,'move',p?(p.yard===false?'none':p.can_move?'1':'0'):'none');const pv=v(id,'portal',p?(p.portal===false?'0':'1'):'0');const ch=!!SU.d[id];
   return`<tr data-su="${esc(id)}"><td>${p?`<b>${esc(p.name)}</b>${mine(p)?' <span class="badge s-Completed">You</span>':''}`:`<input data-sf="name" value="${esc(v(id,'name',''))}" placeholder="Full name" aria-label="Name" style="min-width:150px">`}</td>
   <td><select data-sf="role" aria-label="Dock app access" style="min-width:150px"${mine(p)?' disabled title="Another Super user has to change your access"':''}>${Object.keys(RL).map(k=>`<option value="${k}" ${k===role?'selected':''}>${RL[k]}</option>`).join('')}</select></td>
-  <td>${role==='super'?'<span class="note">Manager</span>':`<select data-sf="move" aria-label="Yard board" style="min-width:130px"><option value="0" ${mv==='0'?'selected':''}>View only</option><option value="1" ${mv==='1'?'selected':''}>Can move</option></select>`}</td>
+  <td>${role==='super'?'<span class="note">Manager</span>':`<select data-sf="move" aria-label="Yard board" style="min-width:130px"><option value="none" ${mv==='none'?'selected':''}>No access</option><option value="0" ${mv==='0'?'selected':''}>View only</option><option value="1" ${mv==='1'?'selected':''}>Can move</option></select>`}</td>
+  <td>${role==='super'?'<span class="note">Yes</span>':`<select data-sf="portal" aria-label="Driver portal" style="min-width:110px"><option value="0" ${pv==='0'?'selected':''}>No access</option><option value="1" ${pv==='1'?'selected':''}>Yes</option></select>`}</td>
   <td><input data-sf="email" type="email" value="${esc(v(id,'email',p&&p.email||''))}" placeholder="Only for computers" aria-label="Email" style="min-width:190px;text-transform:none" autocomplete="off"></td>
   <td><input data-sf="pin" type="password" value="${esc(v(id,'pin',''))}" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="${p?'Keep':'4 digits'}" aria-label="PIN" style="width:90px" autocomplete="off"></td>
   <td><input data-sf="pw" type="password" value="${esc(v(id,'pw',''))}" placeholder="${p&&p.email?'Keep':'8+ characters'}" aria-label="Password" style="width:140px" autocomplete="new-password"></td>
   <td style="white-space:nowrap"><button class="btn sm${ch||!p?' o':''}" data-susave="${esc(id)}">${SU.busy===id?'Saving…':p?'Save':'Add user'}</button>${p&&!mine(p)?` <button class="btn sm ghost" data-surm="${esc(id)}">Remove</button>`:''}</td></tr>`};
  const L=[...SU.list].sort((a,b)=>a.name.localeCompare(b.name));
- return head+`<div class="panel" style="padding:4px 8px"><div class="scroll"><table class="ut"><thead><tr><th>Name</th><th>Dock app access</th><th>Yard board</th><th>Email (computer sign in)</th><th>PIN (tablet)</th><th>Password</th><th></th></tr></thead><tbody>${L.map(row).join('')}${row(null)}</tbody></table></div></div>
+ return head+`<div class="panel" style="padding:4px 8px"><div class="scroll"><table class="ut"><thead><tr><th>Name</th><th>Dock app access</th><th>Yard board</th><th>Driver portal</th><th>Email (computer sign in)</th><th>PIN (tablet)</th><th>Password</th><th></th></tr></thead><tbody>${L.map(row).join('')}${row(null)}</tbody></table></div></div>
  ${SU.err?`<p class="err" role="alert">${esc(SU.err)}</p>`:''}${SU.msg?`<p class="note" role="status" style="color:var(--fg,inherit)">${esc(SU.msg)}</p>`:''}
- <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:12px">${Object.keys(RL).map(k=>`<div class="panel"><b>${RL[k]}</b><p class="note" style="margin:4px 0 0">${{view:'Bookings and Dock timeline, read only. They can open a booking to look at it but can\'t change anything.',booker:'Bookings and Dock timeline. Makes, changes and cancels bookings. Can\'t use Forklift or Driver check-in, or change bays.',forklift:'Only the Forklift screen: the trucks booked into their bay, and the check sheet. If they\'re put on a bay on the Dock timeline, they only see that bay.',supervisor:'Bookings, Dock timeline, Driver check-in and Forklift. Can\'t change bays, carriers or users.',super:'Everything, including this page and adding users. Also a Manager on the yard board.'}[k]}</p></div>`).join('')}</div>
- <p class="note">These are the same sign-ins as the yard board. People sign in on a computer with their email and password, or on a yard tablet by tapping their name and typing their PIN. Leave PIN or Password empty to keep the current one. Changes apply within a few seconds.</p>`}
+ <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-top:12px">${Object.keys(RL).map(k=>`<div class="panel"><b>${RL[k]}</b><p class="note" style="margin:4px 0 0">${{view:'Bookings and Dock timeline, read only. They can open a booking to look at it but can\'t change anything.',booker:'Bookings and Dock timeline only. Their bookings are time requests: a Supervisor approves them, or adjusts the time and picks the bay.',forklift:'Only the Forklift screen: the trucks booked into their bay, and the check sheet. If they\'re put on a bay on the Dock timeline, they only see that bay.',supervisor:'Bookings and Dock timeline only. Makes and changes bookings and puts operators on bays. No Dashboard, Driver check-in or Forklift.',super:'Everything, including this page and adding users. Also a Manager on the yard board.'}[k]}</p></div>`).join('')}</div>
+ <p class="note">These are the same sign-ins as the yard board. Yard board and Driver portal decide whether they can open those apps at all (Super users always can). People sign in on a computer with their email and password, or on a yard tablet by tapping their name and typing their PIN. Leave PIN or Password empty to keep the current one. Changes apply within a few seconds.</p>`}
 async function suSave(id){const p=SU.list.find(x=>x.id===id);const d=SU.d[id]||{};const name=p?p.name:String(d.name||'').trim().replace(/\s+/g,' ');const role=d.role||(p?p.dock_role:'forklift');const pin=String(d.pin||'');const pw=String(d.pw||'');const email=String(d.email!==undefined?d.email:(p&&p.email||'')).trim();
  const bad=m=>{SU.err=m;SU.msg='';render()};
  if(!name)return bad('Enter a name.');if(!p&&SU.list.some(x=>x.name.toLowerCase()===name.toLowerCase()))return bad(name+' is already a user. Change them in their row.');
  if(!p&&!/^\d{4}$/.test(pin))return bad('Give '+name+' a 4-number PIN for the yard tablets.');if(pin&&!/^\d{4}$/.test(pin))return bad('The PIN must be 4 numbers.');
  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return bad("That email doesn't look right.");if(pw&&pw.length<8)return bad('The password needs at least 8 characters.');if(pw&&!email)return bad('Add an email to go with the password.');
  if(p&&!email&&p.email&&!confirm('Remove '+name+"'s email? They won't be able to sign in on a computer."))return;
- const canMove=role==='super'?true:d.move!==undefined?d.move==='1':p?p.can_move:false;
+ const mvv=d.move!==undefined?d.move:p?(p.yard===false?'none':p.can_move?'1':'0'):'none';const canMove=role==='super'?true:mvv==='1';const yardAccess=role==='super'||mvv!=='none';const portalAccess=role==='super'||(d.portal!==undefined?d.portal==='1':p?p.portal!==false:false);
  SU.busy=id;SU.err='';render();
- try{const r=await fetch('/api/staff',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,pin:pin||null,canMove,dockRole:role,email:email||null,password:pw||null})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not save ('+r.status+').');
+ try{const r=await fetch('/api/staff',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,pin:pin||null,canMove,yardAccess,portalAccess,dockRole:role,email:email||null,password:pw||null})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not save ('+r.status+').');
   delete SU.d[id];SU.msg=(p?'Saved ':'Added ')+name+' as '+RL[role]+'.'+(pin?' Tell them their PIN.':'')+(pw?' Tell them their password.':'');SU.busy='';await suLoad()}
  catch(e){SU.busy='';bad(e.message||'No signal. Try again.')}}
 async function suRemove(id,t){const p=SU.list.find(x=>x.id===id);if(!p)return;if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Click again to remove';return}
@@ -944,11 +982,11 @@ const route=()=>{const h=location.hash.slice(1);return views[h]?h:'bookings'};
 function render(){if(S.dragging)return;render0();qvRefresh();if(S.mode!=='loading')shell()}
 function render0(){if(S.mode==='loading')return;const r0=route();
  const lock=usersOn()&&!curU();const r=lock?r0:(can(r0==='booking'?'bookings':r0)?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
- document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'?'none':'';if(so)so.hidden=!window.obMe}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
+ document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'||(window.obMe&&window.obMe.yard===false)?'none':'';if(so)so.hidden=!window.obMe}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
  if(lock){const a0=document.activeElement;if(a0&&(a0.id==='pinin'))return;$('#main').innerHTML=vSignin();const pi=$('#pinin');if(pi)pi.focus();return}
  const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.uf||a.dataset.dvf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
- $('#main').innerHTML=views[r]();roLock();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+(r==='booking'?'bookings':r)));
+ $('#main').innerHTML=views[r]();roLock();reqCheck();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+(r==='booking'?'bookings':r)));
  if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=dock(jj.door)?.name||'Not set'}}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();
  if(r==='forklift'&&S.fk.job){const j=appt(S.fk.job);sigSetup('fksig','fk'+S.fk.job,j&&j.fk&&j.fk.sig);sigSetup('tcop','tcop'+S.fk.job);sigSetup('tcsup','tcsup'+S.fk.job);sigSetup('tcdrv','tcdrv'+S.fk.job)}
@@ -976,6 +1014,7 @@ const tnow=()=>Date.now();
 document.addEventListener('click',e=>{if(e.target.closest('button,a,input,select,label,textarea'))return;const tr=e.target.closest('#main tr[data-row]');const b=tr&&tr.querySelector('button[data-open]');if(b)b.click()});
 document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
  if(d.app){S.app=d.app;keepApp();render();return}
+ if(d.a==='reqs'){openReqs();return}if(d.rqok){reqAct('ok',d.rqok,t);return}if(d.rqopen){reqAct('open',d.rqopen,t);return}if(d.rqno){reqAct('no',d.rqno,t);return}
  if(d.susave){if(!SU.busy)suSave(d.susave);return}if(d.surm){suRemove(d.surm,t);return}
  if(d.a==='srvout'){fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{}).finally(()=>{location.href='/'});return}
  if(d.a==='apps'){S.app='';keepApp();render();return}
@@ -1013,7 +1052,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  else if(d.a&&d.a.startsWith('fk'))await fkAct(d.a);
  else if(d.door!==undefined){S.fk.job=null;S.fk.door=d.door;keep();render()}
  else if(d.fk){const j=appt(d.id);const nm=S.me||'Forklift';await upd(j,{steps:{...j.steps,[d.fk]:tnow()},forklift:nm},verb(j)+(d.fk==='loading'?' started':' complete'),nm)}
- else if(d.iss)openIssue(d.iss);else if(d.qi){const ta=$('#ist');ta.value=(ta.value?ta.value+', ':'')+d.qi}else if(d.a==='dclose')$('#dlg').close();
+ else if(d.iss)openIssue(d.iss);else if(d.qi){const ta=$('#ist');ta.value=(ta.value?ta.value+', ':'')+d.qi}else if(d.a==='dclose'){const dl=$('#dlg');dl.close();delete dl.dataset.req;dl.style.maxWidth='';dl.style.width=''}
  else if(d.fkpick){S.fkp=d.fkpick;render();const pi=$('#fkpin');if(pi)pi.focus()}
  else if(d.a==='opin'){const u=users().find(x=>x.name===S.fkp);const v=($('#fkpin')||{}).value||'';if(!u||!/^\d{4}$/.test(v)||v!==String(u.pin)){$('#fkpinerr').textContent='Wrong PIN. Try again.';$('#fkpin').value='';return}S.fkop=u.name;S.me=u.name;S.fkp='';S.fk.door='';keep();render()}
  else if(d.a==='opout'){S.fkop='';S.fkp='';S.fk.door='';S.fk.job=null;keep();render()}

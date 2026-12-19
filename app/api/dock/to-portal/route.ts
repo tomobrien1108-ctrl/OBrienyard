@@ -3,7 +3,7 @@ import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
 import { dockStore, isDocId, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
-import { dockRoleOf } from '@/lib/roles';
+import { dockRoleOf, portalOK } from '@/lib/roles';
 import { addHist, jobFieldsFromDock, nextJobNo, stamp, truckStore } from '@/lib/trucks';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     const p = await getStore().getStaff(s.sub);
     const role = p ? dockRoleOf(p) : null;
     if (!role) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
-    if (role === 'view' || role === 'forklift') return bad("Your role can't send bookings to the driver portal.", 403);
+    if (role === 'view' || role === 'forklift' || !portalOK(p!)) return bad("Your sign in can't send bookings to the driver portal.", 403);
     const ds = dockStore();
     const ts = truckStore();
     const a: Doc | null = sent ? { ...sent, id: b.id } : await ds.get('appts', b.id);
