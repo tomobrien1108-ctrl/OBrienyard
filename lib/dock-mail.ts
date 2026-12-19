@@ -374,7 +374,9 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
     rego: '',
     trailer: '',
     notes,
-    status: 'Booked',
+    // Arrives as a request so a supervisor approves it (and sets the time and bay) in the approval pop-up.
+    status: 'Requested',
+    req: { by: WHO, t: now },
     steps: {},
     docs: [],
     pod: null,
