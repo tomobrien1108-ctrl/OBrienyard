@@ -240,7 +240,7 @@ const fb=0; // the yard board server always answers (see /dock/shim.js); never f
  if(!db){clearTimeout(fb);goLocal();return}
  const got={};const ready=()=>{if(got.a&&got.d&&S.mode==='loading'){clearTimeout(fb);S.mode='db'}render()};
  const rows=s=>s.docs.map(d=>({...d.data(),id:d.id}));
- db.collection('appts').onSnapshot(s=>{S.appts=rows(s);got.a=1;ready()},()=>{clearTimeout(fb);goLocal()});
+ db.collection('appts').onSnapshot(s=>{S.appts=rows(s).map(j=>j.status==='In Progress'&&statusFrom(j)==='Completed'?{...j,status:'Completed'}:j);got.a=1;ready()},()=>{clearTimeout(fb);goLocal()});
  db.collection('docks').onSnapshot(s=>{S.docks=rows(s);got.d=1;ready()},()=>{clearTimeout(fb);goLocal()});
  db.doc('settings/docklists').onSnapshot(s=>{if(s.exists){S.lists=s.data();if(S.mode==='db')render()}},()=>{});
 })();
@@ -261,7 +261,7 @@ const endT=j=>toT(toM(j.start)+Number(j.duration||60));
 const nextNo=()=>Math.max(300,...S.appts.map(j=>Number(j.no)||0))+1;
 const okUrl=u=>/^(\/_blob\/|https:\/\/|\/api\/dock\/files\/)/.test(String(u||''));
 function clash(j){if(!j.door||!j.start||['Cancelled','No-show'].includes(j.status))return null;const s=toM(j.start),e=s+Number(j.duration);return S.appts.find(o=>o.id!==j.id&&o.door===j.door&&o.date===j.date&&o.start&&!['Cancelled','No-show'].includes(o.status)&&toM(o.start)<e&&toM(o.start)+Number(o.duration)>s)}
-function statusFrom(j){const s=j.steps||{};if(['Cancelled','No-show','Completed'].includes(j.status))return j.status;if(s.signed)return'Completed';if(j.delayed&&!s.arrived)return'Delayed';if(s.loading)return'In Progress';if(s.called)return'At Door';if(s.arrived)return'Arrived';return j.status==='Delayed'?'Confirmed':j.status}
+function statusFrom(j){const s=j.steps||{};if(['Cancelled','No-show','Completed'].includes(j.status))return j.status;if(s.signed||(s.loaded&&j.fk&&j.fk.sheetAt))return'Completed';if(j.delayed&&!s.arrived)return'Delayed';if(s.loading)return'In Progress';if(s.called)return'At Door';if(s.arrived)return'Arrived';return j.status==='Delayed'?'Confirmed':j.status}
 const icon='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 async function upd(j,patch,what,by){const n={...j,...patch};n.status=statusFrom(n);n.history=hist(j,what,by);await put('appts',n);return n}
 
