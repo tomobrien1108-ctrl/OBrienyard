@@ -68,6 +68,12 @@ th{color:var(--mute);font-weight:500;font-size:13.5px}tbody tr:hover{background:
 .jb{position:absolute;top:8px;bottom:8px;border-radius:6px;padding:5px 8px;font-size:12.5px;line-height:1.3;overflow:hidden;text-align:left;color:#fff;border:1px solid #ffffff30}
 .jb b{display:block;font-size:13px}.jb span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}
 .jb.dim{opacity:.25}
+.jb[data-mv]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.jb.drg{opacity:.3}
+.jb.gh{position:fixed;z-index:60;pointer-events:none;cursor:grabbing;bottom:auto;right:auto;box-shadow:0 10px 28px #000a;opacity:.95}.jb.gh.bad{outline:2px solid var(--red);outline-offset:1px}
+.ghl{position:fixed;z-index:61;pointer-events:none;background:#000e;color:#fff;font-size:12.5px;font-weight:600;padding:3px 8px;border-radius:5px;white-space:nowrap}.ghl.bad{background:var(--red)}
+.dropon{box-shadow:inset 0 0 0 2px var(--or)}
+.unal{margin-top:16px;border:1px dashed #555;border-radius:10px;padding:10px 12px 12px;min-height:84px}.unal h3{margin:0 0 8px;font-size:14px;font-weight:500;color:var(--mute)}
+.unal .uw{display:flex;flex-wrap:wrap;gap:8px}.unal .jb{position:relative;top:auto;bottom:auto;left:auto;right:auto;width:190px;height:62px}
 .nowl{position:absolute;top:0;bottom:0;width:2px;background:var(--red);z-index:1;pointer-events:none}
 .nowt{position:absolute;bottom:-26px;transform:translateX(-50%);background:var(--red);color:#fff;font-size:12px;padding:2px 6px;border-radius:4px}
 .phone{max-width:400px;margin:0 auto;background:#0e0f10;border:1px solid var(--line);border-radius:34px;padding:18px 16px 22px;min-height:720px;display:flex;flex-direction:column;gap:12px}
@@ -315,16 +321,58 @@ function tlVert(rows,L,q,isT){const PX=2;const H=S.lists.hours||{from:'06:00',to
  let a=Math.floor(toM(H.from)/60)*60,b=Math.ceil(toM(H.to)/60)*60;L.forEach(j=>{a=Math.min(a,Math.floor(toM(j.start)/60)*60);b=Math.max(b,Math.ceil((toM(j.start)+Number(j.duration||60))/60)*60)});b=Math.min(Math.max(b,a+60),1440);
  const y=m=>((m-a)*PX)+'px';const n=rows.length;const hrs=[];for(let m=a;m<b;m+=60)hrs.push(m);const nm=nowM();
  return`<div class="scroll tvs"><div class="tv" style="--n:${n}"><div class="tvh"><div class="tvx"></div>${rows.map(r=>`<div class="who"><b>${esc(r.d.name)}</b>${r.d.id?opSel(r.d):''}</div>`).join('')}</div>
- <div class="tvb" style="height:${(b-a)*PX}px"><div class="tvt">${hrs.map(m=>`<span style="top:${y(m)}">${toT(m)}</span>`).join('')}</div>${rows.map(r=>`<div class="tvc">${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}" style="top:${y(toM(j.start))};height:calc(${Number(j.duration||60)*PX}px - 3px);background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div>`).join('')}${isT&&nm>=a&&nm<=b?`<div class="nowv" style="top:${y(nm)}"><span class="nowt">${toT(nm)}</span></div>`:''}</div></div></div>`}
+ <div class="tvb" data-a0="${a}" style="height:${(b-a)*PX}px"><div class="tvt">${hrs.map(m=>`<span style="top:${y(m)}">${toT(m)}</span>`).join('')}</div>${rows.map(r=>`<div class="tvc" data-dk="${esc(r.d.id||'')}">${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="top:${y(toM(j.start))};height:calc(${Number(j.duration||60)*PX}px - 3px);background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div>`).join('')}${isT&&nm>=a&&nm<=b?`<div class="nowv" style="top:${y(nm)}"><span class="nowt">${toT(nm)}</span></div>`:''}</div></div></div>`}
 function vTimeline(){
  const L=S.appts.filter(j=>j.date===S.date&&j.start&&!['Cancelled'].includes(j.status));const q=S.tq.toLowerCase();
- const rows=doors().map(d=>({d,js:L.filter(j=>j.door===d.id)}));const un=L.filter(j=>!dock(j.door));if(un.length)rows.push({d:{name:'No bay yet',type:''},js:un});
+ const rows=doors().map(d=>({d,js:L.filter(j=>j.door===d.id)}));
+ const U=S.appts.filter(j=>j.date===S.date&&(!j.start||!dock(j.door))&&!['Cancelled','Completed','No-show'].includes(j.status)).sort((x,y)=>(x.start||'99').localeCompare(y.start||'99')||(Number(x.no)||0)-(Number(y.no)||0));
+ const tray=`<div class="unal" data-dk="" data-tray="1"><h3>Unallocated · ${U.length} booking${U.length===1?'':'s'} with no bay or time yet${U.length?'. Drag one onto a bay.':''}</h3><div class="uw">${U.map(j=>`<button class="jb ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier||'No carrier')}</span><span class="num">${j.start?esc(j.start)+' · ':''}${Number(j.duration||60)} min${dock(j.door)?'':' · no bay'}</span></button>`).join('')}</div></div>`;
  const pc=m=>(m/1440*100).toFixed(3)+'%';const isT=S.date===today();
  return`<div class="bar"><h2>${esc(longD(S.date))}</h2><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="next" aria-label="Next day">›</button><input type="date" id="tdate" value="${S.date}" style="width:auto;min-height:34px"><input id="tq" placeholder="Search booking, carrier, rego…" value="${esc(S.tq)}" style="max-width:240px;min-height:34px"><span class="seg" role="group" aria-label="Timeline layout"><button class="btn sm${S.tlv?'':' on'}" data-a="tlh" aria-pressed="${!S.tlv}">Horizontal</button><button class="btn sm${S.tlv?' on':''}" data-a="tlv" aria-pressed="${S.tlv}">Vertical</button></span><button class="btn o sm" data-a="new">+ New booking</button></div>
+ ${S.tlw?`<p class="warn" id="tlw" role="status">${esc(S.tlw)}</p>`:''}
  <p class="stats">${STAT.filter(s=>s!=='Cancelled').map(s=>{const n=L.filter(j=>j.status===s).length;return n?`<span><b>${n}</b>${esc(lbl(s).toLowerCase())}</span>`:''}).join('')||'<span>No bookings this day.</span>'}${L.filter(late).length?`<span style="color:#ff8a7a"><b style="color:#ff8a7a">${L.filter(late).length}</b>running late</span>`:''}</p>
  ${S.tlv?tlVert(rows,L,q,isT):`<div class="scroll" style="padding-bottom:30px"><div class="tl"><div class="tlh"><div class="who"></div><div class="hrs">${Array.from({length:12},(_,i)=>`<span style="left:${pc(i*120+(i?0:20))}">${pad(i*2)}:00</span>`).join('')}</div></div>
- ${rows.map((r,ri)=>`<div class="tlr"><div class="who"><b>${esc(r.d.name)}</b>${r.d.id?opSel(r.d):''}</div><div class="lane">${isT?`<div class="nowl" style="left:${pc(nowM())}">${ri===rows.length-1?`<span class="nowt">${toT(nowM())}</span>`:''}</div>`:''}${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}" style="left:${pc(toM(j.start))};width:calc(${pc(Number(j.duration))} - 3px);background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div></div>`).join('')}</div></div>`}
- <p class="note">${S.tlv?'One column per bay, time runs down the page.':'One row per bay.'} Click a booking to open it. Colours follow the status; a red outline means the truck is over 15 minutes late.</p>`}
+ ${rows.map((r,ri)=>`<div class="tlr"><div class="who"><b>${esc(r.d.name)}</b>${r.d.id?opSel(r.d):''}</div><div class="lane" data-dk="${esc(r.d.id||'')}">${isT?`<div class="nowl" style="left:${pc(nowM())}">${ri===rows.length-1?`<span class="nowt">${toT(nowM())}</span>`:''}</div>`:''}${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="left:${pc(toM(j.start))};width:calc(${pc(Number(j.duration))} - 3px);background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div></div>`).join('')}</div></div>`}
+ ${tray}
+ <p class="note">${S.tlv?'One column per bay, time runs down the page.':'One row per bay.'} Click a booking to open it, or drag it to another bay or time (it snaps to 15 minutes). Drag it back into Unallocated to take it off its bay. Colours follow the status; a red outline means the truck is over 15 minutes late.</p>`}
+
+const mvOK=j=>!['Completed','Cancelled','No-show'].includes(j.status);
+const mvA=j=>mvOK(j)?' data-mv="1"':'';
+/* drag a booking to another bay or time, or to/from the Unallocated tray */
+(function(){let D=null;const SNAP=15;
+ const target=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest('#main [data-dk]')};
+ function calc(x,y){const t=target(x,y);if(!t)return null;const j=D.j,dur=Number(j.duration||60);
+  if(t.dataset.tray)return{tray:true,el:t};const r=t.getBoundingClientRect();let m;
+  if(t.classList.contains('lane'))m=(x-D.ox-r.left)/r.width*1440;else{const a0=Number(t.closest('.tvb').dataset.a0)||0;m=a0+(y-D.oy-r.top)/2}
+  m=Math.max(0,Math.min(1440-dur,Math.round(m/SNAP)*SNAP));return{el:t,door:t.dataset.dk,start:toT(m),m,dur,horiz:t.classList.contains('lane'),r}}
+ function show(x,y){const c=calc(x,y);document.querySelectorAll('.dropon').forEach(e=>e.classList.remove('dropon'));D.c=c;const g=D.g;
+  if(c)c.el.classList.add('dropon');let lab='';let bad=false;
+  if(c&&!c.tray){if(!c.door){lab='Pick a bay';bad=true}else{const n={...D.j,door:c.door,start:c.start};bad=!!clash(n);lab=c.start+' - '+toT(c.m+c.dur)+' · '+(dock(c.door)?.name||'')+(bad?' · clash':'')}
+   if(c.horiz)g.style.width=Math.max(46,c.dur/1440*c.r.width-3)+'px';else{g.style.width=c.r.width-8+'px';g.style.height=c.dur*2-3+'px'}}
+  else if(c&&c.tray){lab='Unallocated';g.style.width=D.w+'px';g.style.height=D.h+'px'}
+  g.classList.toggle('bad',bad);D.lab.classList.toggle('bad',bad);D.lab.textContent=lab;D.lab.style.display=lab?'':'none';g.style.left=(x-D.ox)+'px';g.style.top=(y-D.oy)+'px';D.lab.style.left=(x-D.ox)+'px';D.lab.style.top=(y-D.oy-26)+'px'}
+ document.addEventListener('pointerdown',e=>{if(e.button!==0||route()!=='timeline')return;const b=e.target.closest('.jb[data-mv]');if(!b)return;const j=appt(b.dataset.open);if(!j)return;
+  const r=b.getBoundingClientRect();const inTray=!!b.closest('[data-tray]');D={j,b,x0:e.clientX,y0:e.clientY,ox:inTray?8:e.clientX-r.left,oy:inTray?8:e.clientY-r.top,w:r.width,h:r.height,on:false,id:e.pointerId}});
+ document.addEventListener('pointermove',e=>{if(!D||e.pointerId!==D.id)return;
+  if(!D.on){if(Math.hypot(e.clientX-D.x0,e.clientY-D.y0)<6)return;D.on=true;S.dragging=true;const g=D.b.cloneNode(true);g.classList.add('gh');g.classList.remove('drg','dim');g.removeAttribute('data-open');g.style.width=D.w+'px';g.style.height=D.h+'px';
+   D.lab=document.createElement('div');D.lab.className='ghl num';document.body.appendChild(g);document.body.appendChild(D.lab);D.g=g;D.b.classList.add('drg');try{D.b.setPointerCapture(e.pointerId)}catch(_){}}
+  e.preventDefault();show(e.clientX,e.clientY)},{passive:false});
+ async function end(e,cancel){if(!D||e.pointerId!==D.id)return;const d=D;D=null;if(!d.on)return;
+  d.g.remove();d.lab.remove();d.b.classList.remove('drg');document.querySelectorAll('.dropon').forEach(x=>x.classList.remove('dropon'));S.dragging=false;S.noClick=Date.now();
+  const c=cancel?null:d.c;const j=appt(d.j.id)||d.j;S.tlw='';
+  if(!c){render();return}
+  if(c.tray){if(!dock(j.door)){render();return}await upd(j,{door:''},'Taken off '+(dock(j.door)?.name||'bay')+' (moved to Unallocated)');render();return}
+  if(!c.door){S.tlw='Drop it on a bay.';render();return}
+  if(j.door===c.door&&j.start===c.start){render();return}
+  const n={...j,door:c.door,start:c.start};const cl=clash(n);if(cl){S.tlw=`Not moved: ${dock(c.door)?.name} already has booking ${cl.no} (${cl.carrier}) from ${cl.start} to ${endT(cl)}.`;render();return}
+  const nm=dock(c.door)?.name||'bay';const was=j.door&&j.start;
+  const patch={door:c.door,start:c.start};let what=(was?'Moved to ':'Allocated to ')+nm+' at '+c.start;
+  if(j.status==='Booked'){patch.status='Confirmed';what='Confirmed for '+nm+' at '+c.start}
+  try{await upd(j,patch,what)}catch(err){S.tlw='Could not save: '+(err.message||err)}render()}
+ document.addEventListener('pointerup',e=>end(e,false));document.addEventListener('pointercancel',e=>end(e,true));
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&D&&D.on)end({pointerId:D.id},true)});
+ document.addEventListener('click',e=>{if(S.noClick&&Date.now()-S.noClick<400&&e.target.closest('.jb')){e.stopPropagation();e.preventDefault()}},true);
+})();
 
 /* ---------- driver check-in (phone) ---------- */
 const INDUCT=['Hi-vis vest and safety boots must be worn at all times outside the truck cab','Site speed limit is 10 km/h. Give way to forklifts and pedestrians','Stay in the driver safe zone while your truck is being loaded or unloaded','Keys out of the ignition and wheels chocked before any loading or unloading starts','Do not enter the warehouse unless escorted by O\'Brien staff','No smoking, vaping, drugs or alcohol on site','Report any incident, near miss, spill or damage to the office straight away','In an emergency, go to the assembly point at the front gate and wait for instructions'];
@@ -616,7 +664,7 @@ function vDrivers(){const L=[...drivers()].sort((a,b)=>b.inducted-a.inducted);
 /* ---------- render and events ---------- */
 const views={dash:vDash,bookings:vBookings,booking:vForm,timeline:vTimeline,driver:vDriver,forklift:vFork,docks:vDocks};
 const route=()=>{const h=location.hash.slice(1);return views[h]?h:'bookings'};
-function render(){render0();if(S.mode!=='loading')shell()}
+function render(){if(S.dragging)return;render0();if(S.mode!=='loading')shell()}
 function render0(){if(S.mode==='loading')return;const r0=route();
  const lock=usersOn()&&!curU();const r=lock?r0:(can(r0==='booking'?'bookings':r0)?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
  document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
