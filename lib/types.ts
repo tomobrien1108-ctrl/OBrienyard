@@ -31,7 +31,7 @@ export type Movement = {
   at: string; // when it happened on the device
 };
 
-export type Staff = { id: string; name: string; can_move: boolean; is_admin: boolean; email?: string | null; has_password?: boolean; dock_role?: string | null; yard_access?: boolean | null; portal_access?: boolean | null };
+export type Staff = { id: string; name: string; can_move: boolean; is_admin: boolean; email?: string | null; has_password?: boolean; has_totp?: boolean; dock_role?: string | null; yard_access?: boolean | null; portal_access?: boolean | null };
 // Email + password sign in (computers). email: null removes it; password: null keeps the current one.
 // dockRole: what they can use in the Dock bookings app (undefined = leave as is). A Super user is set with isAdmin.
 export type StaffLogin = { email?: string | null; password?: string | null; dockRole?: 'view' | 'booker' | 'requester' | 'forklift' | 'supervisor'; yardAccess?: boolean; portalAccess?: boolean };

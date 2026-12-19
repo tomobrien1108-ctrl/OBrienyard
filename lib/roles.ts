@@ -19,6 +19,7 @@ export function dockRoleOf(s: { is_admin?: boolean; dock_role?: string | null })
   return isDockRole(s.dock_role) && s.dock_role !== 'super' ? s.dock_role : 'supervisor';
 }
 
-// Super users who can sign in with email + password are kept off the tablets: they aren't on the name + PIN
-// screen and their PIN doesn't work. Until they have an email and password, their PIN still works so nobody is locked out.
-export const pinBlocked = (s: { is_admin?: boolean | null; has_password?: boolean }) => !!s.is_admin && !!s.has_password;
+// Tablet name + PIN sign in is only for Forklift view users. Everyone else signs in with email and password
+// (Super users also with a code from their authenticator app). Until the first Super user has an email and
+// password (emailLogins false), everyone can still use their PIN, so nobody is locked out while setting up.
+export const pinAllowed = (s: Parameters<typeof dockRoleOf>[0], emailLogins: boolean) => !emailLogins || (!s.is_admin && dockRoleOf(s) === 'forklift');
