@@ -2,6 +2,7 @@ import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
+import { yardOK } from '@/lib/roles';
 import type { Op, OpResult } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,9 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { ops?: Op[] } | null;
   const ops = Array.isArray(body?.ops) ? body!.ops.slice(0, 200) : [];
   const store = getStore();
+  const p = await store.getStaff(session.sub);
+  if (!p) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
+  if (!yardOK(p)) return NextResponse.json({ error: 'no-yard' }, { status: 403 });
   const results: OpResult[] = [];
   for (const op of ops) {
     if (!op || typeof op.opId !== 'string' || typeof op.container !== 'string' || typeof op.type !== 'string') {

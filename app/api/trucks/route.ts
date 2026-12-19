@@ -1,6 +1,16 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
+import { getStore } from '@/lib/store';
+import { portalOK } from '@/lib/roles';
+import type { Session } from '@/lib/types';
+
+// The Driver portal is only for people given it (Super users always). Read fresh each time.
+async function noPortal(s: Session) {
+  const p = await getStore().getStaff(s.sub);
+  if (!p) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  return portalOK(p) ? null : NextResponse.json({ error: 'no-portal' }, { status: 403 });
+}
 import { addHist, applyDriverAction, cleanJobPatch, isId, publicDriver, setDriverPin, stamp, str, truckStore, type Doc } from '@/lib/trucks';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +29,8 @@ async function lists() {
 export async function GET(req: Request) {
   const s = await getSession();
   if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  const denied = await noPortal(s);
+  if (denied) return denied;
   try {
     const at = new Date(Date.now() - 5000).toISOString();
     const since = new URL(req.url).searchParams.get('since');
@@ -40,6 +52,8 @@ type Body = { op?: string; id?: unknown; data?: unknown; alloc?: unknown; action
 export async function POST(req: Request) {
   const s = await getSession();
   if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  const denied = await noPortal(s);
+  if (denied) return denied;
   const b = (await req.json().catch(() => null)) as Body | null;
   if (!b || typeof b.op !== 'string') return bad();
   const data = (b.data && typeof b.data === 'object' && !Array.isArray(b.data) ? b.data : {}) as Record<string, unknown>;
