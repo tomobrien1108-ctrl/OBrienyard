@@ -10,11 +10,8 @@ function pick<T>(a: T[]): T {
 function greeting(name?: string) {
   const h = new Date().getHours();
   const n = name ? `, ${name}` : '';
-  if (h >= 5 && h < 12) return pick([`Good morning${n}`, `Morning${n}`, `G’day${n}, good morning`, `Hi${n}, good morning`]);
-  if (h >= 12 && h < 17) return pick([`Good afternoon${n}`, `Afternoon${n}`, `Hi${n}, good afternoon`]);
-  if (h >= 17 && h < 21) return pick([`Good evening${n}`, `Evening${n}`, `Hi${n}, good evening`]);
-  if (h >= 21 || h < 2) return pick([`Good evening${n}`, `Hi${n}, working late?`]);
-  return pick([`Good morning${n}`, `Hi${n}, early start?`]);
+  const [long, short] = h >= 2 && h < 12 ? ['Good morning', 'Morning'] : h >= 12 && h < 17 ? ['Good afternoon', 'Afternoon'] : ['Good evening', 'Evening'];
+  return pick([`${long}${n}`, `${long}${n}`, `${short}${n}`]);
 }
 
 export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }) => void; logo?: string }) {
