@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en-AU">
+<html lang="en-AU" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dock bookings · O'Brien yard</title>
 <link rel="icon" href="/icon.svg">
-<meta name="claude:search" content="A dock booking app for a warehouse or transport depot. Office staff book carrier trucks into loading bay time slots, see a bookings table and a timeline with one row per bay, and track trucks from gate check-in to sign-off. Truck drivers check in on their phone and capture paperwork photos and a signature, and forklift operators see only the trucks booked into their bay. One sign-in opens a picker for the dock app or a yard board of container movements. Dark theme with orange accents, like dock scheduling or yard management software.">
+<meta name="claude:search" content="A dock booking app for a warehouse or transport depot. Office staff book carrier trucks into loading bay time slots, see a bookings table and a timeline with one row per bay, and track trucks from gate check-in to sign-off. Truck drivers check in on their phone and capture paperwork photos and a signature, and forklift operators see only the trucks booked into their bay. One sign-in opens a picker for the dock app or a yard board of container movements. White theme with sky blue accents, like dock scheduling or yard management software.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
@@ -149,6 +149,50 @@ body.noscroll{overflow:hidden}
 #mebox{display:none!important}.ob-driver .phone+p.note{display:none}#obstat{margin:6px 12px;color:#ffb35c}#toyard{margin-top:6px}
 .ob-driver aside{display:none}.ob-driver .app{grid-template-columns:1fr}
 @media(max-width:900px){#obme{display:none}}
+/* White colour way for the dock app (preview). Everything sits under html.light. */
+html.light{color-scheme:light;--bg:#f4f6f8;--pan:#ffffff;--pan2:#f1f3f5;--line:#d9dee3;--ink:#16191d;--mute:#5d6670;--or:#66ccff;--or2:#1f6fa8;--ord:#1f6fa8}
+html.light body{background:var(--bg)}
+html.light aside{background:#ffffff}
+html.light aside a{color:#3c434b}
+html.light aside a[aria-current]{background:#e8f6fe;color:#0f3f62;box-shadow:inset 3px 0 var(--or)}
+html.light .logo img{content:url(/logo-dark.svg)}
+html.light .logo span{color:var(--ord)}
+html.light .btn{background:#ffffff;box-shadow:0 1px 0 #0000000d}
+html.light .btn.ghost{background:none;box-shadow:none}
+html.light .btn.o,html.light .btn[aria-pressed=true],html.light .seg .btn.on,html.light .pg.c,html.light .fkc .tr,html.light .go{background:var(--or);border-color:var(--or);color:#0b1f2e}
+html.light input,html.light select,html.light textarea{background:#ffffff;border-color:#c9d0d7}
+html.light input:focus,html.light select:focus,html.light textarea:focus{border-color:var(--ord);outline:none;box-shadow:0 0 0 3px #66ccff55}
+html.light .panel,html.light .fkc,html.light .jc,html.light .dt,html.light .appc,html.light .tl,html.light .tvs,html.light dialog{box-shadow:0 1px 2px #10182808}
+html.light tbody tr:hover{background:#0000000a}
+html.light .av{background:#e3e7eb}
+html.light .s-Booked{background:#6b7480}
+html.light .s-Cancelled{background:transparent}
+html.light .t-Shuttle{color:#1f5fc2}html.light .t-Load{color:#1d7a3e}html.light .t-Unload{color:#a06c00}html.light .t-Crossdock{color:#6d3fc4}
+html.light .jb{border-color:#00000018}
+html.light .drop{border-color:#b9c1c9}
+html.light .warn,html.light .err{color:#c0352d}
+html.light #obstat{color:#a65a00}
+html.light .steps li i{border-color:#b9c1c9}
+html.light .steps li.c i{color:#0b1f2e}
+html.light .phone{background:#ffffff;box-shadow:0 10px 30px #1018281a}
+html.light canvas.sig{background:#ffffff;border-style:dashed;border-color:#b9c1c9}
+html.light img[alt^="Signature"]{background:#f1f3f5!important}
+html.light dialog::backdrop{background:#10182866}
+html.light .ut .tk{color:#0b1f2e}
+html.light .ck input,html.light .radios input{accent-color:var(--ord)}
+html.light .dtt,html.light .tcs,html.light .appc svg{color:var(--ord);stroke:var(--ord)}
+html.light .dtt{stroke:none}
+html.light .hist li::before{background:var(--ord)}
+html.light .pg.d{border-color:var(--green);color:#1d7a3e}
+html.light [style*="color:var(--or)"]{color:var(--ord)!important}
+html.light :focus-visible{outline-color:var(--ord)}
+html.light .btn.b{background:var(--blue);border-color:var(--blue);color:#fff}
+html.light .btn.g{background:var(--green);border-color:var(--green);color:#fff}
+html.light .btn.o{box-shadow:none}
+html.light .unal{border-color:#b9c1c9}
+html.light .ghl{background:#16191dee}
+html.light .jb.gh{box-shadow:0 10px 28px #10182840}
+@media(max-width:640px){html.light .phone{background:none;box-shadow:none}}
 </style>
 </head>
 <body>
