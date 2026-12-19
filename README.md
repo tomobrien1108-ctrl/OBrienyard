@@ -50,6 +50,10 @@ curl -H "Authorization: Bearer <DOCK_IMPORT_TOKEN>" -F "file=@Pack Job details.X
 
 Sending the same file twice changes nothing.
 
+## Archive of old dock bookings
+
+Once a day (when the dock app is open, or when `/api/dock/mail/cron` runs), bookings dated more than 90 days ago move from the live list to the `dock_archive` table, so the dock app and the driver check-in pages stay quick as the years go by. Nothing is deleted. In Bookings, picking an old date, or searching with **All dates** on, shows archived bookings too, and they can still be opened, printed and changed. The cut-off is `ARCHIVE_DAYS` in `lib/dock.ts`.
+
 ## Running it
 
 ```bash

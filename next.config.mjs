@@ -13,6 +13,18 @@ const nextConfig = {
   },
   async headers() {
     return [
+      // Basic browser protections on every page: no framing by other sites (stops click-jacking),
+      // no guessing file types, HTTPS only, and links to other sites don't carry the page address.
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Strict-Transport-Security', value: 'max-age=63072000' },
+        ],
+      },
       { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
       { source: '/dock/:file*', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
       { source: '/portal/:file*', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },

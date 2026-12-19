@@ -18,6 +18,8 @@ export const isCol = (c: unknown): c is DockCol => typeof c === 'string' && (DOC
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
+// What the archive search looks in.
+const ARCHIVE_SEARCH = ['no', 'ref', 'carrier', 'supplier', 'rego', 'trailer', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
@@ -27,6 +29,12 @@ type Store = {
   put(col: DockCol, id: string, data: Doc): Promise<void>;
   del(col: DockCol, id: string): Promise<void>;
   saveFile(bytes: Uint8Array, mime: string): Promise<string>;
+  // Archive: old bookings move out of the live list so the app stays quick as the years go by.
+  archiveBefore(date: string): Promise<number>;
+  archived(q: { date?: string; q?: string }): Promise<Doc[]>;
+  restore(id: string): Promise<boolean>;
+  // Only the bookings dated from..to, plus bays and lists (the driver check-in pages poll this).
+  window(from: string, to: string): Promise<DockData>;
   getFile(id: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
 };
 
@@ -59,19 +67,28 @@ class SupabaseDock implements Store {
   async all() {
     const rows: { col: string; id: string; data: unknown }[] = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await this.db.from('dock_docs').select('col,id,data').order('col').order('id').range(from, from + 999);
+      const { data, error } = await this.db.from('dock_docs').select('col,id,data').in('col', DOCK_COLS).order('col').order('id').range(from, from + 999);
       if (error) throw new Error(error.message);
       rows.push(...(data ?? []));
       if (!data || data.length < 1000) break;
     }
     return split(rows);
   }
+  async window(from: string, to: string) {
+    const [a, rest] = await Promise.all([
+      this.db.from('dock_docs').select('col,id,data').eq('col', 'appts').gte('data->>date', from).lte('data->>date', to).limit(5000),
+      this.db.from('dock_docs').select('col,id,data').in('col', ['docks', 'settings']).limit(1000),
+    ]);
+    if (a.error) throw new Error(a.error.message);
+    if (rest.error) throw new Error(rest.error.message);
+    return split([...(a.data ?? []), ...(rest.data ?? [])]);
+  }
   async since(t: string) {
-    const { data: changed, error } = await this.db.from('dock_docs').select('col,id,data').gt('updated_at', t).limit(1000);
+    const { data: changed, error } = await this.db.from('dock_docs').select('col,id,data').in('col', DOCK_COLS).gt('updated_at', t).limit(1000);
     if (error) throw new Error(error.message);
     const ids: { col: string; id: string }[] = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error: e2 } = await this.db.from('dock_docs').select('col,id').order('col').order('id').range(from, from + 999);
+      const { data, error: e2 } = await this.db.from('dock_docs').select('col,id').in('col', ['appts', 'docks']).order('col').order('id').range(from, from + 999);
       if (e2) throw new Error(e2.message);
       ids.push(...(data ?? []));
       if (!data || data.length < 1000) break;
@@ -90,6 +107,59 @@ class SupabaseDock implements Store {
   async del(col: DockCol, id: string) {
     const { error } = await this.db.from('dock_docs').delete().eq('col', col).eq('id', id);
     if (error) throw new Error(error.message);
+  }
+  async archiveBefore(date: string) {
+    // Never archive the booking with the highest number: new booking numbers carry on from it.
+    const top = await this.topNo();
+    let moved = 0;
+    for (let round = 0; round < 20; round++) {
+      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').lt('data->>date', date).order('id').limit(200);
+      if (error) throw new Error(error.message);
+      const rows = (data ?? []).filter((r) => !(top && r.id === top));
+      if (!rows.length) break;
+      const now = new Date().toISOString();
+      const ins = await this.db.from('dock_archive').upsert(rows.map((r) => ({ id: r.id, date: String((r.data as Doc).date ?? ''), data: r.data, updated_at: r.updated_at, archived_at: now })));
+      if (ins.error) throw new Error(ins.error.message);
+      const del = await this.db.from('dock_docs').delete().eq('col', 'appts').in('id', rows.map((r) => r.id));
+      if (del.error) throw new Error(del.error.message);
+      moved += rows.length;
+      if ((data ?? []).length < 200) break;
+    }
+    return moved;
+  }
+  private async topNo() {
+    let best: { id: string; no: number } | null = null;
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await this.db.from('dock_docs').select('id,no:data->no').eq('col', 'appts').order('id').range(from, from + 999);
+      if (error) throw new Error(error.message);
+      for (const r of (data ?? []) as { id: string; no: unknown }[]) {
+        const n = Number(r.no) || 0;
+        if (!best || n > best.no) best = { id: r.id, no: n };
+      }
+      if (!data || data.length < 1000) break;
+    }
+    return best?.id ?? null;
+  }
+  async archived(q: { date?: string; q?: string }) {
+    let query = this.db.from('dock_archive').select('id,data');
+    if (q.date) query = query.eq('date', q.date);
+    else if (q.q) {
+      const t = `*${q.q}*`;
+      query = query.or(ARCHIVE_SEARCH.map((k) => `data->>${k}.ilike.${t}`).join(','));
+    } else return [];
+    const { data, error } = await query.order('date', { ascending: false }).limit(200);
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((r) => ({ ...(r.data as object), id: r.id }) as Doc);
+  }
+  async restore(id: string) {
+    const { data, error } = await this.db.from('dock_archive').select('data').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return false;
+    const up = await this.db.from('dock_docs').upsert({ col: 'appts', id, data: data.data, updated_at: new Date().toISOString() });
+    if (up.error) throw new Error(up.error.message);
+    const del = await this.db.from('dock_archive').delete().eq('id', id);
+    if (del.error) throw new Error(del.error.message);
+    return true;
   }
   private async bucket() {
     if (this.bucketReady) return;
@@ -135,6 +205,36 @@ class MemoryDock implements Store {
   async del(col: DockCol, id: string) {
     this.docs.delete(col + '/' + id);
   }
+  private arch = new Map<string, Doc>();
+  async window(from: string, to: string) {
+    return split([...this.docs.values()].filter((r) => r.col !== 'appts' || (String((r.data as Doc).date ?? '') >= from && String((r.data as Doc).date ?? '') <= to)));
+  }
+  async archiveBefore(date: string) {
+    const appts = [...this.docs.values()].filter((r) => r.col === 'appts');
+    const top = appts.reduce<Row | null>((b, r) => (!b || (Number((r.data as Doc).no) || 0) > (Number((b.data as Doc).no) || 0) ? r : b), null);
+    let moved = 0;
+    for (const r of appts) {
+      const d = String((r.data as Doc).date ?? '');
+      if (!d || d >= date || r === top) continue;
+      this.arch.set(r.id, { ...(r.data as Doc), id: r.id });
+      this.docs.delete('appts/' + r.id);
+      moved++;
+    }
+    return moved;
+  }
+  async archived(q: { date?: string; q?: string }) {
+    const all = [...this.arch.values()];
+    if (q.date) return all.filter((a) => a.date === q.date);
+    if (q.q) { const t = q.q.toLowerCase(); return all.filter((a) => ARCHIVE_SEARCH.some((k) => String(a[k] ?? '').toLowerCase().includes(t))).slice(0, 200); }
+    return [];
+  }
+  async restore(id: string) {
+    const a = this.arch.get(id);
+    if (!a) return false;
+    this.arch.delete(id);
+    await this.put('appts', id, a);
+    return true;
+  }
   async saveFile(bytes: Uint8Array, mime: string) {
     const id = crypto.randomUUID();
     this.files.set(id, { bytes, mime });
@@ -160,9 +260,33 @@ const ymd = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Australia/Sy
 const dayOffset = (n: number) => ymd(new Date(Date.now() + n * 86400000));
 
 // Bookings a driver could be checking in for: yesterday to a week ahead, not finished.
+export const driverWindow = () => ({ from: dayOffset(-1), to: dayOffset(7) });
 export function driverVisible(a: Doc) {
   const date = String(a.date ?? '');
-  return date >= dayOffset(-1) && date <= dayOffset(7);
+  const w = driverWindow();
+  return date >= w.from && date <= w.to;
+}
+
+// ---- Archive ----
+// Bookings dated more than this many days ago move to the archive (once a day, automatically).
+// They stay searchable in the dock app, and changing one brings it back.
+export const ARCHIVE_DAYS = 90;
+export const archiveBefore = () => dayOffset(-ARCHIVE_DAYS);
+const ARCHIVE_KEY = 'dock-archive';
+const ARCHIVE_EVERY_MS = 12 * 3600e3;
+type Settings = { getSetting<T>(key: string): Promise<T | null>; setSetting(key: string, value: unknown): Promise<void> };
+
+export async function autoArchive(settings: Settings, force = false) {
+  const last = await settings.getSetting<{ lastRun?: string; moved?: number; total?: number }>(ARCHIVE_KEY);
+  if (!force && last?.lastRun && Date.now() - Date.parse(last.lastRun) < ARCHIVE_EVERY_MS) return null;
+  // Claim the run first, so two devices polling at once don't both start one.
+  await settings.setSetting(ARCHIVE_KEY, { ...last, lastRun: new Date().toISOString() });
+  const before = archiveBefore();
+  const moved = await dockStore().archiveBefore(before);
+  const total = (last?.total ?? 0) + moved;
+  await settings.setSetting(ARCHIVE_KEY, { lastRun: new Date().toISOString(), before, moved, total });
+  if (moved) console.log(`[dock archive] moved ${moved} bookings dated before ${before}`);
+  return { before, moved };
 }
 
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
