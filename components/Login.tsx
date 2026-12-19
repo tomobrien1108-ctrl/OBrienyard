@@ -9,10 +9,12 @@ function pick<T>(a: T[]): T {
 }
 function greeting(name?: string) {
   const h = new Date().getHours();
-  const time = h < 5 ? 'Up early' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  const morning = h >= 5 && h < 12;
-  if (!name) return pick([time, 'Welcome back', 'G’day', 'Welcome to the yard', 'Ready when you are', ...(morning ? ['Morning, team', 'Let’s get moving'] : ['Hello again', 'Welcome in'])]);
-  return pick([`${time}, ${name}`, `Hi ${name}`, `Hey ${name}`, `G’day ${name}`, `Hello ${name}`, `Hiya ${name}`, `Welcome back, ${name}`, `Good to see you, ${name}`]);
+  const n = name ? `, ${name}` : '';
+  if (h >= 5 && h < 12) return pick([`Good morning${n}`, `Morning${n}`, `G’day${n}, good morning`, `Hi${n}, good morning`]);
+  if (h >= 12 && h < 17) return pick([`Good afternoon${n}`, `Afternoon${n}`, `Hi${n}, good afternoon`]);
+  if (h >= 17 && h < 21) return pick([`Good evening${n}`, `Evening${n}`, `Hi${n}, good evening`]);
+  if (h >= 21 || h < 2) return pick([`Good evening${n}`, `Hi${n}, working late?`]);
+  return pick([`Good morning${n}`, `Hi${n}, early start?`]);
 }
 
 export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }) => void; logo?: string }) {
