@@ -23,6 +23,33 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
   - leaves out containers reused or dehired more than 2 weeks ago,
   - lists containers marked COMPLETE in the sheet that are still on the board, so staff can gate them out.
 
+## Warehouse booking emails (Dock bookings)
+
+The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads that mailbox through Microsoft Graph (same Microsoft app as the sheets) and:
+
+- **"Pack Job details" email** (attachment `Pack Job details.XLS`: Tenant, Order Slip #, Order Date, items, Delivery Address, Carrier): makes one **Load** booking per Order Slip #. Order Date is the booking date; the time is left blank for the office to set, and the booking notes say so. Delivery address and items go in the notes.
+- **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked, ready to load** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
+- A second Pack Job email for an order already booked updates that booking (date, carrier…) and says what changed in its history.
+
+It checks every 2 minutes while the dock app or yard board is open (or whenever a scheduler calls `/api/dock/mail/cron`). Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
+
+**Mailbox access (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
+
+```powershell
+New-ServicePrincipal -AppId <MS_CLIENT_ID> -ObjectId <Enterprise app Object ID> -DisplayName "O'Brien Yard Board"
+New-ManagementScope -Name "Dock bookings mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'bookings@obrientransport.com.au'"
+New-ManagementRoleAssignment -App <MS_CLIENT_ID> -Role "Application Mail.Read" -CustomResourceScope "Dock bookings mailbox"
+Test-ServicePrincipalAuthorization -Identity <MS_CLIENT_ID> -Resource bookings@obrientransport.com.au
+```
+
+**Without IT (a helper on a computer):** set `DOCK_IMPORT_TOKEN` in Vercel (any long random string). Anything on a computer that can read the emails, such as a Claude Desktop scheduled task using Outlook, can then send the attachments in:
+
+```
+curl -H "Authorization: Bearer <DOCK_IMPORT_TOKEN>" -F "file=@Pack Job details.XLS" -F "subject=<email subject>" https://<site>/api/dock/mail/import
+```
+
+Sending the same file twice changes nothing.
+
 ## Running it
 
 ```bash
@@ -40,7 +67,7 @@ With no database settings it runs in **demo mode**: sample containers from the m
    - `SESSION_SECRET` (optional): any long random string. If it's missing, one is derived from the service key.
 
    `vercel.json` already pins the server to Sydney (`syd1`).
-3. **Staff:** the first time the site opens with an empty database, it asks the first person (the manager) for their name and PIN. Managers then add, change and remove staff with the **Staff** button on the board. (`node scripts/set-pin.mjs "Name" 1234` also works from a computer.)
+3. **Staff:** the first time the site opens with an empty database, it asks the first person (the manager) for their name and PIN. Managers then add, change and remove staff with the **Staff** button on the board, or in the dock app under **Bays, carriers & users > Users and sign in**, where each person also gets a dock role: **View only** (bookings and timeline, read only), **Booker** (makes and changes bookings), **Forklift view** (Forklift screen only), **Supervisor** (bookings, timeline, driver check-in, forklift) or **Super user** (everything, and a Manager on the yard board). (`node scripts/set-pin.mjs "Name" 1234` also works from a computer.)
 4. **Containers:** sign in and use **Update from containers sheet**, or from a computer: `node scripts/import-workbook.mjs "CONTAINERS 2026 SOMERTON.xlsx"` shows a preview (`import-output/preview.csv`). Add `--apply` to load them. Containers reused or dehired more than 2 weeks ago are left out. Containers already in the yard land in "To place" because the workbook doesn't say which bay; drag them into place on day one.
 5. On the tablet, open the web address and use **Add to Home Screen** so it opens full screen.
 

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import type { StaffLogin } from '@/lib/types';
 import { createSession, getSession, isRegisteredDevice } from '@/lib/session';
+import { dockRoleOf, isDockRole } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,12 +13,13 @@ export async function GET() {
   try {
     const staff = await store.listStaff();
     const session = await getSession();
-    const full = session?.isAdmin;
+    // Read fresh, so someone who is no longer a Manager / Super user stops seeing everyone's details straight away.
+    const full = session && (await store.getStaff(session.sub))?.is_admin;
     const tablet = await isRegisteredDevice();
     // Computers sign in with email + password once a manager has one; tablets keep the name + PIN screen.
     const mode = !tablet && (await store.hasEmailLogins()) ? 'email' : 'pin';
     return NextResponse.json({
-      staff: full ? staff.map(({ id, name, can_move, is_admin, email }) => ({ id, name, can_move, is_admin, email: email ?? null })) : mode === 'pin' ? staff.map(({ id, name }) => ({ id, name })) : [],
+      staff: full ? staff.map((p) => ({ id: p.id, name: p.name, can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, dock_role: dockRoleOf(p) })) : mode === 'pin' ? staff.map(({ id, name }) => ({ id, name })) : [],
       demo: store.demo,
       needsSetup: !store.demo && staff.length === 0,
       mode,
@@ -32,7 +34,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
   const store = getStore();
-  const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean; email?: string | null; password?: string | null } | null;
+  const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean; email?: string | null; password?: string | null; dockRole?: string } | null;
   const name = String(b?.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
   const pin = b?.pin ? String(b.pin) : null;
   if (!name) return NextResponse.json({ error: 'Enter a name.' }, { status: 400 });
@@ -48,9 +50,16 @@ export async function POST(req: Request) {
     if (String(b.password).length < 8) return NextResponse.json({ error: 'The password needs at least 8 characters.' }, { status: 400 });
     login.password = String(b.password);
   }
+  // Dock app role (from Bays & carriers > Users and sign in). A Super user is a Manager; the others aren't.
+  let isAdmin = b?.isAdmin === true;
+  if (b?.dockRole !== undefined) {
+    if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick View only, Booker, Forklift view, Supervisor or Super user.' }, { status: 400 });
+    isAdmin = b.dockRole === 'super';
+    if (b.dockRole !== 'super') login.dockRole = b.dockRole;
+  }
   const session = await getSession();
   const first = (await store.listStaff()).length === 0;
-  if (!first && !session?.isAdmin) return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
+  if (!first && !(session && (await store.getStaff(session.sub))?.is_admin)) return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
   if (first) {
     if (!pin) return NextResponse.json({ error: 'Choose a PIN.' }, { status: 400 });
     await store.saveStaff(name, pin, true, true);
@@ -60,7 +69,8 @@ export async function POST(req: Request) {
   }
   try {
     if (login.password && !login.email && !(await store.listStaff()).find((s) => s.name === name)?.email) throw new Error('Add an email before setting a password.');
-    await store.saveStaff(name, pin, b?.canMove !== false, b?.isAdmin === true, login);
+    if (!isAdmin && name === session!.name) throw new Error("You can't take your own Super user / Manager access away. Ask another Super user.");
+    await store.saveStaff(name, pin, b?.canMove !== false, isAdmin, login);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save.' }, { status: 400 });
   }
@@ -72,7 +82,7 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   const session = await getSession();
-  if (!session?.isAdmin) return NextResponse.json({ error: 'Only a manager can remove people.' }, { status: 403 });
+  if (!session || !(await getStore().getStaff(session.sub))?.is_admin) return NextResponse.json({ error: 'Only a manager can remove people.' }, { status: 403 });
   const id = new URL(req.url).searchParams.get('id');
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
   if (id === session.sub) return NextResponse.json({ error: "You can't remove yourself." }, { status: 400 });

@@ -1,8 +1,17 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
 import { dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
+import { checkMailbox } from '@/lib/dock-mail';
+import { dockRoleOf } from '@/lib/roles';
+import type { Session } from '@/lib/types';
+
+// What this person can do in the dock app right now (read fresh, so a role change applies within seconds).
+async function roleOf(s: Session) {
+  const p = await getStore().getStaff(s.sub);
+  return p ? dockRoleOf(p) : null;
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -15,10 +24,14 @@ export async function GET(req: Request) {
     // A few seconds of overlap so a save landing during the last read is never missed.
     const now = new Date(Date.now() - 5000).toISOString();
     const since = new URL(req.url).searchParams.get('since');
-    const me = { name: s.name, isAdmin: s.isAdmin };
+    const role = await roleOf(s);
+    if (!role) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+    const me = { name: s.name, isAdmin: role === 'super', role };
     // Staff names, for picking the forklift operator on each bay.
     const staff = since ? undefined : (await getStore().listStaff()).map((x) => x.name);
     const headers = { 'Cache-Control': 'no-store' };
+    // While the dock app is open, book any new warehouse emails (every 2 minutes at most), after answering.
+    after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
     if (since && !Number.isNaN(Date.parse(since))) {
       return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me }, { headers });
     }
@@ -37,6 +50,16 @@ export async function POST(req: Request) {
   if (!body || !isCol(body.col) || !isDocId(body.id)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   if (body.col === 'settings' && body.id !== 'docklists') return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   try {
+    const role = await roleOf(s);
+    if (!role) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+    // Forklift view can work its trucks (update bookings) but not add or remove anything else.
+    if (role === 'forklift' && (body.col !== 'appts' || body.op !== 'put')) return NextResponse.json({ error: 'Forklift view can only update bookings.' }, { status: 403 });
+    if (role === 'forklift' && !(await dockStore().get('appts', body.id))) return NextResponse.json({ error: 'Forklift view can only update bookings.' }, { status: 403 });
+    // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
+    if (role === 'view') return NextResponse.json({ error: 'View only: you can look but not change anything.' }, { status: 403 });
+    if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change bays." }, { status: 403 });
+    // Bays and the carrier/supplier lists are changed on Bays & carriers, which is for Super users.
+    if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return NextResponse.json({ error: 'Only a Super user can remove a bay.' }, { status: 403 });
     if (body.op === 'del') {
       await dockStore().del(body.col, body.id);
     } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {

@@ -1,0 +1,453 @@
+import 'server-only';
+import crypto from 'node:crypto';
+import * as XLSX from 'xlsx';
+import { dockStore, type Doc } from './dock';
+import { graphGet, hasGraph } from './graph';
+import { todayISO } from './days';
+import type { Store } from './store';
+
+// Warehouse booking emails -> Load bookings in the Dock bookings app.
+// The warehouse system emails a mailbox when a pick is booked. While the dock app (or yard board) is open,
+// the server reads that mailbox through Microsoft Graph every couple of minutes and adds a booking per new email.
+// IT grants the board's Microsoft app Mail.Read, limited to that one mailbox (an application access policy).
+
+export type MailSettings = { mailbox: string; subject?: string; from?: string; on: boolean };
+export type MailStatus = {
+  lastTry?: string;
+  lastOk?: string;
+  ok?: boolean;
+  error?: string;
+  seenUpTo?: string; // received time of the newest email already read
+  recent?: { t: string; subject: string; result: string; booking?: number }[];
+  done?: string[]; // emails already read (so the one at the boundary isn't read twice)
+};
+
+const SETTINGS_KEY = 'dock_mail';
+const STATUS_KEY = 'dock_mail_status';
+const EVERY_MS = 2 * 60e3;
+const WHO = 'Warehouse email';
+
+export const getMailSettings = async (store: Store) => (await store.getSetting<MailSettings>(SETTINGS_KEY)) ?? { mailbox: process.env.DOCK_MAILBOX || '', subject: 'Pack', from: 'dotwms.com', on: !!process.env.DOCK_MAILBOX };
+export const setMailSettings = (store: Store, s: MailSettings) => store.setSetting(SETTINGS_KEY, s);
+export const getMailStatus = async (store: Store) => (await store.getSetting<MailStatus>(STATUS_KEY)) ?? {};
+
+// ---------------- Reading the email ----------------
+
+export type Parsed = {
+  ref: string;
+  customer: string;
+  carrier: string;
+  date: string; // yyyy-mm-dd, '' if not found
+  start: string; // HH:MM, '' if not found
+  pallets: string;
+  rego: string;
+  driver: string;
+  door: string; // bay name as written in the email
+  notes: string;
+  picked?: { pallets: number; items: string }; // from a pack manifest: the order has been picked
+};
+
+// Labels the warehouse system might use, in order of preference. Matched without case or punctuation.
+const LABELS: Record<Exclude<keyof Parsed, 'notes' | 'picked'>, string[]> = {
+  ref: ['booking reference', 'customer order', 'customer order no', 'order no', 'order number', 'pack job no', 'pack job number', 'pack job', 'job no', 'booking ref', 'booking no', 'booking number', 'pick no', 'pick number', 'pick ref', 'order no', 'order number', 'sales order', 'so number', 'so no', 'po number', 'po no', 'customer po', 'consignment', 'connote', 'reference', 'ref', 'order', 'po', 'booking id', 'job no', 'job number'],
+  customer: ['customer name', 'customer', 'consignee', 'deliver to', 'ship to', 'client', 'account', 'supplier'],
+  carrier: ['carrier name', 'carrier', 'transport company', 'transporter', 'haulier', 'trucking company', 'transport'],
+  date: ['pick date', 'pickup date', 'pack date', 'despatch date', 'ship date', 'required by', 'delivery date', 'due date', 'pick up date', 'collection date', 'booking date', 'dispatch date', 'load date', 'loading date', 'appointment date', 'date required', 'required date', 'date'],
+  start: ['pick time', 'pickup time', 'pack time', 'despatch time', 'dispatch time', 'ship time', 'due time', 'pick up time', 'collection time', 'booking time', 'appointment time', 'load time', 'loading time', 'arrival time', 'time slot', 'timeslot', 'slot', 'time', 'eta'],
+  pallets: ['number of pallets', 'no of pallets', 'pallet count', 'total pallets', 'pallets', 'pallet qty', 'plts', 'qty', 'quantity'],
+  rego: ['truck rego', 'vehicle rego', 'registration', 'rego', 'truck', 'vehicle', 'trailer'],
+  driver: ['driver name', 'driver'],
+  door: ['dock door', 'dock', 'door', 'bay'],
+};
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+function htmlToText(html: string) {
+  return html
+    .replace(/<(style|script)[\s\S]*?<\/\1>/gi, '')
+    .replace(/<\/(td|th)>\s*<(td|th)[^>]*>/gi, ': ')
+    .replace(/<(br|\/p|\/div|\/tr|\/li|\/h\d)[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"');
+}
+
+// "Label: value" (or "Label - value", or a table row turned into "Label: value") -> { label: value }
+function pairs(text: string) {
+  const out = new Map<string, string>();
+  const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^([A-Za-z][A-Za-z0-9 .#/()'&-]{0,40}?)\s*(?::|\s-\s|\t|=)\s*(.*)$/);
+    if (!m) continue;
+    const k = norm(m[1]);
+    let v = m[2].trim();
+    // "Label:" alone on a line, value on the next.
+    if (!v && lines[i + 1] && !/:\s*/.test(lines[i + 1])) v = lines[i + 1];
+    if (k && v && !out.has(k)) out.set(k, v);
+  }
+  return out;
+}
+
+function pick(map: Map<string, string>, names: string[]) {
+  for (const n of names) {
+    const v = map.get(n);
+    if (v) return v;
+  }
+  return '';
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+// Australian dates first: 18/12/2026, 18-12-26, 2026-12-18, 18 Dec 2026, Friday 18 December.
+export function parseDate(s: string, today = todayISO()): string {
+  const t = s.toLowerCase();
+  let m = t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+  m = t.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
+  if (m) {
+    const y = m[3].length === 2 ? 2000 + +m[3] : +m[3];
+    if (+m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) return `${y}-${pad(+m[2])}-${pad(+m[1])}`;
+  }
+  m = t.match(/(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})[a-z]*\.?,?\s*(\d{4})?/);
+  if (m && MONTHS.includes(m[2])) {
+    const mo = MONTHS.indexOf(m[2]) + 1;
+    let y = m[3] ? +m[3] : +today.slice(0, 4);
+    // No year given and the month is well behind today: it means next year.
+    if (!m[3] && mo < +today.slice(5, 7) - 2) y++;
+    return `${y}-${pad(mo)}-${pad(+m[1])}`;
+  }
+  m = t.match(/([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s*(\d{4})?/);
+  if (m && MONTHS.includes(m[1])) return `${m[3] ?? today.slice(0, 4)}-${pad(MONTHS.indexOf(m[1]) + 1)}-${pad(+m[2])}`;
+  if (/\btoday\b/.test(t)) return today;
+  if (/\btomorrow\b/.test(t)) return new Date(Date.parse(today + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+  return '';
+}
+
+// 10:30, 1030, 10.30am, 2pm, 14:00 - 15:00 (takes the first time) -> HH:MM
+export function parseTime(s: string): string {
+  const m = s.toLowerCase().match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\b/g);
+  if (!m) return '';
+  for (const part of m) {
+    const x = part.match(/(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?/);
+    if (!x) continue;
+    let h = +x[1];
+    const min = x[2] ? +x[2] : 0;
+    const ap = x[3]?.[0];
+    if (!x[2] && !ap) continue; // a bare number isn't a time
+    if (ap === 'p' && h < 12) h += 12;
+    if (ap === 'a' && h === 12) h = 0;
+    if (h < 24 && min < 60) return `${pad(h)}:${pad(min)}`;
+  }
+  return '';
+}
+
+export function parseBookingEmail(subject: string, body: string, isHtml: boolean, today = todayISO()): Parsed {
+  const text = isHtml ? htmlToText(body) : body;
+  const map = pairs(text);
+  const p: Parsed = { ref: '', customer: '', carrier: '', date: '', start: '', pallets: '', rego: '', driver: '', door: '', notes: '' };
+  for (const k of Object.keys(LABELS) as (keyof typeof LABELS)[]) p[k] = pick(map, LABELS[k]).slice(0, 120);
+  // A date and time in one field ("Pickup: 18/12/2026 10:30").
+  const when = pick(map, ['pickup', 'pick up', 'collection', 'appointment', 'booked for', 'pickup date time', 'date time', 'date and time']);
+  p.date = parseDate(p.date || when, today) || '';
+  p.start = parseTime(p.start || when) || (p.date ? parseTime(pick(map, LABELS.date)) : '');
+  p.pallets = (p.pallets.match(/\d+/) ?? [''])[0];
+  p.door = p.door.slice(0, 20);
+  // Nothing labelled as a reference: take a number from the subject ("Booking 12345 created").
+  if (!p.ref) p.ref = (subject.match(/(?:#|no\.?|number|ref|order|booking|pick|po)\s*[:#]?\s*([A-Z0-9][A-Z0-9/-]{2,})/i) ?? [])[1] ?? '';
+  if (!p.date) p.date = parseDate(subject, today);
+  if (!p.start) p.start = parseTime(subject);
+  p.notes = pick(map, ['notes', 'comments', 'special instructions', 'instructions', 'remarks']).slice(0, 300);
+  return p;
+}
+
+// A spreadsheet attachment (the warehouse system sends "Pack Job details.XLS") -> "Label: value" lines.
+// Handles both layouts: labels down the first column, or a header row with one or more data rows under it.
+export function sheetToText(buf: Buffer): string {
+  const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
+  const out: string[] = [];
+  for (const name of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: false, defval: '' }) as unknown[][];
+    const cells = rows.map((r) => r.map((c) => String(c ?? '').trim()));
+    const filled = cells.filter((r) => r.some(Boolean));
+    if (!filled.length) continue;
+    // The header row: the first row with 3+ cells that are mostly words.
+    const hi = cells.findIndex((r) => r.filter(Boolean).length >= 3 && r.filter((c) => /^[A-Za-z][A-Za-z0-9 .#/()'&_-]*$/.test(c)).length >= r.filter(Boolean).length * 0.7);
+    const under = hi >= 0 ? cells.slice(hi + 1).filter((r) => r.some(Boolean)) : [];
+    if (hi >= 0 && under.length) {
+      const head = cells[hi];
+      // Lines above the header ("Pack Job: 12345") still count.
+      for (const r of cells.slice(0, hi)) { const v = r.filter(Boolean); if (v.length >= 2) out.push(`${v[0].replace(/:$/, '')}: ${v.slice(1).join(' ')}`); else if (v.length === 1) out.push(v[0]); }
+      // First data row gives the fields; number columns that look like pallets are added up across rows.
+      head.forEach((h, i) => { if (h && under[0][i]) out.push(`${h}: ${under[0][i]}`); });
+      head.forEach((h, i) => {
+        if (!/pallet|plt/i.test(h) || under.length < 2) return;
+        const total = under.reduce((n, r) => n + (Number(r[i]) || 0), 0);
+        if (total) out.push(`Total pallets: ${total}`);
+      });
+      if (under.length > 1) out.push(`Lines: ${under.length}`);
+    } else {
+      for (const r of filled) { const v = r.filter(Boolean); out.push(v.length >= 2 ? `${v[0].replace(/:$/, '')}: ${v.slice(1).join(' ')}` : v[0]); }
+    }
+  }
+  return out.join('\n');
+}
+
+// Not a readable spreadsheet: carry on with the email text.
+function safeText(buf: Buffer) {
+  try {
+    return sheetToText(buf);
+  } catch {
+    return '';
+  }
+}
+
+// The .wms "Pack Job details" layout: Tenant | Order Slip # | Order Date | ItemCode | ItemName | Quantity | Delivery Address | Carrier | Carrier Service,
+// one row per item. Each Order Slip # becomes one Load booking. Returns [] for any other layout.
+export function wmsOrders(buf: Buffer, today = todayISO()): Parsed[] {
+  const wb = XLSX.read(buf, { type: 'buffer', cellDates: true });
+  const out: Parsed[] = [];
+  for (const name of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: true, defval: '' }) as unknown[][];
+    const hi = rows.findIndex((r) => r.some((c) => /order\s*slip/i.test(String(c))));
+    if (hi < 0) continue;
+    const head = rows[hi].map((c) => norm(String(c)));
+    const col = (...n: string[]) => head.findIndex((h) => n.includes(h));
+    const C = { tenant: col('tenant', 'customer'), slip: col('order slip', 'order slip no', 'order slip number'), date: col('order date', 'pick date', 'despatch date', 'dispatch date'), code: col('itemcode', 'item code'), item: col('itemname', 'item name', 'description'), qty: col('quantity', 'qty'), addr: col('delivery address', 'address'), carrier: col('carrier'), service: col('carrier service') };
+    const cell = (r: unknown[], i: number) => {
+      if (i < 0) return '';
+      const v = r[i];
+      if (v instanceof Date) return v.toISOString().slice(0, 10);
+      const t = String(v ?? '').replace(/\s+/g, ' ').trim();
+      return /^null$/i.test(t) ? '' : t;
+    };
+    const by = new Map<string, unknown[][]>();
+    for (const r of rows.slice(hi + 1)) {
+      const slip = cell(r, C.slip);
+      if (!slip) continue;
+      by.set(slip, [...(by.get(slip) ?? []), r]);
+    }
+    for (const [slip, rs] of by) {
+      const r0 = rs[0];
+      const d = cell(r0, C.date);
+      const items = rs.filter((r) => cell(r, C.item) || cell(r, C.qty)).map((r) => `${cell(r, C.qty) ? cell(r, C.qty) + ' x ' : ''}${cell(r, C.item) || cell(r, C.code)}`);
+      const service = cell(r0, C.service);
+      const notes = [cell(r0, C.addr) && 'Deliver to: ' + cell(r0, C.addr), service && 'Carrier service: ' + service, items.length ? 'Items: ' + items.join('; ') : ''].filter(Boolean).join('\n');
+      out.push({ ref: slip.slice(0, 60), customer: cell(r0, C.tenant).slice(0, 120), carrier: cell(r0, C.carrier).slice(0, 120), date: /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : parseDate(d, today), start: '', pallets: '', rego: '', driver: '', door: '', notes: notes.slice(0, 1000) });
+    }
+  }
+  return out;
+}
+
+// The .wms "Pack Manifest With Source ULDs" layout (sent once an order is picked):
+// Packslip Number | Customer | Destination | Item Code | Item Name | Quantity | ULD | Batch | Serial, one row per pallet (ULD).
+export function wmsManifest(buf: Buffer): Parsed[] {
+  const wb = XLSX.read(buf, { type: 'buffer' });
+  const out: Parsed[] = [];
+  for (const name of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: false, defval: '' }) as unknown[][];
+    const hi = rows.findIndex((r) => r.some((c) => /pack\s*slip/i.test(String(c))));
+    if (hi < 0) continue;
+    const head = rows[hi].map((c) => norm(String(c)));
+    const col = (...n: string[]) => head.findIndex((h) => n.includes(h));
+    const C = { slip: col('packslip number', 'pack slip number', 'packslip', 'pack slip', 'packslip no'), cust: col('customer'), dest: col('destination', 'delivery address'), item: col('item name', 'itemname'), code: col('item code', 'itemcode'), qty: col('quantity', 'qty'), uld: col('uld', 'sscc', 'pallet id') };
+    const cell = (r: unknown[], i: number) => (i < 0 ? '' : String(r[i] ?? '').replace(/^'/, '').replace(/\s+/g, ' ').trim());
+    const by = new Map<string, unknown[][]>();
+    for (const r of rows.slice(hi + 1)) {
+      const slip = cell(r, C.slip);
+      if (slip) by.set(slip, [...(by.get(slip) ?? []), r]);
+    }
+    for (const [slip, rs] of by) {
+      const ulds = new Set(rs.map((r) => cell(r, C.uld)).filter(Boolean));
+      const pallets = ulds.size || rs.length;
+      const qty = new Map<string, number>();
+      for (const r of rs) {
+        const k = cell(r, C.item) || cell(r, C.code);
+        if (k) qty.set(k, (qty.get(k) ?? 0) + (Number(cell(r, C.qty)) || 0));
+      }
+      const items = [...qty].map(([k, n]) => `${n ? n + ' x ' : ''}${k}`).join('; ');
+      const r0 = rs[0];
+      const dest = cell(r0, C.dest);
+      out.push({ ref: slip.slice(0, 60), customer: cell(r0, C.cust).split(' - ')[0].slice(0, 120), carrier: '', date: '', start: '', pallets: String(pallets), rego: '', driver: '', door: '', notes: [dest && 'Deliver to: ' + dest, items && 'Items: ' + items].filter(Boolean).join('\n').slice(0, 1000), picked: { pallets, items: items.slice(0, 500) } });
+    }
+  }
+  return out;
+}
+
+export const sheetsToOrders = (bufs: Buffer[], today = todayISO()) =>
+  bufs.flatMap((b) => {
+    try {
+      const m = wmsManifest(b);
+      return m.length ? m : wmsOrders(b, today);
+    } catch {
+      return [];
+    }
+  });
+
+// ---------------- Turning it into a booking ----------------
+
+const idFor = (messageId: string) => 'm' + crypto.createHash('sha256').update(messageId).digest('base64url').slice(0, 22);
+const DONE = ['Completed', 'Cancelled', 'No-show'];
+const matchName = (list: unknown, v: string) => (Array.isArray(list) ? (list as string[]).find((x) => norm(String(x)) === norm(v)) : undefined) ?? v;
+
+export type Mail = { id: string; internetMessageId?: string; subject?: string; receivedDateTime: string; hasAttachments?: boolean; from?: { emailAddress?: { address?: string; name?: string } }; body?: { contentType?: string; content?: string }; sheetText?: string; orders?: Parsed[] };
+export type Booked = { result: string; booking?: number; ref?: string };
+
+// One email can carry several orders (the .wms attachment has a row per item, maybe across orders).
+export async function bookFromEmail(m: Mail, today = todayISO()): Promise<Booked[]> {
+  const subject = m.subject ?? '';
+  let orders = m.orders ?? [];
+  if (!orders.length) {
+    const html = m.body?.contentType === 'html';
+    // An attachment's details come first, so they win over anything in the email text.
+    const body = m.sheetText ? m.sheetText + '\n' + (html ? htmlToText(m.body?.content ?? '') : m.body?.content ?? '') : m.body?.content ?? '';
+    orders = [parseBookingEmail(subject, body, html && !m.sheetText, today)];
+  }
+  const out: Booked[] = [];
+  for (const p of orders) out.push({ ...(await bookOne(m, p, orders.length > 1, today)), ref: p.ref });
+  return out;
+}
+
+async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promise<Booked> {
+  const subject = m.subject ?? '';
+  const store = dockStore();
+  const id = idFor((m.internetMessageId || m.id) + (many ? '|' + p.ref : ''));
+  if (await store.get('appts', id)) return { result: 'already booked' };
+  const { appts, docks, lists } = await store.all();
+  const now = Date.now();
+  const from = m.from?.emailAddress?.address ?? '';
+
+  // Same reference already booked (the warehouse sent a change): update that booking instead.
+  const same = p.ref ? appts.find((a) => norm(String(a.ref ?? '')) === norm(p.ref) && !DONE.includes(String(a.status))) : undefined;
+  const bay = p.door ? docks.find((d) => norm(String(d.name)) === norm(p.door) || norm(String(d.name)).replace(/^(bay|dock|door) /, '') === norm(p.door).replace(/^(bay|dock|door) /, '')) : undefined;
+  const fill: Record<string, unknown> = {};
+  if (p.date) fill.date = p.date;
+  if (p.start) fill.start = p.start;
+  if (p.pallets) fill.pallets = p.pallets;
+  if (p.carrier) fill.carrier = matchName(lists?.carriers, p.carrier);
+  if (p.customer) fill.supplier = matchName(lists?.suppliers, p.customer);
+  if (p.rego) fill.rego = p.rego.toUpperCase();
+  if (p.driver) fill.driver = p.driver;
+  if (bay) fill.door = bay.id;
+
+  if (p.picked) {
+    const t = Date.parse(m.receivedDateTime) || now;
+    const what = `Picked: ${p.picked.pallets} pallet${p.picked.pallets === 1 ? '' : 's'} ready to load (pack manifest)`;
+    if (same) {
+      if (same.picked) return { result: `booking ${same.no} was already marked picked`, booking: Number(same.no) };
+      await store.put('appts', same.id, { ...same, pallets: String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
+      return { result: `booking ${same.no} marked picked, ${p.picked.pallets} pallets`, booking: Number(same.no) };
+    }
+  }
+
+  if (same) {
+    const changed = Object.entries(fill).filter(([k, v]) => String(same[k] ?? '') !== String(v)).map(([k]) => k);
+    if (!changed.length) return { result: `no change to booking ${same.no}`, booking: Number(same.no) };
+    const next: Doc = { ...same, ...fill, history: [...((same.history as unknown[]) ?? []), { t: now, what: `Updated from warehouse email: ${changed.join(', ')} ("${subject.slice(0, 80)}")`, by: WHO }] };
+    await store.put('appts', same.id, next);
+    return { result: `updated booking ${same.no} (${changed.join(', ')})`, booking: Number(same.no) };
+  }
+
+  const no = Math.max(300, ...appts.map((a) => Number(a.no) || 0)) + 1;
+  const missing = [!p.ref && 'reference', !p.date && 'date', !p.start && 'time'].filter(Boolean);
+  const notes = [p.notes, missing.length ? `Check this booking: the warehouse email didn't give the ${missing.join(', ')}.` : '', p.picked ? 'Made from the pack manifest (no Pack Job email was found for this order).' : ''].filter(Boolean).join('\n');
+  const appt: Doc = {
+    id,
+    no,
+    ref: p.ref,
+    created: now,
+    task: 'Load',
+    carrier: '',
+    supplier: '',
+    pallets: '',
+    ptype: 'CHEP',
+    date: today,
+    start: '',
+    duration: 60,
+    door: '',
+    driver: '',
+    phone: '',
+    rego: '',
+    trailer: '',
+    notes,
+    status: 'Booked',
+    steps: {},
+    docs: [],
+    pod: null,
+    source: { kind: 'email', from, subject: subject.slice(0, 200), received: m.receivedDateTime },
+    ...fill,
+    history: [{ t: now, what: `Booking created from warehouse email "${subject.slice(0, 80)}"${from ? ' from ' + from : ''}`, by: WHO }],
+  };
+  if (p.picked) {
+    appt.picked = { t: Date.parse(m.receivedDateTime) || now, pallets: p.picked.pallets, items: p.picked.items };
+    (appt.history as unknown[]).push({ t: now, what: `Picked: ${p.picked.pallets} pallets ready to load (pack manifest)`, by: WHO });
+  }
+  await store.put('appts', id, appt);
+  return { result: (p.picked ? 'booked and marked picked' : 'booked') + (missing.length ? `, needs checking (no ${missing.join(', ')})` : ''), booking: no };
+}
+
+// ---------------- Reading the mailbox ----------------
+
+function wanted(m: Mail, s: MailSettings) {
+  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject))) return false;
+  if (s.from) {
+    const f = (m.from?.emailAddress?.address ?? '').toLowerCase();
+    if (!s.from.toLowerCase().split(/[,;\s]+/).filter(Boolean).some((x) => f === x || f.endsWith(x.startsWith('@') ? x : '@' + x))) return false;
+  }
+  return true;
+}
+
+// The spreadsheet attachments of one email, as text.
+async function readSheets(mailbox: string, id: string) {
+  const r = (await graphGet(`users/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(id)}/attachments`)) as { value?: { name?: string; contentBytes?: string; size?: number }[] };
+  return (r.value ?? []).filter((a) => a.contentBytes && /\.(xls|xlsx|csv)$/i.test(a.name ?? '') && (a.size ?? 0) < 5e6).map((a) => Buffer.from(a.contentBytes!, 'base64'));
+}
+
+export async function checkMailbox(store: Store, force = false): Promise<MailStatus | null> {
+  const s = await getMailSettings(store);
+  if (!s.on || !s.mailbox || !hasGraph()) return null;
+  const status = await getMailStatus(store);
+  if (!force && status.lastTry && Date.now() - Date.parse(status.lastTry) < EVERY_MS) return null;
+  const now = new Date().toISOString();
+  await store.setSetting(STATUS_KEY, { ...status, lastTry: now });
+  // First run: only emails from the last day, so turning it on doesn't book a backlog.
+  const since = status.seenUpTo ?? new Date(Date.now() - 864e5).toISOString();
+  const recent = [...(status.recent ?? [])];
+  const done = new Set(status.done ?? []);
+  let seenUpTo = since;
+  try {
+    const q = new URLSearchParams({
+      $filter: `receivedDateTime ge ${since}`,
+      $orderby: 'receivedDateTime asc',
+      $select: 'id,internetMessageId,subject,from,receivedDateTime,body,hasAttachments',
+      $top: '50',
+    });
+    const r = (await graphGet(`users/${encodeURIComponent(s.mailbox)}/mailFolders/inbox/messages?${q}`)) as { value?: Mail[] };
+    for (const m of r.value ?? []) {
+      if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
+      const key = m.internetMessageId || m.id;
+      if (done.has(key) || !wanted(m, s)) continue;
+      done.add(key);
+      try {
+        const sheets = m.hasAttachments ? await readSheets(s.mailbox, m.id) : [];
+        m.sheetText = sheets.map((b) => safeText(b)).join('\n');
+        if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
+        for (const out of await bookFromEmail(m))
+          if (out.result !== 'already booked') recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result, booking: out.booking });
+      } catch (e) {
+        recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
+      }
+    }
+    const next: MailStatus = { lastTry: now, lastOk: now, ok: true, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300) };
+    await store.setSetting(STATUS_KEY, next);
+    return next;
+  } catch (e) {
+    const next: MailStatus = { ...status, lastTry: now, ok: false, error: e instanceof Error ? e.message : String(e), recent: recent.slice(0, 15), done: [...done].slice(-300) };
+    await store.setSetting(STATUS_KEY, next);
+    return next;
+  }
+}
