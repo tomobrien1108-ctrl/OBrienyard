@@ -358,10 +358,10 @@ function readForm(){const j=S.edit;const o=Object.fromEntries(new FormData($('#j
 const clashMsg=j=>{const c=clash(j);return c?`${dock(j.door)?.name} already has booking ${c.no} (${c.carrier}) from ${c.start} to ${endT(c)}.`:''};
 async function saveJob(conf){const j=readForm();const w=$('#fw');
  if(!j.carrier){w.textContent='Add a carrier.';return}
- if(conf){if(!j.start){w.textContent='Pick an arrival time.';return}if(clashMsg(j)){w.textContent=clashMsg(j);return}}
+ if(conf){if(clashMsg(j)){w.textContent=clashMsg(j);return}}
  const old=appt(j.id);let h=j.history||[];
  if(j.isNew)h=[...h,{t:Date.now(),what:j.cloneOf?'Booking created (cloned from #'+j.cloneOf+')':'Booking created',by:me()}];
- if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed '+(dock(j.door)?'for '+dock(j.door).name+' ':'(no bay yet, drag it onto a bay on the Dock timeline) ')+'at '+j.start,by:me()}]}
+ if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed'+(dock(j.door)?' for '+dock(j.door).name:'')+(j.start?' at '+j.start:'')+(dock(j.door)&&j.start?'':' (place it by dragging it onto the Dock timeline)'),by:me()}]}
  else if(old&&old.status!==j.status){h=[...h,{t:Date.now(),what:'Status set to '+j.status,by:me()}];j.delayed=j.status==='Delayed'}
  else if(old&&(old.door!==j.door||old.start!==j.start||old.date!==j.date))h=[...h,{t:Date.now(),what:'Moved to '+(dock(j.door)?.name||'no bay')+' at '+j.start,by:me()}];
  const{isNew,cloneOf,...rest}=j;rest.history=h;try{await put('appts',rest);S.edit=null;location.hash='bookings'}catch(e){w.textContent='Could not save: '+(e.message||e)}}
