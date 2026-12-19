@@ -242,8 +242,34 @@ export function addInductedDriver(lists: Record<string, unknown> | null, rec: Re
   const lic = str(rec.lic, 30);
   const name = str(rec.name, 80);
   if (!lic || !name) return null;
-  const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: str(rec.carrier, 80) ?? '', inducted: Date.now(), site: str(rec.site, 120) ?? '' };
   const base = lists ?? { carriers: [], suppliers: [] };
-  const drivers = Array.isArray(base.drivers) ? (base.drivers as { lic?: string }[]) : [];
-  return { ...base, drivers: [...drivers.filter((d) => d.lic !== lic), clean] };
+  const drivers = Array.isArray(base.drivers) ? (base.drivers as { lic?: string; ind?: string }[]) : [];
+  const had = drivers.find((d) => d.lic === lic);
+  // A driver doing the induction again keeps their induction number.
+  const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: str(rec.carrier, 80) ?? '', inducted: Date.now(), site: str(rec.site, 120) ?? '', ...(had?.ind ? { ind: had.ind } : {}) };
+  return { ...base, drivers: numberInductions([...drivers.filter((d) => d.lic !== lic), clean]).drivers };
+}
+
+// Every inducted driver gets an induction number (IND-0001, IND-0002, ...), in the order they were inducted.
+// Numbers are never reused or changed once given.
+export function numberInductions<T extends Record<string, unknown>>(drivers: T[]) {
+  let top = 0;
+  for (const d of drivers) {
+    const m = /^IND-(\d+)$/.exec(String(d.ind ?? ''));
+    if (m) top = Math.max(top, Number(m[1]));
+  }
+  const missing = drivers.filter((d) => !d.ind).sort((a, b) => Number(a.inducted ?? 0) - Number(b.inducted ?? 0));
+  if (!missing.length) return { drivers, changed: false };
+  const give = new Map(missing.map((d) => [d, 'IND-' + String(++top).padStart(4, '0')]));
+  return { drivers: drivers.map((d) => (give.has(d) ? { ...d, ind: give.get(d) } : d)), changed: true };
+}
+
+// Give numbers to drivers inducted before induction numbers existed. Saves only when something changed.
+export async function ensureInductionNumbers(store: Store, lists: Record<string, unknown> | null) {
+  if (!lists || !Array.isArray(lists.drivers)) return lists;
+  const r = numberInductions(lists.drivers as Record<string, unknown>[]);
+  if (!r.changed) return lists;
+  const next = { ...lists, drivers: r.drivers };
+  await store.put('settings', 'docklists', { ...next, id: 'docklists' });
+  return next;
 }
