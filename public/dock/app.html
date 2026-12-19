@@ -871,8 +871,6 @@ async function bookingPdf(j){const PW=1241,PH=1754,M=80,pages=[];let c,x,y;
   if(f.sheetAt){const no=(CHK[kind(j)]||[]).filter(([k])=>(f.sheet||{})[k]==='No');out.push((kind(j)==='in'?'Inbound':'Outbound')+' check sheet: '+(no.length?no.length+' issue'+(no.length>1?'s':''):'all OK')+(f.seal?' · seal '+f.seal:''));no.forEach(n=>out.push('✗ '+n[1]))}
   if(f.comments)out.push(String(f.comments));
   out.flatMap(t=>lines(t,PW-2*M,22)).forEach(l=>{room(32);font(22);x.fillText(l,M,y);y+=32})}
- const H=[...(j.history||[])].sort((a,b)=>a.t-b.t);if(H.length){head('History');
-  H.forEach(h=>{const L=lines(h.what,PW-2*M-420,22);room(L.length*30+12);font(20);x.fillStyle='#555';x.fillText(dhm(h.t),M,y);x.fillStyle='#000';L.forEach((l,i)=>{font(22,i===0);x.fillText(l,M+190,y+i*30)});font(18);x.fillStyle='#666';x.textAlign='right';x.fillText(String(h.by||''),PW-M,y+2);x.textAlign='left';x.fillStyle='#000';y+=L.length*30+12})}
  foot();
  const jp=[];for(const p of pages)jp.push(await canvasJpeg(p));return pdfFromJpegs(jp)}
 const bookingName=j=>`Dock booking ${j.no}${j.date?' - '+j.date:''}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
