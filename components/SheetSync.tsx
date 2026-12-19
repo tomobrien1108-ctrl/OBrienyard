@@ -91,18 +91,18 @@ export default function SheetSync({ kind = 'containers', onClose, onDone }: { ki
         <h2>{bunker ? 'Bunker daily sheet' : 'Containers sheet'}</h2>
         {link && (
           <div style={{ borderBottom: '2px solid var(--line)', paddingBottom: 12, marginBottom: 12 }}>
-            <label>Automatic from OneDrive</label>
+            <label>Automatic from OneDrive or Google Sheets</label>
             {link.linked ? (
               <p className="lp" style={{ fontSize: 15, margin: '4px 0' }}>
                 {bunker ? "The board copies where containers sit from the latest day's tab every 10 minutes while it's open. The sheet wins over moves made on the board." : "The board reads the sheet every 10 minutes while it's open."}
                 {link.status?.lastOk && <> Last read {fmtDateTime(link.status.lastOk)}{link.status.bunker ? ` (tab ${link.status.bunker.tab}): ${link.status.bunker.found} found, ${link.status.bunker.placed + link.status.bunker.added} placed${link.status.bunker.toPlace ? `, ${link.status.bunker.toPlace} to place` : ''}.` : link.status.summary ? `: ${link.status.summary.added} added, ${link.status.summary.moved} moved along, ${link.status.summary.updated} updated.` : '.'}</>}
               </p>
             ) : (
-              <p className="lp" style={{ fontSize: 15, margin: '4px 0' }}>Not set up yet.{link.canEdit ? ' Paste the OneDrive share link below.' : ' A manager can set it up.'}</p>
+              <p className="lp" style={{ fontSize: 15, margin: '4px 0' }}>Not set up yet.{link.canEdit ? ' Paste the OneDrive or Google Sheets link below.' : ' A manager can set it up.'}</p>
             )}
             {link.status && link.status.ok === false && <p className="err">Last try {link.status.lastTry ? fmtDateTime(link.status.lastTry) : ''}: {link.status.error}</p>}
             {link.canEdit && (
-              <input className="inp" style={{ width: '100%', textTransform: 'none', fontSize: 15, fontWeight: 400, letterSpacing: 0 }} placeholder="https://…sharepoint.com/…" value={linkInput} onChange={(e) => setLinkInput(e.target.value)} />
+              <input className="inp" style={{ width: '100%', textTransform: 'none', fontSize: 15, fontWeight: 400, letterSpacing: 0 }} placeholder="https://…sharepoint.com/… or https://docs.google.com/spreadsheets/…" value={linkInput} onChange={(e) => setLinkInput(e.target.value)} />
             )}
             <p className="err" role="alert">{linkErr}</p>
             <div className="seg">
