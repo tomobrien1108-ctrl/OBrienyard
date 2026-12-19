@@ -179,6 +179,7 @@ export async function setDriverPin(d: Doc, pin: string) {
   d.pinHash = await bcrypt.hash(pin, 10);
   d.fails = 0;
   d.lockedUntil = 0;
+  d.locks = 0;
 }
 
 export async function checkDriverPin(d: Doc, pin: string): Promise<'ok' | 'wrong' | 'locked' | 'nopin'> {
@@ -186,12 +187,16 @@ export async function checkDriverPin(d: Doc, pin: string): Promise<'ok' | 'wrong
   if (Number(d.lockedUntil) > Date.now()) return 'locked';
   const good = await bcrypt.compare(pin, d.pinHash).catch(() => false);
   if (good) {
-    if (d.fails || d.lockedUntil) await truckStore().put('tdriver', d.id, { ...d, fails: 0, lockedUntil: 0 });
+    if (d.fails || d.lockedUntil || d.locks) await truckStore().put('tdriver', d.id, { ...d, fails: 0, locks: 0, lockedUntil: 0 });
     return 'ok';
   }
   const fails = (Number(d.fails) || 0) + 1;
   const locked = fails >= MAX_FAILS;
-  await truckStore().put('tdriver', d.id, { ...d, fails: locked ? 0 : fails, lockedUntil: locked ? Date.now() + LOCK_MINUTES * 60e3 : 0 });
+  // Each lock in a row lasts twice as long (15 min, 30, an hour… up to a day), so nobody can guess
+  // a 4-number PIN by trying all day. A right PIN resets it.
+  const locks = (Number(d.locks) || 0) + (locked ? 1 : 0);
+  const mins = Math.min(LOCK_MINUTES * 2 ** Math.max(0, locks - 1), 24 * 60);
+  await truckStore().put('tdriver', d.id, { ...d, fails: locked ? 0 : fails, locks, lockedUntil: locked ? Date.now() + mins * 60e3 : 0 });
   return locked ? 'locked' : 'wrong';
 }
 

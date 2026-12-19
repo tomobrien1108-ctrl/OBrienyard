@@ -10,8 +10,10 @@ export type DockRole = (typeof DOCK_ROLES)[number];
 export const isDockRole = (r: unknown): r is DockRole => typeof r === 'string' && (DOCK_ROLES as readonly string[]).includes(r);
 
 // The yard board and the Driver portal are separate from the dock app. Managers / Super users always get both.
-export const yardOK = (s: { is_admin?: boolean; yard_access?: boolean | null }) => !!s.is_admin || s.yard_access !== false;
-export const portalOK = (s: { is_admin?: boolean; portal_access?: boolean | null }) => !!s.is_admin || s.portal_access !== false;
+// Forklift view never gets either: their PIN only opens the Forklift screen, even if someone calls the server directly.
+type Who = { is_admin?: boolean; dock_role?: string | null };
+export const yardOK = (s: Who & { yard_access?: boolean | null }) => !!s.is_admin || (dockRoleOf(s) !== 'forklift' && s.yard_access !== false);
+export const portalOK = (s: Who & { portal_access?: boolean | null }) => !!s.is_admin || (dockRoleOf(s) !== 'forklift' && s.portal_access !== false);
 
 export function dockRoleOf(s: { is_admin?: boolean; dock_role?: string | null }): DockRole {
   if (s.is_admin) return 'super';
