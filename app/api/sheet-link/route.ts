@@ -3,11 +3,12 @@ import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
 import { autoSync, getSheetStatus, getSheetUrl, setSheetUrl, sheetKind } from '@/lib/sheet-auto';
 import { serverError } from '@/lib/api-error';
+import { isGoogleLink } from '@/lib/google';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-// The OneDrive link for automatic updates. Anyone who can move containers can see the status and
+// The OneDrive or Google Sheets link for automatic updates. Anyone who can move containers can see the status and
 // press "Check now"; only a manager can change the link.
 export async function GET(req: Request) {
   try {
@@ -33,8 +34,8 @@ export async function POST(req: Request) {
     if (b && 'url' in b) {
       if (!session.isAdmin) return NextResponse.json({ error: 'Only a manager can change the link.' }, { status: 403 });
       const url = b.url ? String(b.url).trim() : null;
-      if (url && !/^https:\/\/([a-z0-9-]+\.)*(sharepoint\.com|1drv\.ms|onedrive\.live\.com)\//i.test(url) && !/^drives\/[^/\s]+\/items\/[^/\s]+$/.test(url))
-        return NextResponse.json({ error: 'That doesn\'t look like a OneDrive or SharePoint link.' }, { status: 400 });
+      if (url && !/^https:\/\/([a-z0-9-]+\.)*(sharepoint\.com|1drv\.ms|onedrive\.live\.com)\//i.test(url) && !isGoogleLink(url) && !/^drives\/[^/\s]+\/items\/[^/\s]+$/.test(url))
+        return NextResponse.json({ error: 'That doesn\'t look like a OneDrive, SharePoint or Google Sheets link.' }, { status: 400 });
       await setSheetUrl(store, url, kind);
       if (!url) return NextResponse.json({ linked: false, status: await getSheetStatus(store, kind) });
     }

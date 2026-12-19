@@ -4,8 +4,9 @@ import { parseSheet, planSync } from './sheet';
 import { parseBunker, planBunker } from './bunker';
 import { todayISO } from './days';
 import { graphDownload, hasGraph } from './graph';
+import { googleDownload, isGoogleLink } from './google';
 
-// Reads the containers workbook straight from a OneDrive/SharePoint share link.
+// Reads the containers workbook straight from a OneDrive/SharePoint share link, or a Google Sheets link.
 // The link must allow viewing without signing in ("Anyone with the link can view").
 
 export type SheetStatus = { lastTry?: string; lastOk?: string; ok?: boolean; error?: string; summary?: { added: number; moved: number; updated: number; completeStillOnBoard: number };
@@ -29,6 +30,8 @@ export function downloadCandidates(link: string): string[] {
 }
 
 export async function downloadSheet(link: string): Promise<Buffer> {
+  // Google Sheets: read through the board's Google service account, so the sheet can stay company-only.
+  if (isGoogleLink(link)) return googleDownload(link);
   // With the company's Microsoft app set up, read through Microsoft Graph (no public link needed).
   if (hasGraph()) {
     const buf = await graphDownload(link);
