@@ -357,7 +357,7 @@ const late=b=>(b.status==='Booked'||b.status==='Confirmed')&&b.date===today()&&b
 const alert0=e=>{const x=$('#fkerr');if(x)x.textContent='Photo did not upload: '+(e.message||e)};
 const lbl=s=>s==='At Door'?'At Bay':s;
 const picked=b=>b&&b.picked&&!['In Progress','Completed','Cancelled','No-show'].includes(b.status);
-const badge=(s,b)=>`<span class="badge ${sc(s)}">${esc(lbl(s))}</span>${b&&late(b)?' <span class="badge s-Delayed">Late</span>':''}${picked(b)?` <span class="badge s-InProgress" title="Picked ${esc(dhm(b.picked.t))}${b.picked.pallets?', '+esc(b.picked.pallets)+' pallets':''}">Picked, ready to load</span>`:''}`;
+const badge=(s,b)=>`<span class="badge ${sc(s)}">${esc(lbl(s))}</span>${b&&late(b)?' <span class="badge s-Delayed">Late</span>':''}${b&&b.rolled&&b.rolled.from&&b.date>b.rolled.from&&!['Completed','Cancelled','No-show'].includes(s)?` <span class="badge" title="Not started on ${esc(dmy(b.rolled.from))}, so it rolled over to the next day">Rolled from ${esc(dmy(b.rolled.from).slice(0,5))}</span>`:''}${picked(b)?` <span class="badge s-InProgress" title="Picked ${esc(dhm(b.picked.t))}${b.picked.pallets?', '+esc(b.picked.pallets)+' pallets':''}">Picked, ready to load</span>`:''}`;
 const task=t=>`<span class="task t-${esc(String(t).replace('-',''))}"><i></i>${esc(t)}</span>`;
 const endT=j=>toT(toM(j.start)+Number(j.duration||60));
 const nextNo=()=>Math.max(300,...S.appts.map(j=>Number(j.no)||0))+1;
@@ -465,7 +465,7 @@ async function recSync(only){if(recBusy||S.mode==='loading')return 0;recBusy=tru
    for(const j of S.appts.filter(x=>x.rec===r.id&&recFree(x))){
     if(!want.includes(j.recDate||j.date)){await del('appts',j.id);continue}
     if(RECF.some(k=>String(j[k]??'')!==String(f[k]??''))){const n={...j,...f};n.status=n.door&&n.start&&!clash(n)?'Confirmed':'Booked';n.history=hist(j,'Updated to match recurring booking '+r.name,'Recurring');await put('appts',n)}}
-   for(const d of want){if(S.appts.some(x=>x.rec===r.id&&(x.recDate||x.date)===d))continue;
+   for(const d of want){if(S.appts.some(x=>x.rec===r.id&&((x.recDate||x.date)===d||(x.rolled&&x.date===d&&!['Cancelled','No-show'].includes(x.status)))))continue; // a booking rolled onto this day stands in for it
     if(d===today()&&r.start&&toM(r.start)<=nowM())continue; // that slot has already gone today
     const b={id:'r'+r.id+'_'+d.replace(/-/g,''),no:nextNo(),created:Date.now(),...f,date:d,steps:{},docs:[],pod:null,rec:r.id,recDate:d};
     const c=b.door&&b.start?clash({...b,status:'Booked'}):null;b.status=b.door&&b.start&&!c?'Confirmed':'Booked';

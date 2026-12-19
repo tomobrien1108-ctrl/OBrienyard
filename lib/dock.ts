@@ -289,6 +289,96 @@ export async function autoArchive(settings: Settings, force = false) {
   return { before, moved };
 }
 
+// ---- Roll-over ----
+// Just after midnight (Sydney), bookings from the last few days that nobody started or finished move to today:
+// same booking number, time and bay, with a line in their history. They keep rolling each day until they are
+// started, completed, cancelled or marked no-show. "Started" means In Progress; a truck that arrived or was
+// called to its bay but never started still rolls, so it doesn't drop off today's timeline.
+export const ROLL_STATUSES = ['Requested', 'Booked', 'Confirmed', 'Delayed', 'Arrived', 'At Door'];
+// If the app wasn't opened for a while, look back at most this many days (older ones are left where they are).
+const ROLL_MAX_DAYS = 7;
+const ROLL_KEY = 'dock-rollover';
+const DONE = ['Cancelled', 'No-show'];
+
+const addDays = (d: string, n: number) => {
+  const t = new Date(d + 'T00:00:00Z');
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
+const mins = (t: unknown) => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(t ?? ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+const dmy = (d: string) => d.split('-').reverse().join('/');
+// Another live booking on the same bay at an overlapping time that day.
+function clashes(j: Doc, day: Doc[]) {
+  const s = mins(j.start);
+  if (!j.door || s == null) return null;
+  const e = s + (Number(j.duration) || 60);
+  return (
+    day.find((o) => {
+      const os = mins(o.start);
+      return o.id !== j.id && o.door === j.door && os != null && !DONE.includes(String(o.status)) && os < e && os + (Number(o.duration) || 60) > s;
+    }) ?? null
+  );
+}
+
+// What a booking dated before today becomes when it rolls to today, or null if it stays where it is.
+// Pure (no database), so it can be checked on its own. `day` is today's bookings, including ones already rolled this run.
+export function rollOne(j: Doc, today: string, day: Doc[], now = Date.now()): Doc | null {
+  const status = String(j.status ?? '');
+  const steps = (j.steps ?? {}) as Record<string, unknown>;
+  if (!ROLL_STATUSES.includes(status) || steps.loading || steps.signed) return null;
+  if (!j.date || String(j.date) >= today) return null;
+  // A recurring booking whose series already has a booking today: today's one is the next visit, so don't make two.
+  if (j.rec && day.some((o) => o.rec === j.rec && !DONE.includes(String(o.status)))) return null;
+  const n: Doc = { ...j, date: today, delayed: false, rolled: { from: j.rolled ? (j.rolled as { from: string }).from : j.date, t: now, times: (Number((j.rolled as { times?: number } | undefined)?.times) || 0) + 1 } };
+  if (status === 'Delayed') n.status = 'Confirmed';
+  // Recurring bookings: remember the day it was made for (so the series doesn't make it again) and stop the series changing it.
+  if (j.rec) {
+    n.recDate = j.recDate ?? j.date;
+    n.recEdited = true;
+  }
+  const c = clashes(n, day);
+  let what = `Rolled over from ${dmy(String(j.date))} (not started)`;
+  if (c) {
+    n.door = '';
+    if (n.status === 'Confirmed') n.status = 'Booked';
+    what += `. Its bay was taken by #${c.no} at that time, so it is waiting in Unallocated`;
+  }
+  n.history = [...((j.history as unknown[]) ?? []), { t: now, what, by: 'Roll-over' }];
+  return n;
+}
+
+export async function autoRollover(settings: Settings, force = false) {
+  const today = dayOffset(0);
+  const last = await settings.getSetting<{ day?: string; rolled?: number; total?: number }>(ROLL_KEY);
+  if (!force && last?.day === today) return null;
+  // Claim today first, so two devices polling at once don't both roll.
+  await settings.setSetting(ROLL_KEY, { ...last, day: today });
+  const yesterday = addDays(today, -1);
+  const oldest = addDays(today, -ROLL_MAX_DAYS);
+  // From the last day it ran (those bookings were "today" then), or just yesterday the first time it runs.
+  const from = last?.day && last.day < today ? (last.day > oldest ? last.day : oldest) : yesterday;
+  const store = dockStore();
+  const [past, cur] = await Promise.all([store.window(from, yesterday), store.window(today, today)]);
+  const day = [...cur.appts];
+  const todo = past.appts
+    .filter((j) => ROLL_STATUSES.includes(String(j.status ?? '')))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.start ?? '99').localeCompare(String(b.start ?? '99')) || (Number(a.no) || 0) - (Number(b.no) || 0));
+  let rolled = 0;
+  for (const j of todo) {
+    const n = rollOne(j, today, day);
+    if (!n) continue;
+    await store.put('appts', j.id, n);
+    day.push(n);
+    rolled++;
+  }
+  await settings.setSetting(ROLL_KEY, { day: today, from, rolled, total: (last?.total ?? 0) + rolled, at: new Date().toISOString() });
+  if (rolled) console.log(`[dock rollover] moved ${rolled} unfinished bookings to ${today}`);
+  return { day: today, rolled };
+}
+
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
   const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'status', 'steps', 'delayed', 'pod', 'lic'];
