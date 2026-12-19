@@ -198,6 +198,46 @@ html.light .unal{border-color:#b9c1c9}
 html.light .ghl{background:#16191dee}
 html.light .jb.gh{box-shadow:0 10px 28px #10182840}
 @media(max-width:640px){html.light .phone{background:none;box-shadow:none}}
+
+/* Our own look (Dec 2026): top menu bar, soft status pills, number-plate regos, tinted timeline cards */
+.jb{background:var(--c,#555)}
+.lane{background-size:var(--hw,calc(100%/12)) 100%}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.plate{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:13px;background:#fffbe6;color:#16191d;border:1.5px solid #16191d;border-radius:4px;padding:1px 6px;letter-spacing:.04em;white-space:nowrap}
+tr[data-row]{cursor:pointer}
+.btn.chev{font-size:22px;line-height:1;color:var(--mute);min-width:36px}
+.hrs span:first-child{transform:none;padding-left:6px}
+html.light .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+html.light aside{position:sticky;top:0;z-index:30;height:auto;max-height:none;flex-direction:row;align-items:center;gap:2px;padding:0 clamp(12px,2.5vw,28px);background:#0f2a44;border:0;overflow-x:auto;overflow-y:hidden}
+html.light aside::before{content:"";order:1;flex:1 0 12px}
+html.light aside>*{order:2}html.light aside>.logo,html.light aside>a[data-scr]{order:0}
+html.light aside .logo{flex:none;padding:0 18px 0 0;margin:0;width:auto;height:auto;overflow:visible}
+html.light aside .logo img{content:url(/logo.svg);height:30px;width:auto;max-width:none}
+html.light aside a{flex:none;min-height:60px;padding:0 12px;border-radius:0;color:#c3d3e2;white-space:nowrap}
+html.light aside a:hover{color:#ffffff}
+html.light aside a svg{display:none}
+html.light aside a[aria-current]{background:none;color:#ffffff;box-shadow:inset 0 -3px #66ccff}
+html.light aside .me{margin:0 0 0 12px;color:#c3d3e2;flex:none;white-space:nowrap}
+html.light aside .me .note{display:none}html.light aside #obme b{margin:0!important;color:#ffffff}
+html.light aside #mebox{display:flex;align-items:center;gap:8px}html.light aside #mebox input{margin:0;width:150px;min-height:34px}
+html.light aside #obstat{color:#c3d3e2;margin:0 0 0 12px;font-size:12px}
+html.light aside #srvout{margin:0 0 0 12px!important;background:transparent;color:#ffffff;border-color:#ffffff55;box-shadow:none}
+@media(max-width:900px){html.light aside a{min-height:52px;padding:0 10px}html.light aside .logo img{height:24px}}
+html.light .count{border-left:0;padding:2px 10px;margin-left:10px;background:#e5eef5;color:#1f4f72;border-radius:999px;font-size:15px;font-weight:700;vertical-align:middle}
+html.light .badge{--sc:#6b7480;background:color-mix(in srgb,var(--sc) 14%,#fff);color:color-mix(in srgb,var(--sc) 72%,#000);border:0;border-radius:999px;padding:3px 10px 3px 8px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+html.light .badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sc)}
+html.light .s-Confirmed,html.light .s-Allocated{--sc:#2f6fde}html.light .s-Arrived,html.light .s-DriverAccepted{--sc:#c98f12}html.light .s-AtDoor,html.light .s-OnSite{--sc:#e06a2b}
+html.light .s-InProgress{--sc:#2e9e4f}html.light .s-Delayed{--sc:#d2403a}html.light .s-Completed{--sc:#1f7a3c}html.light .s-Noshow{--sc:#8e2b27}html.light .s-Cancelled{--sc:#8a929b}
+html.light table thead tr:first-child th{text-transform:uppercase;font-size:11.5px;letter-spacing:.08em}
+html.light .jb{background:color-mix(in srgb,var(--c,#555) 13%,#fff);color:#16191d;border:1px solid color-mix(in srgb,var(--c,#555) 45%,#fff);border-top:4px solid var(--c,#555);border-radius:8px;box-shadow:0 1px 2px #10182814}
+html.light .jb b{color:color-mix(in srgb,var(--c,#555) 70%,#000)}html.light .jb span{opacity:1;color:#3c454f}
+html.light .jb:hover{filter:brightness(.97)}
+html.light .lane{background-image:linear-gradient(to right,#f1f5f8 50%,transparent 50%)}
+html.light .tl{min-width:1100px;border-radius:14px}
+html.light .who b{font-weight:800}
+html.light .nowl{background:#1f6fa8}html.light .nowt{background:#1f6fa8;font-weight:700;white-space:nowrap}
+html.light .stats span{background:#ffffff;border:1px solid var(--line);border-radius:999px;padding:4px 12px 4px 6px;display:inline-flex;align-items:center;gap:4px}
+html.light .stats b{font-size:15px;background:#e5eef5;border-radius:999px;min-width:24px;text-align:center;padding:1px 6px;margin:0}
 </style>
 </head>
 <body>
@@ -267,6 +307,8 @@ const toT=m=>pad(Math.floor(m/60)%24)+':'+pad(m%60);
 const hm=ts=>new Date(ts).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit',hour12:false});
 const dhm=ts=>new Date(ts).toLocaleDateString('en-AU',{day:'2-digit',month:'2-digit'})+' '+hm(ts);
 const nowM=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
+const ampm=m=>{const h=Math.floor(m/60)%24;return(h%12||12)+(h<12?'am':'pm')};
+const greet=()=>{const h=new Date().getHours();return h>=5&&h<12?'Good morning':h>=12&&h<17?'Good afternoon':'Good evening'};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const sc=s=>'s-'+String(s).replace(/[\s-]/g,'');
 const STAT=['Booked','Confirmed','Arrived','At Door','In Progress','Delayed','Completed','No-show','Cancelled'];
@@ -318,7 +360,7 @@ const nextNo=()=>Math.max(300,...S.appts.map(j=>Number(j.no)||0))+1;
 const okUrl=u=>/^(\/_blob\/|https:\/\/|\/api\/dock\/files\/)/.test(String(u||''));
 function clash(j){if(!j.door||!j.start||['Cancelled','No-show'].includes(j.status))return null;const s=toM(j.start),e=s+Number(j.duration);return S.appts.find(o=>o.id!==j.id&&o.door===j.door&&o.date===j.date&&o.start&&!['Cancelled','No-show'].includes(o.status)&&toM(o.start)<e&&toM(o.start)+Number(o.duration)>s)}
 function statusFrom(j){const s=j.steps||{};if(['Cancelled','No-show','Completed'].includes(j.status))return j.status;if(s.signed||(s.loaded&&j.fk&&j.fk.sheetAt))return'Completed';if(j.delayed&&!s.arrived)return'Delayed';if(s.loading)return'In Progress';if(s.called)return'At Door';if(s.arrived)return'Arrived';return j.status==='Delayed'?'Confirmed':j.status}
-const icon='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+
 async function upd(j,patch,what,by){const n={...j,...patch};n.status=statusFrom(n);n.history=hist(j,what,by);await put('appts',n);return n}
 
 /* ---------- bookings overview ---------- */
@@ -334,8 +376,8 @@ function vBookings(){
  return`<div class="bar"><h2>Bookings<span class="count">${L.length}</span></h2><button class="btn o" data-a="new">+ New booking</button></div>
  <div class="bar"><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><input type="date" id="bdate" value="${S.date}" style="width:auto;min-height:34px" ${S.all?'disabled':''}><button class="btn sm" data-a="next" aria-label="Next day">›</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="all" aria-pressed="${S.all}">All dates</button>
  <input id="q" placeholder="Search booking, carrier, rego, PO…" value="${esc(S.q)}" style="max-width:300px;min-height:34px"></div>
- <div class="panel" style="padding:4px 6px"><div class="scroll"><table><thead><tr><th>Booking</th><th>Status</th><th>Arrival</th><th>Bay</th><th>Carrier</th><th>Task</th><th>Supplier / customer</th><th>Rego</th><th>Pallets</th><th>Actions</th></tr>
- <tr class="cfr"><th>${txt('no','booking or PO','No. / PO')}</th><th><select id="fs" class="${S.fs?'on':''}" aria-label="Filter by status"><option value="">All</option>${[...STAT,'Late','Picked'].map(s=>`<option value="${s}" ${s===S.fs?'selected':''}>${s==='Picked'?'Picked, ready to load':lbl(s)}</option>`).join('')}</select></th><th>${txt('arr','arrival','Date or time')}</th><th>${opts('bay','bay',uniq(day.map(bayN)))}</th><th>${opts('carrier','carrier',uniq(day.map(j=>j.carrier)))}</th><th>${opts('task','task',uniq(day.map(j=>j.task)))}</th><th>${opts('supplier','supplier or customer',uniq(day.map(j=>j.supplier)))}</th><th>${txt('rego','rego','Rego')}</th><th>${opts('pt','pallet type',uniq(day.map(j=>j.ptype)))}</th><th>${(S.fs||Object.values(F).some(Boolean))?'<button class="btn sm" data-a="cfclear">Clear filters</button>':''}</th></tr></thead><tbody>${P.map(j=>{const d=dock(j.door);return`<tr><td class="num"><b>${esc(j.no)}</b><br><small class="note">${esc(j.ref)}</small></td><td>${badge(j.status,j)}</td><td class="num">${j.start?esc(dmy(j.date))+'<br>'+esc(j.start)+' - '+esc(endT(j)):'-'}</td><td><b>${esc(d?d.name:'-')}</b></td><td>${esc(j.carrier)}${j.driver?`<br><small class="note">${esc(j.driver)}</small>`:''}</td><td>${task(j.task)}</td><td>${esc(j.supplier||'-')}</td><td class="num">${esc(j.rego||'-')}</td><td class="num">${esc(j.pallets||0)}${j.ptype?' <small class="note">'+esc(j.ptype)+'</small>':''}</td><td>${next(j)}<button class="btn sm ghost" data-open="${esc(j.id)}" aria-label="Open booking ${esc(j.no)}">${icon}</button></td></tr>`}).join('')}</tbody></table></div>${P.length?'':`<div class="empty" style="margin:10px">${day.length?'No bookings match these filters. <button class="btn sm" data-a="cfclear">Clear filters</button>':'No bookings for this day. Pick another date, All dates, or make a new booking.'}</div>`}
+ <div class="panel" style="padding:4px 6px"><div class="scroll"><table><thead><tr><th>Booking</th><th>Status</th><th>Arrival</th><th>Bay</th><th>Carrier</th><th>Task</th><th>Supplier / customer</th><th>Rego</th><th>Pallets</th><th><span class="sr">Actions</span></th></tr>
+ <tr class="cfr"><th>${txt('no','booking or PO','No. / PO')}</th><th><select id="fs" class="${S.fs?'on':''}" aria-label="Filter by status"><option value="">All</option>${[...STAT,'Late','Picked'].map(s=>`<option value="${s}" ${s===S.fs?'selected':''}>${s==='Picked'?'Picked, ready to load':lbl(s)}</option>`).join('')}</select></th><th>${txt('arr','arrival','Date or time')}</th><th>${opts('bay','bay',uniq(day.map(bayN)))}</th><th>${opts('carrier','carrier',uniq(day.map(j=>j.carrier)))}</th><th>${opts('task','task',uniq(day.map(j=>j.task)))}</th><th>${opts('supplier','supplier or customer',uniq(day.map(j=>j.supplier)))}</th><th>${txt('rego','rego','Rego')}</th><th>${opts('pt','pallet type',uniq(day.map(j=>j.ptype)))}</th><th>${(S.fs||Object.values(F).some(Boolean))?'<button class="btn sm" data-a="cfclear">Clear filters</button>':''}</th></tr></thead><tbody>${P.map(j=>{const d=dock(j.door);return`<tr data-row="${esc(j.id)}"><td class="num"><b>${esc(j.no)}</b><br><small class="note">${esc(j.ref)}</small></td><td>${badge(j.status,j)}</td><td class="num">${j.start?esc(dmy(j.date))+'<br>'+esc(j.start)+' - '+esc(endT(j)):'-'}</td><td><b>${esc(d?d.name:'-')}</b></td><td>${esc(j.carrier)}${j.driver?`<br><small class="note">${esc(j.driver)}</small>`:''}</td><td>${task(j.task)}</td><td>${esc(j.supplier||'-')}</td><td>${j.rego?`<span class="plate">${esc(j.rego)}</span>`:'-'}</td><td class="num">${esc(j.pallets||0)}${j.ptype?' <small class="note">'+esc(j.ptype)+'</small>':''}</td><td>${next(j)}<button class="btn sm ghost chev" data-open="${esc(j.id)}" aria-label="Open booking ${esc(j.no)}">›</button></td></tr>`}).join('')}</tbody></table></div>${P.length?'':`<div class="empty" style="margin:10px">${day.length?'No bookings match these filters. <button class="btn sm" data-a="cfclear">Clear filters</button>':'No bookings for this day. Pick another date, All dates, or make a new booking.'}</div>`}
  <div class="pager"><span>Showing ${L.length?S.page*per+1:0} to ${S.page*per+P.length} of ${L.length} bookings</span><span>${pages>1?Array.from({length:pages},(_,i)=>`<button class="btn sm" data-pg="${i}" aria-pressed="${i===S.page}">${i+1}</button>`).join(' '):''}</span></div></div>`}
 
 /* ---------- booking form ---------- */
@@ -414,18 +456,20 @@ function tlVert(rows,L,q,isT){const PX=2;const H=S.lists.hours||{from:'06:00',to
  let a=Math.floor(toM(H.from)/60)*60,b=Math.ceil(toM(H.to)/60)*60;L.forEach(j=>{a=Math.min(a,Math.floor(toM(j.start)/60)*60);b=Math.max(b,Math.ceil((toM(j.start)+Number(j.duration||60))/60)*60)});b=Math.min(Math.max(b,a+60),1440);
  const y=m=>((m-a)*PX)+'px';const n=rows.length;const hrs=[];for(let m=a;m<b;m+=60)hrs.push(m);const nm=nowM();
  return`<div class="scroll tvs"><div class="tv" style="--n:${n}"><div class="tvh"><div class="tvx"></div>${rows.map(r=>`<div class="who"><b>${esc(r.d.name)}</b>${r.d.id?opSel(r.d):''}</div>`).join('')}</div>
- <div class="tvb" data-a0="${a}" style="height:${(b-a)*PX}px"><div class="tvt">${hrs.map(m=>`<span style="top:${y(m)}">${toT(m)}</span>`).join('')}</div>${rows.map(r=>`<div class="tvc" data-dk="${esc(r.d.id||'')}">${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="top:${y(toM(j.start))};height:calc(${Number(j.duration||60)*PX}px - 3px);background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div>`).join('')}${isT&&nm>=a&&nm<=b?`<div class="nowv" style="top:${y(nm)}"><span class="nowt">${toT(nm)}</span></div>`:''}</div></div></div>`}
+ <div class="tvb" data-a0="${a}" style="height:${(b-a)*PX}px"><div class="tvt">${hrs.map(m=>`<span style="top:${y(m)}">${toT(m)}</span>`).join('')}</div>${rows.map(r=>`<div class="tvc" data-dk="${esc(r.d.id||'')}">${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="top:${y(toM(j.start))};height:calc(${Number(j.duration||60)*PX}px - 3px);--c:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div>`).join('')}${isT&&nm>=a&&nm<=b?`<div class="nowv" style="top:${y(nm)}"><span class="nowt">${toT(nm)}</span></div>`:''}</div></div></div>`}
 function vTimeline(){
  const L=S.appts.filter(j=>j.date===S.date&&j.start&&!['Cancelled'].includes(j.status));const q=S.tq.toLowerCase();
  const rows=doors().map(d=>({d,js:L.filter(j=>j.door===d.id)}));
  const U=S.appts.filter(j=>j.date===S.date&&(!j.start||!dock(j.door))&&!['Cancelled','Completed','No-show'].includes(j.status)).sort((x,y)=>(x.start||'99').localeCompare(y.start||'99')||(Number(x.no)||0)-(Number(y.no)||0));
- const tray=`<div class="unal${U.length?'':' emp'}" data-dk="" data-tray="1"><h3>${U.length?`Unallocated · ${U.length} booking${U.length===1?'':'s'} with no bay or time yet. Drag one onto a bay.`:'Unallocated · drop a booking here to take it off its bay'}</h3><div class="uw">${U.map(j=>`<button class="jb ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier||'No carrier')}</span><span class="num">${j.start?esc(j.start)+' · ':''}${Number(j.duration||60)} min${dock(j.door)?'':' · no bay'}</span></button>`).join('')}</div></div>`;
- const pc=m=>(m/1440*100).toFixed(3)+'%';const isT=S.date===today();
+ const tray=`<div class="unal${U.length?'':' emp'}" data-dk="" data-tray="1"><h3>${U.length?`Unallocated · ${U.length} booking${U.length===1?'':'s'} with no bay or time yet. Drag one onto a bay.`:'Unallocated · drop a booking here to take it off its bay'}</h3><div class="uw">${U.map(j=>`<button class="jb ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="--c:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier||'No carrier')}</span><span class="num">${j.start?esc(j.start)+' · ':''}${Number(j.duration||60)} min${dock(j.door)?'':' · no bay'}</span></button>`).join('')}</div></div>`;
+ const isT=S.date===today();const SH=S.lists.hours||{from:'06:00',to:'18:00'};
+ let a=Math.floor(toM(SH.from)/60)*60,b=Math.ceil(toM(SH.to)/60)*60;L.forEach(j=>{a=Math.min(a,Math.floor(toM(j.start)/60)*60);b=Math.max(b,Math.ceil((toM(j.start)+Number(j.duration||60))/60)*60)});b=Math.min(Math.max(b,a+60),1440);
+ const span=b-a,pc=m=>((m-a)/span*100).toFixed(3)+'%',nm=nowM(),hrs=[];for(let m=a;m<b;m+=60)hrs.push(m);
  return`<div class="bar"><h2>${esc(longD(S.date))}</h2><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="next" aria-label="Next day">›</button><input type="date" id="tdate" value="${S.date}" style="width:auto;min-height:34px"><input id="tq" placeholder="Search booking, carrier, rego…" value="${esc(S.tq)}" style="max-width:240px;min-height:34px"><span class="seg" role="group" aria-label="Timeline layout"><button class="btn sm${S.tlv?'':' on'}" data-a="tlh" aria-pressed="${!S.tlv}">Horizontal</button><button class="btn sm${S.tlv?' on':''}" data-a="tlv" aria-pressed="${S.tlv}">Vertical</button></span><button class="btn o sm" data-a="new">+ New booking</button></div>
  ${S.tlw?`<p class="warn" id="tlw" role="status">${esc(S.tlw)}</p>`:''}
  <p class="stats">${STAT.filter(s=>s!=='Cancelled').map(s=>{const n=L.filter(j=>j.status===s).length;return n?`<span><b>${n}</b>${esc(lbl(s).toLowerCase())}</span>`:''}).join('')||'<span>No bookings this day.</span>'}${L.filter(late).length?`<span style="color:#ff8a7a"><b style="color:#ff8a7a">${L.filter(late).length}</b>running late</span>`:''}</p>
- ${S.tlv?tlVert(rows,L,q,isT):`<div class="scroll" style="padding-bottom:30px"><div class="tl"><div class="tlh"><div class="who"></div><div class="hrs">${Array.from({length:12},(_,i)=>`<span style="left:${pc(i*120+(i?0:20))}">${pad(i*2)}:00</span>`).join('')}</div></div>
- ${rows.map((r,ri)=>`<div class="tlr"><div class="who"><b>${esc(r.d.name)}</b>${r.d.id?opSel(r.d):''}</div><div class="lane" data-dk="${esc(r.d.id||'')}">${isT?`<div class="nowl" style="left:${pc(nowM())}">${ri===rows.length-1?`<span class="nowt">${toT(nowM())}</span>`:''}</div>`:''}${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="left:${pc(toM(j.start))};width:calc(${pc(Number(j.duration))} - 3px);background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div></div>`).join('')}</div></div>`}
+ ${S.tlv?tlVert(rows,L,q,isT):`<div class="scroll" style="padding-bottom:30px"><div class="tl"><div class="tlh"><div class="who"></div><div class="hrs">${hrs.map(m=>`<span style="left:${pc(m)}">${ampm(m)}</span>`).join('')}</div></div>
+ ${rows.map((r,ri)=>`<div class="tlr"><div class="who"><b>${esc(r.d.name)}</b>${r.d.id?opSel(r.d):''}</div><div class="lane" data-dk="${esc(r.d.id||'')}" data-a0="${a}" data-span="${span}" style="--hw:${(12000/span).toFixed(3)}%">${isT&&nm>=a&&nm<=b?`<div class="nowl" style="left:${pc(nm)}">${ri===rows.length-1?`<span class="nowt">Now ${toT(nm)}</span>`:''}</div>`:''}${r.js.map(j=>`<button class="jb${late(j)?' lt':''} ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="left:${pc(toM(j.start))};width:calc(${(Number(j.duration||60)/span*100).toFixed(3)}% - 3px);--c:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier)}</span><span class="num">${esc(j.start)} - ${esc(endT(j))}</span></button>`).join('')}</div></div>`).join('')}</div></div>`}
  ${tray}
  <p class="note">${S.tlv?'One column per bay, time runs down the page.':'One row per bay.'} Hover over or click a booking for a quick view (the pencil opens it), or drag it to another bay or time (it snaps to 15 minutes). Drag it back into Unallocated to take it off its bay. Colours follow the status; a red outline means the truck is over 15 minutes late.</p>`}
 
@@ -456,12 +500,12 @@ addEventListener('scroll',()=>{if(QV.id)qvHide()},true);addEventListener('hashch
  const target=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest('#main [data-dk]')};
  function calc(x,y){const t=target(x,y);if(!t)return null;const j=D.j,dur=Number(j.duration||60);
   if(t.dataset.tray)return{tray:true,el:t};const r=t.getBoundingClientRect();let m;
-  if(t.classList.contains('lane'))m=(x-D.ox-r.left)/r.width*1440;else{const a0=Number(t.closest('.tvb').dataset.a0)||0;m=a0+(y-D.oy-r.top)/2}
+  if(t.classList.contains('lane'))m=Number(t.dataset.a0||0)+(x-D.ox-r.left)/r.width*Number(t.dataset.span||1440);else{const a0=Number(t.closest('.tvb').dataset.a0)||0;m=a0+(y-D.oy-r.top)/2}
   m=Math.max(0,Math.min(1440-dur,Math.round(m/SNAP)*SNAP));return{el:t,door:t.dataset.dk,start:toT(m),m,dur,horiz:t.classList.contains('lane'),r}}
  function show(x,y){const c=calc(x,y);document.querySelectorAll('.dropon').forEach(e=>e.classList.remove('dropon'));D.c=c;const g=D.g;
   if(c)c.el.classList.add('dropon');let lab='';let bad=false;
   if(c&&!c.tray){if(!c.door){lab='Pick a bay';bad=true}else{const n={...D.j,door:c.door,start:c.start};bad=!!clash(n);lab=c.start+' - '+toT(c.m+c.dur)+' · '+(dock(c.door)?.name||'')+(bad?' · clash':'')}
-   if(c.horiz)g.style.width=Math.max(46,c.dur/1440*c.r.width-3)+'px';else{g.style.width=c.r.width-8+'px';g.style.height=c.dur*2-3+'px'}}
+   if(c.horiz)g.style.width=Math.max(46,c.dur/Number(c.el.dataset.span||1440)*c.r.width-3)+'px';else{g.style.width=c.r.width-8+'px';g.style.height=c.dur*2-3+'px'}}
   else if(c&&c.tray){lab='Unallocated';g.style.width=D.w+'px';g.style.height=D.h+'px'}
   g.classList.toggle('bad',bad);D.lab.classList.toggle('bad',bad);D.lab.textContent=lab;D.lab.style.display=lab?'':'none';g.style.left=(x-D.ox)+'px';g.style.top=(y-D.oy)+'px';D.lab.style.left=(x-D.ox)+'px';D.lab.style.top=(y-D.oy-26)+'px'}
  document.addEventListener('pointerdown',e=>{if(e.button!==0||route()!=='timeline')return;const b=e.target.closest('.jb[data-mv]');if(!b)return;const j=appt(b.dataset.open);if(!j)return;
@@ -905,7 +949,7 @@ function keepApp(){try{sessionStorage.setItem('ob-app',S.app||'')}catch(e){}}
 function yardMsg(){const f=$('#yardf');if(!f||!f.contentWindow)return;const u=curU();f.contentWindow.postMessage({ob:'user',name:u?u.name:(S.me||'Guest'),dock:dockOK(u)},'*')}
 addEventListener('message',e=>{const f=$('#yardf');if(!f||e.source!==f.contentWindow)return;const m=e.data&&e.data.ob;if(m==='ready')yardMsg();else if(m==='apps'){S.app='';keepApp();render()}else if(m==='signout')signOut()});
 function vApps(){const u=curU();const card=(k,t,d,ic)=>`<button class="appc" data-app="${k}">${ic}<b>${t}</b><span>${d}</span></button>`;
- return`<div class="apps"><div class="logo">${$('aside .logo')?$('aside .logo').innerHTML:''}</div><h2>${u?'Hi '+esc(u.name)+', which app?':'Which app?'}</h2><div class="appg">
+ return`<div class="apps"><div class="logo">${$('aside .logo')?$('aside .logo').innerHTML:''}</div><h2>${u?greet()+', '+esc(u.name)+'. Which app?':greet()+'. Which app?'}</h2><div class="appg">
  ${card('dock','Dock bookings','Bookings, dock timeline, driver check-in and forklift jobs','<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M7 20V9h10v11M7 13h10M7 16.5h10"/></svg>')}
  ${card('yard',"O'Brien yard",'Live container movement board for the yard','<svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="1"/><path d="M6 7v10M10 7v10M14 7v10M18 7v10"/></svg>')}
  </div>${usersOn()?'<button class="btn ghost" data-a="signout">Sign out</button>':''}</div>`}
@@ -919,6 +963,7 @@ function shell(){const u=curU(),lock=usersOn()&&!u;const yd=yardOK(u),dk=dockOK(
  const sw=$('#appsw');if(sw)sw.style.display=!lock&&both?'':'none';
  document.body.classList.toggle('noscroll',pick||yard)}
 const tnow=()=>Date.now();
+document.addEventListener('click',e=>{if(e.target.closest('button,a,input,select,label,textarea'))return;const tr=e.target.closest('#main tr[data-row]');const b=tr&&tr.querySelector('button[data-open]');if(b)b.click()});
 document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
  if(d.app){S.app=d.app;keepApp();render();return}
  if(d.susave){if(!SU.busy)suSave(d.susave);return}if(d.surm){suRemove(d.surm,t);return}
