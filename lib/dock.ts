@@ -297,7 +297,9 @@ export function forDriver(a: Doc): Doc {
   // The driver declaration, without the office's own sign-off (section E).
   if (a.decl && typeof a.decl === 'object') {
     const { e: _office, ...rest } = a.decl as Record<string, unknown>;
-    out.decl = rest;
+    // The driver's own signature stays on the server too; phones only need to know it was signed.
+    const d = rest.d as Record<string, unknown> | undefined;
+    out.decl = d && d.sig ? { ...rest, d: { ...d, sig: undefined, signed: true } } : rest;
   }
   return out as Doc;
 }
@@ -355,7 +357,8 @@ function mergeDriverDecl(cur: unknown, sent: Record<string, unknown>) {
   if (typeof sent.at === 'number' && Number.isFinite(sent.at)) out.at = sent.at;
   if (c) out.c = clean(c, 10);
   if (d) {
-    const sig = typeof d.sig === 'string' && d.sig.startsWith('data:image/') && d.sig.length < 400000 ? d.sig : undefined;
+    const had = (out.d as Record<string, unknown> | undefined)?.sig;
+    const sig = typeof d.sig === 'string' && d.sig.startsWith('data:image/') && d.sig.length < 400000 ? d.sig : typeof had === 'string' ? had : undefined;
     out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
   }
   return out;
