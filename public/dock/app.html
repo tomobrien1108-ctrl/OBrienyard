@@ -17,6 +17,7 @@
 :root{color-scheme:dark;--bg:#1b1b1b;--pan:#262626;--pan2:#2f2f2f;--line:#3b3b3b;--ink:#efefef;--mute:#a3a3a3;--or:#66ccff;--or2:#99ddff;
 --blue:#2f6fde;--amber:#e0a21b;--green:#2e9e4f;--orange:#e06a2b;--red:#d2403a;--grey:#5f6670}
 *{box-sizing:border-box;min-width:0}
+html,body{overscroll-behavior-y:contain}html:not(.navok) aside a[data-scr]{visibility:hidden}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Lato,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{margin:0;line-height:1.1;font-weight:700}h2{font-size:26px}h3{font-size:17px}
 button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cursor:pointer}
@@ -814,7 +815,7 @@ const route=()=>{const h=location.hash.slice(1);return views[h]?h:'bookings'};
 function render(){if(S.dragging)return;render0();if(S.mode!=='loading')shell()}
 function render0(){if(S.mode==='loading')return;const r0=route();
  const lock=usersOn()&&!curU();const r=lock?r0:(can(r0==='booking'?'bookings':r0)?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
- document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'?'none':'';if(so)so.hidden=!window.obMe}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
+ document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'?'none':'';if(so)so.hidden=!window.obMe}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
  if(lock){const a0=document.activeElement;if(a0&&(a0.id==='pinin'))return;$('#main').innerHTML=vSignin();const pi=$('#pinin');if(pi)pi.focus();return}
  const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.uf||a.dataset.dvf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
