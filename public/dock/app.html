@@ -151,7 +151,7 @@ body.noscroll{overflow:hidden}
 .appc{display:grid;justify-items:start;gap:6px;text-align:left;padding:22px;border-radius:12px;border:1px solid var(--line);background:var(--pan);color:inherit;font:inherit;cursor:pointer;min-height:150px}
 .appc:hover,.appc:focus-visible{border-color:var(--or);outline:none}.appc svg{width:34px;height:34px;fill:none;stroke:var(--or);stroke-width:1.6}
 .appc b{font-size:20px}.appc span{opacity:.75;font-size:15px}
-#mebox{display:none!important}.ob-driver .phone+p.note{display:none}#obstat{margin:6px 12px;color:#ffb35c}#toyard{margin-top:6px}
+#mebox{display:none!important}.ob-driver .phone+p.note{display:none}#obstat{margin:6px 12px;color:#ffb35c}
 .ob-driver aside{display:none}.ob-driver .app{grid-template-columns:1fr}
 @media(max-width:900px){#obme{display:none}}
 /* White colour way for the dock app (preview). Everything sits under html.light. */
@@ -221,6 +221,10 @@ html.light aside .me{margin:0 0 0 12px;color:#c3d3e2;flex:none;white-space:nowra
 html.light aside .me .note{display:none}html.light aside #obme b{margin:0!important;color:#ffffff}
 html.light aside #mebox{display:flex;align-items:center;gap:8px}html.light aside #mebox input{margin:0;width:150px;min-height:34px}
 html.light aside #obstat{color:#c3d3e2;margin:0 0 0 12px;font-size:12px}
+#setw{flex:none;margin:8px 12px 0}#setbtn{display:inline-flex;align-items:center;gap:6px}#setbtn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;display:inline-block!important}
+#setmenu{position:fixed;z-index:60;min-width:230px;background:#fff;color:#16191d;border:1px solid #d6dde4;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:6px;display:flex;flex-direction:column}#setmenu[hidden]{display:none}
+aside #setmenu a{display:block;min-height:0;padding:12px 14px;border-radius:7px;color:#16191d;white-space:nowrap;box-shadow:none;background:none;font-size:15px}aside #setmenu a:hover{background:#eef3f7;color:#16191d}aside #setmenu a[aria-current]{background:#e5eef5;color:#0f3f62;box-shadow:none}
+html.light aside #setw{margin:0 0 0 12px}html.light aside #setbtn{background:transparent;color:#ffffff;border-color:#ffffff55;box-shadow:none}html.light aside #setbtn.on{border-color:#66ccff;color:#66ccff}
 html.light aside #srvout{margin:0 0 0 12px!important;background:transparent;color:#ffffff;border-color:#ffffff55;box-shadow:none}
 @media(max-width:900px){html.light aside a{min-height:52px;padding:0 10px}html.light aside .logo img{height:24px}}
 html.light .count{border-left:0;padding:2px 10px;margin-left:10px;background:#e5eef5;color:#1f4f72;border-radius:999px;font-size:15px;font-weight:700;vertical-align:middle}
@@ -249,8 +253,7 @@ html.light .stats b{font-size:15px;background:#e5eef5;border-radius:999px;min-wi
   <a href="#timeline" data-scr="timeline"><svg viewBox="0 0 24 24"><path d="M4 6h10M8 12h12M4 18h9"/></svg>Dock timeline</a>
   <a href="#driver" data-scr="driver"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>Driver check-in</a>
   <a href="#forklift" data-scr="forklift"><svg viewBox="0 0 24 24"><path d="M4 19h11V9H9L4 14zM15 19V5M15 15h5"/></svg>Forklift</a>
-  <a href="#docks" data-scr="docks"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M7 20V9h10v11M7 13h10M7 16.5h10"/></svg>Bays, carriers &amp; users</a>
-  <label class="me" id="mebox">Signed in as<input id="me" placeholder="Your name"></label><div class="me" id="meuser" style="display:none"></div><div class="me" id="obme"></div><p class="note" id="obstat" role="status" hidden></p><a href="/" id="toyard">← Yard board</a><button class="btn sm ghost" id="srvout" data-a="srvout" hidden style="margin:8px 12px 0">Sign out</button>
+  <label class="me" id="mebox">Signed in as<input id="me" placeholder="Your name"></label><div class="me" id="meuser" style="display:none"></div><div class="me" id="obme"></div><p class="note" id="obstat" role="status" hidden></p><div id="setw"><button class="btn sm ghost" id="setbtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="setmenu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button><div id="setmenu" role="menu" hidden><a href="#docks" data-scr="docks" role="menuitem">Bays, carriers &amp; users</a><a href="/" id="toyard" role="menuitem">Yard board</a></div></div><button class="btn sm ghost" id="srvout" data-a="srvout" hidden style="margin:8px 12px 0">Sign out</button>
 </aside>
 <main id="main"><p class="note">Loading bookings…</p></main>
 </div>
@@ -1073,11 +1076,11 @@ const route=()=>{const h=location.hash.slice(1);return views[h]?h:'bookings'};
 function render(){if(S.dragging)return;render0();qvRefresh();if(S.mode!=='loading')shell()}
 function render0(){if(S.mode==='loading')return;const r0=route();
  const lock=usersOn()&&!curU();const bk=x=>['booking','recurring','recur'].includes(x)?'bookings':x;const r=lock?r0:(can(bk(r0))?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
- document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'||(window.obMe&&window.obMe.yard===false)?'none':'';if(so)so.hidden=!window.obMe}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
+ document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'||(window.obMe&&window.obMe.yard===false)?'none':'';if(so)so.hidden=!window.obMe;const sw=$('#setw'),dk=$('#setmenu a[data-scr]');if(sw)sw.style.display=(ty&&ty.style.display!=='none')||(dk&&dk.style.display!=='none')?'':'none'}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
  if(lock){const a0=document.activeElement;if(a0&&(a0.id==='pinin'))return;$('#main').innerHTML=vSignin();const pi=$('#pinin');if(pi)pi.focus();return}
  const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&a.closest&&a.closest('#rf')&&r==='recur'&&a.tagName!=='BUTTON')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.uf||a.dataset.dvf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
- $('#main').innerHTML=views[r]();roLock();reqCheck();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)));
+ $('#main').innerHTML=views[r]();roLock();reqCheck();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)));{const sb=$('#setbtn');if(sb)sb.classList.toggle('on',bk(r)==='docks')}
  if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=dock(jj.door)?.name||'Not set'}}}
  if(r==='recur'){const f=$('#rf');if(f){f.onsubmit=e=>e.preventDefault();f.oninput=f.onchange=()=>readRec();if(!canApprove())f.querySelectorAll('input,select,textarea,[data-rday]').forEach(x=>x.disabled=true)}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();
@@ -1183,6 +1186,17 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pinin
 document.addEventListener('input',e=>{const id=e.target.id;const ds0=e.target.dataset||{};if((ds0.tc||ds0.tcc)&&S.fk.job){const D=fd(S.fk.job);const T=D.tc||(D.tc={items:{},c:{},act:[]});if(ds0.tc)T[ds0.tc]=e.target.value;else T.c[ds0.tcc]=e.target.value;return}if(e.target.dataset&&e.target.dataset.fd&&S.fk.job){const D=fd(S.fk.job);D[e.target.dataset.fd]=e.target.type==='checkbox'?e.target.checked:e.target.value;return}if(id==='podname')S.pn={id:S.dv.id,v:e.target.value};else if(id==='q'){S.q=e.target.value;S.page=0;render()}else if(ds0.cf&&e.target.tagName!=='SELECT'){S.cf[ds0.cf]=e.target.value;S.page=0;render()}else if(id==='tq'){S.tq=e.target.value;render()}else if(id==='rq'){S.rq=e.target.value;render()}else if(id==='dvq'){S.dv.q=e.target.value;render()}else if(id==='dvlic'){S.dv.licq=e.target.value}else if(ds0.dvf){(S.dv.f||(S.dv.f={ok:{}}))[ds0.dvf]=e.target.value}else if(ds0.dvr){(S.dv.f||(S.dv.f={ok:{}})).ok[ds0.dvr]=e.target.checked}});
 $('#dlg').addEventListener('close',()=>setTimeout(render,0));
 setInterval(()=>{const r=route();if(['timeline','forklift','bookings'].includes(r)&&!$('#dlg').open&&!(document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))render()},60000);
+
+// Settings menu in the top bar: Bays, carriers & users and the Yard board.
+(function(){const b=$('#setbtn'),m=$('#setmenu');if(!b||!m)return;
+ const shut=()=>{m.hidden=true;b.setAttribute('aria-expanded','false')};
+ const place=()=>{const r=b.getBoundingClientRect();m.style.top=(r.bottom+6)+'px';m.style.right=Math.max(8,innerWidth-r.right)+'px';m.style.left='auto'};
+ b.addEventListener('click',e=>{e.stopPropagation();if(m.hidden){place();m.hidden=false;b.setAttribute('aria-expanded','true');const f=[...m.querySelectorAll('a')].find(a=>a.style.display!=='none');if(f)f.focus()}else shut()});
+ m.addEventListener('click',()=>shut());
+ document.addEventListener('click',e=>{if(!m.hidden&&!m.contains(e.target))shut()});
+ addEventListener('keydown',e=>{if(e.key==='Escape'&&!m.hidden){shut();b.focus()}});
+ addEventListener('resize',shut);addEventListener('scroll',()=>{if(!m.hidden)place()},true);
+})();
 }
 
 </script>
