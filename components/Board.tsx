@@ -316,9 +316,11 @@ export default function Board(p: Props) {
         <a className="hbtn" href="/dock" title="Dock bookings, dock timeline, driver check-in and forklift jobs">
           Dock
         </a>
-        <a className="hbtn" href="/portal" title="Driver portal: truck bookings, dispatch timeline and the drivers' phone app">
-          Drivers
-        </a>
+        {p.me.portal !== false && (
+          <a className="hbtn" href="/portal" title="Driver portal: truck bookings, dispatch timeline and the drivers' phone app">
+            Drivers
+          </a>
+        )}
         <button className={`hbtn ${p.sun ? 'on' : ''}`} onClick={p.toggleSun} aria-pressed={p.sun} title="Sunlight mode">
           ☀ <span className="hl">Sunlight</span>
         </button>

@@ -76,14 +76,14 @@ class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
 
   async listStaff() {
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role').eq('active', true).order('name');
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access').eq('active', true).order('name');
     if (error) throw error;
     return data as Staff[];
   }
 
   async getStaff(id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role').eq('id', id).eq('active', true).maybeSingle();
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access').eq('id', id).eq('active', true).maybeSingle();
     if (error) throw error;
     return (data as Staff | null) ?? null;
   }
@@ -103,6 +103,8 @@ class SupabaseStore implements Store {
     }
     if (login?.password) row.password_hash = await bcrypt.hash(login.password, 10);
     if (login?.dockRole) row.dock_role = login.dockRole;
+    if (login?.yardAccess !== undefined) row.yard_access = login.yardAccess;
+    if (login?.portalAccess !== undefined) row.portal_access = login.portalAccess;
     const { error } = existing ? await this.db.from('staff').update(row).eq('id', existing.id) : await this.db.from('staff').insert(row);
     if (error) throw error;
   }
@@ -133,7 +135,7 @@ class SupabaseStore implements Store {
       return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
     }
     if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', s.id);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
   }
 
   async checkPin(staffId: string, pin: string) {
@@ -154,7 +156,7 @@ class SupabaseStore implements Store {
       return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
     }
     if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', staffId);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
   }
 
   async getState(): Promise<BoardState> {
@@ -257,7 +259,7 @@ class MemoryStore implements Store {
   }
 
   async listStaff() {
-    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email, dock_role }) => ({ id, name, can_move, is_admin, email: email ?? null, dock_role: dock_role ?? null }));
+    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email, dock_role, yard_access, portal_access }) => ({ id, name, can_move, is_admin, email: email ?? null, dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
   }
 
   async getStaff(id: string) {
@@ -276,6 +278,8 @@ class MemoryStore implements Store {
     }
     if (login?.password) s.password = login.password;
     if (login?.dockRole) s.dock_role = login.dockRole;
+    if (login?.yardAccess !== undefined) s.yard_access = login.yardAccess;
+    if (login?.portalAccess !== undefined) s.portal_access = login.portalAccess;
   }
 
   async hasEmailLogins() {
@@ -297,7 +301,7 @@ class MemoryStore implements Store {
       return { ok: false as const, error: f.until > Date.now() ? ('locked' as const) : ('wrong' as const) };
     }
     this.fails.delete(s.id);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
   }
 
   async removeStaff(id: string) {
@@ -319,7 +323,7 @@ class MemoryStore implements Store {
       return { ok: false as const, error: f.until > Date.now() ? ('locked' as const) : ('wrong' as const) };
     }
     this.fails.delete(staffId);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
   }
 
   async getState(): Promise<BoardState> {
