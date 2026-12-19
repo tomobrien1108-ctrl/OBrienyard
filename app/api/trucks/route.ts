@@ -11,7 +11,7 @@ async function noPortal(s: Session) {
   if (!p) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
   return portalOK(p) ? null : NextResponse.json({ error: 'no-portal' }, { status: 403 });
 }
-import { addHist, applyDriverAction, cleanJobPatch, isId, publicDriver, setDriverPin, stamp, str, truckStore, type Doc } from '@/lib/trucks';
+import { addHist, applyDriverAction, cleanJobPatch, isId, nextJobNo, publicDriver, setDriverPin, stamp, str, truckStore, type Doc } from '@/lib/trucks';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,9 +60,7 @@ export async function POST(req: Request) {
   const st = truckStore();
   try {
     if (b.op === 'create') {
-      const all = await st.list('tjob');
-      let job = Math.max(1000, ...all.map((j) => Number(j.job) || 0)) + 1;
-      while (await st.get('tjob', String(job))) job++;
+      const job = await nextJobNo();
       const j: Doc = { id: String(job), job, st: 'booked', date: '', start: '', dur: 90, drv: '', task: 'Loading', cust: '', loc: '', plt: ['0', '0', '0'], tr: '', notes: '', docs: [], hist: [], steps: [], pod: null, created: stamp(), ...cleanJobPatch(data) };
       addHist(j, 'Booking created', s.name);
       if (j.drv) addHist(j, 'Driver allocated', s.name);
