@@ -956,7 +956,7 @@ function openIssue(id){const j=appt(id);if(!j)return;const dl=$('#dlg');
 const SCR=[['bookings','Bookings'],['timeline','Dock timeline'],['driver','Driver check-in'],['forklift','Forklift'],['docks','Bays, carriers & users']];
 const ROLES={Admin:['bookings','timeline','driver','forklift','docks'],Supervisor:['bookings','timeline','driver','forklift'],Office:['bookings','timeline','driver'],'Forklift operator':['forklift'],'Gate / driver check-in':['driver'],'Yard staff':[]};
 // Signed in through the yard board's server: the role set under Bays, carriers & users decides the screens.
-const SROLE={view:['bookings','timeline','dash'],booker:['bookings','timeline'],forklift:['forklift'],supervisor:['bookings','timeline'],super:['bookings','timeline','dash','driver','forklift','docks']};
+const SROLE={view:['bookings','timeline','dash'],booker:['bookings','timeline'],forklift:['forklift'],supervisor:['bookings','timeline','forklift'],super:['bookings','timeline','dash','driver','forklift','docks']};
 const srvRole=()=>(window.obMe&&window.obMe.role)||'';
 const YARD_ROLES=['Admin','Supervisor','Office','Yard staff'];
 const yardOK=u=>!u?!usersOn():u.yard!==undefined?!!u.yard:YARD_ROLES.includes(u.role);
@@ -1003,7 +1003,7 @@ const RQ={seen:new Set(),err:{}};
 function freeBay(j){const ok=d=>!clash({...j,door:d.id});if(j.door&&dock(j.door)&&ok(dock(j.door)))return j.door;const t=j.task==='Load'?'Outbound':j.task==='Unload'?'Inbound':'';const ds=doors();const f=ds.find(d=>(d.type==='Both'||d.type===t)&&ok(d))||ds.find(ok);return f?f.id:''}
 function reqCheck(){const R=canApprove()?reqs():[];let b=$('#reqb');
  if(!b){b=document.createElement('button');b.id='reqb';b.className='btn o';b.dataset.a='reqs';b.style.cssText='position:fixed;right:18px;bottom:18px;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.25);min-height:48px;font-size:16px';document.body.appendChild(b)}
- b.hidden=!R.length;b.textContent=R.length+' booking request'+(R.length===1?'':'s')+' to approve';
+ b.style.display=R.length?'':'none';b.textContent=R.length+' booking request'+(R.length===1?'':'s')+' to approve';
  const dl=$('#dlg');if(dl.open&&dl.dataset.req){if(R.length)openReqs();else dl.close();return}
  const fresh=R.filter(j=>!RQ.seen.has(j.id));R.forEach(j=>RQ.seen.add(j.id));if(fresh.length&&!dl.open)openReqs()}
 function openReqs(){const dl=$('#dlg'),R=reqs();if(!R.length){if(dl.open)dl.close();return}
@@ -1108,7 +1108,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  if(d.app){S.app=d.app;keepApp();render();return}
  if(d.a==='reqs'){openReqs();return}if(d.rqok){reqAct('ok',d.rqok,t);return}if(d.rqopen){reqAct('open',d.rqopen,t);return}if(d.rqno){reqAct('no',d.rqno,t);return}
  if(d.susave){if(!SU.busy)suSave(d.susave);return}if(d.surm){suRemove(d.surm,t);return}
- if(d.a==='srvout'){fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{}).finally(()=>{location.href='/'});return}
+ if(d.a==='srvout'){try{localStorage.removeItem('yard-cache-v1')}catch(e){}fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{}).finally(()=>{location.replace('/?next=%2Fdock')});return}
  if(d.a==='apps'){S.app='';keepApp();render();return}
  if(d.tcdpdf){tcdDownload(d.tcdpdf,t);return}
  if(d.a==='prev'){S.date=addD(S.date,-1);S.all=false;render()}else if(d.a==='next'){S.date=addD(S.date,1);S.all=false;render()}else if(d.a==='today'){S.date=today();S.all=false;render()}else if(d.a==='tlv'||d.a==='tlh'){S.tlv=d.a==='tlv';keep();render()}
