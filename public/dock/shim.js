@@ -3,9 +3,12 @@
 // This file provides those same calls, backed by /api/dock, so the page itself barely changes.
 //   /dock     office, forklift and timeline screens (needs the yard board sign in)
 //   /checkin  the driver's phone page (no sign in; can only find a booking and check in)
+//   /checkin/tablet  the same page on the check-in office tablet: bigger, and it forgets each driver when they're done
 (function () {
   'use strict';
-  var DRIVER = location.pathname.replace(/\/+$/, '') === '/checkin';
+  var PATH = location.pathname.replace(/\/+$/, '');
+  var KIOSK = PATH === '/checkin/tablet'; // the shared tablet in the check-in office
+  var DRIVER = PATH === '/checkin' || KIOSK;
   var BASE = DRIVER ? '/api/dock/public' : '/api/dock';
   var QKEY = 'ob-dock-queue';
   var POLL_MS = 4000;
@@ -16,6 +19,25 @@
     document.documentElement.classList.add('ob-driver');
     if (location.hash !== '#driver') history.replaceState(null, '', '#driver');
     addEventListener('hashchange', function () { if (location.hash !== '#driver') location.replace('#driver'); }, true);
+  }
+  if (KIOSK) {
+    document.documentElement.classList.add('ob-kiosk');
+    // Start every visit fresh: don't pick up the last driver who used this tablet.
+    try { var dk = JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}; dk.dv = null; dk.dvl = ''; localStorage.setItem('ob-dk', JSON.stringify(dk)); } catch (e) {}
+    // Add to Home Screen opens straight back to this page, full screen.
+    var lm = document.createElement('link'); lm.rel = 'manifest'; lm.href = '/checkin-tablet.webmanifest'; document.head.appendChild(lm);
+    [['apple-mobile-web-app-capable', 'yes'], ['mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-title', 'Check-in']].forEach(function (m) {
+      var el = document.createElement('meta'); el.name = m[0]; el.content = m[1]; document.head.appendChild(el);
+    });
+    // Keep the screen on while the page is open (where the browser allows it).
+    var wake = null;
+    var lock = function () {
+      if (wake || document.hidden || !navigator.wakeLock) return;
+      navigator.wakeLock.request('screen').then(function (l) { wake = l; l.addEventListener('release', function () { wake = null; }); }, function () {});
+    };
+    document.addEventListener('visibilitychange', lock);
+    addEventListener('pointerdown', lock, true);
+    lock();
   }
 
   var cache = { appts: [], docks: [], lists: null };
