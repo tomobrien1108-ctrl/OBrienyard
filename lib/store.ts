@@ -13,6 +13,8 @@ const LOG_LIMIT = 500;
 export interface Store {
   demo: boolean;
   listStaff(): Promise<Staff[]>;
+  // One active person, for checking what they can do right now (null if removed).
+  getStaff(id: string): Promise<Staff | null>;
   // Add someone, or change their PIN/permissions if the name already exists.
   saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin): Promise<void>;
   removeStaff(id: string): Promise<void>;
@@ -74,9 +76,16 @@ class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
 
   async listStaff() {
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email').eq('active', true).order('name');
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role').eq('active', true).order('name');
     if (error) throw error;
     return data as Staff[];
+  }
+
+  async getStaff(id: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role').eq('id', id).eq('active', true).maybeSingle();
+    if (error) throw error;
+    return (data as Staff | null) ?? null;
   }
 
   async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin) {
@@ -93,6 +102,7 @@ class SupabaseStore implements Store {
       if (!login.email) row.password_hash = null;
     }
     if (login?.password) row.password_hash = await bcrypt.hash(login.password, 10);
+    if (login?.dockRole) row.dock_role = login.dockRole;
     const { error } = existing ? await this.db.from('staff').update(row).eq('id', existing.id) : await this.db.from('staff').insert(row);
     if (error) throw error;
   }
@@ -123,7 +133,7 @@ class SupabaseStore implements Store {
       return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
     }
     if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', s.id);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null } };
   }
 
   async checkPin(staffId: string, pin: string) {
@@ -144,7 +154,7 @@ class SupabaseStore implements Store {
       return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
     }
     if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', staffId);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null } };
   }
 
   async getState(): Promise<BoardState> {
@@ -247,7 +257,11 @@ class MemoryStore implements Store {
   }
 
   async listStaff() {
-    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email }) => ({ id, name, can_move, is_admin, email: email ?? null }));
+    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email, dock_role }) => ({ id, name, can_move, is_admin, email: email ?? null, dock_role: dock_role ?? null }));
+  }
+
+  async getStaff(id: string) {
+    return (await this.listStaff()).find((s) => s.id === id) ?? null;
   }
 
   async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin) {
@@ -261,6 +275,7 @@ class MemoryStore implements Store {
       if (!login.email) s.password = null;
     }
     if (login?.password) s.password = login.password;
+    if (login?.dockRole) s.dock_role = login.dockRole;
   }
 
   async hasEmailLogins() {
@@ -282,7 +297,7 @@ class MemoryStore implements Store {
       return { ok: false as const, error: f.until > Date.now() ? ('locked' as const) : ('wrong' as const) };
     }
     this.fails.delete(s.id);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null } };
   }
 
   async removeStaff(id: string) {
@@ -304,7 +319,7 @@ class MemoryStore implements Store {
       return { ok: false as const, error: f.until > Date.now() ? ('locked' as const) : ('wrong' as const) };
     }
     this.fails.delete(staffId);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null } };
   }
 
   async getState(): Promise<BoardState> {
