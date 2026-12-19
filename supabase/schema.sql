@@ -24,6 +24,10 @@ alter table staff add column if not exists dock_role text;
 -- people added from the yard board keep both. Managers always have both. Empty = allowed.
 alter table staff add column if not exists yard_access boolean;
 alter table staff add column if not exists portal_access boolean;
+-- Super users' sign-in codes (authenticator app). pending: set up but not yet confirmed with a first code.
+alter table staff add column if not exists totp_secret text;
+alter table staff add column if not exists totp_pending text;
+alter table staff add column if not exists totp_fails int not null default 0;
 update staff set yard_access = (dock_role is null or is_admin) where yard_access is null;
 update staff set portal_access = (dock_role is null or is_admin) where portal_access is null;
 alter table staff alter column yard_access set default true;

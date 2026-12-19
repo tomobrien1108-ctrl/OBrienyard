@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import type { StaffLogin } from '@/lib/types';
 import { createSession, getSession, isRegisteredDevice } from '@/lib/session';
-import { dockRoleOf, isDockRole, portalOK, yardOK } from '@/lib/roles';
+import { dockRoleOf, isDockRole, pinAllowed, portalOK, yardOK } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,9 +17,10 @@ export async function GET() {
     const full = session && (await store.getStaff(session.sub))?.is_admin;
     const tablet = await isRegisteredDevice();
     // Computers sign in with email + password once a manager has one; tablets keep the name + PIN screen.
-    const mode = !tablet && (await store.hasEmailLogins()) ? 'email' : 'pin';
+    const emailLogins = await store.hasEmailLogins();
+    const mode = !tablet && emailLogins ? 'email' : 'pin';
     return NextResponse.json({
-      staff: full ? staff.map((p) => ({ id: p.id, name: p.name, can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, dock_role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) })) : mode === 'pin' ? staff.map(({ id, name }) => ({ id, name })) : [],
+      staff: full ? staff.map((p) => ({ id: p.id, name: p.name, can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, pin_ok: pinAllowed(p, emailLogins), login: !!p.has_password, totp: !!p.has_totp, dock_role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) })) : mode === 'pin' ? staff.filter((p) => pinAllowed(p, emailLogins)).map(({ id, name }) => ({ id, name })) : [],
       demo: store.demo,
       needsSetup: !store.demo && staff.length === 0,
       mode,
@@ -34,7 +35,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
   const store = getStore();
-  const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean; email?: string | null; password?: string | null; dockRole?: string; yardAccess?: boolean; portalAccess?: boolean } | null;
+  const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean; email?: string | null; password?: string | null; dockRole?: string; yardAccess?: boolean; portalAccess?: boolean; resetCode?: string } | null;
   const name = String(b?.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
   const pin = b?.pin ? String(b.pin) : null;
   if (!name) return NextResponse.json({ error: 'Enter a name.' }, { status: 400 });
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
   // Dock app role (from Bays & carriers > Users and sign in). A Super user is a Manager; the others aren't.
   let isAdmin = b?.isAdmin === true;
   if (b?.dockRole !== undefined) {
-    if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick View only, Booker, Forklift view, Supervisor or Super user.' }, { status: 400 });
+    if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick View only, Booker, Requester, Forklift view, Supervisor or Super user.' }, { status: 400 });
     isAdmin = b.dockRole === 'super';
     if (b.dockRole !== 'super') login.dockRole = b.dockRole;
   }
@@ -62,6 +63,12 @@ export async function POST(req: Request) {
   const session = await getSession();
   const first = (await store.listStaff()).length === 0;
   if (!first && !(session && (await store.getStaff(session.sub))?.is_admin)) return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
+  // Another Super user can clear someone's authenticator app (lost phone). They set it up again at their next sign in.
+  if (b?.resetCode) {
+    if (b.resetCode === session!.sub) return NextResponse.json({ error: 'Ask another Super user to reset your sign-in code app.' }, { status: 400 });
+    await store.setTotp(b.resetCode, { secret: null, pending: null });
+    return NextResponse.json({ ok: true });
+  }
   if (first) {
     if (!pin) return NextResponse.json({ error: 'Choose a PIN.' }, { status: 400 });
     await store.saveStaff(name, pin, true, true);
