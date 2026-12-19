@@ -62,6 +62,16 @@ export async function POST(req: Request) {
     // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
     if (role === 'view') return NextResponse.json({ error: 'View only: you can look but not change anything.' }, { status: 403 });
     if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change bays." }, { status: 403 });
+    if (role === 'booker' && body.op === 'del') return NextResponse.json({ error: "Bookers can't delete bookings." }, { status: 403 });
+    // A Booker's new booking, or a change to its date or time, is only a request: a Supervisor approves it and picks the bay.
+    if (role === 'booker' && body.col === 'appts' && body.op === 'put' && body.data && typeof body.data === 'object') {
+      const d = body.data as Doc;
+      const old = await dockStore().get('appts', body.id);
+      const timed = !old || old.date !== d.date || old.start !== d.start || Number(old.duration) !== Number(d.duration);
+      d.door = old ? (old.door ?? '') : '';
+      d.status = timed ? 'Requested' : old!.status;
+      if (old) d.steps = old.steps;
+    }
     // Bays and the carrier/supplier lists are changed on Bays & carriers, which is for Super users.
     if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return NextResponse.json({ error: 'Only a Super user can remove a bay.' }, { status: 403 });
     if (body.op === 'del') {
