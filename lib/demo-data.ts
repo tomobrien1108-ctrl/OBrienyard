@@ -2,11 +2,11 @@
 import type { Container } from './types';
 import type { TagKey } from './config';
 
-export const demoStaff: { id: string; name: string; pin: string; can_move: boolean; is_admin: boolean; active?: boolean; email?: string | null; password?: string | null; dock_role?: string | null }[] = [
+export const demoStaff: { id: string; name: string; pin: string; can_move: boolean; is_admin: boolean; active?: boolean; email?: string | null; password?: string | null; dock_role?: string | null; yard_access?: boolean | null; portal_access?: boolean | null }[] = [
   { id: 'demo-tom', name: 'Tom', pin: '1234', can_move: true, is_admin: true },
   { id: 'demo-yard1', name: 'Yard 1', pin: '1234', can_move: true, is_admin: false },
   { id: 'demo-yard2', name: 'Yard 2', pin: '1234', can_move: true, is_admin: false },
-  { id: 'demo-forklift', name: 'Forklift 1', pin: '1234', can_move: false, is_admin: false, dock_role: 'forklift' },
+  { id: 'demo-forklift', name: 'Forklift 1', pin: '1234', can_move: false, is_admin: false, dock_role: 'forklift', yard_access: false, portal_access: false },
   { id: 'demo-office', name: 'Office (view only)', pin: '1234', can_move: false, is_admin: false },
 ];
 

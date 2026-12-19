@@ -14,7 +14,7 @@ function greeting(name?: string) {
   return pick([`${long}${n}`, `${long}${n}`, `${short}${n}`]);
 }
 
-export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }) => void; logo?: string }) {
+export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; yard?: boolean }) => void; logo?: string }) {
   const [staff, setStaff] = useState<Person[] | null>(null);
   const [demo, setDemo] = useState(false);
   const [who, setWho] = useState<Person | null>(null);

@@ -9,7 +9,7 @@ import type { BoardState, Container, Op, OpResult } from './types';
 const QUEUE_KEY = 'yard-queue-v1';
 const CACHE_KEY = 'yard-cache-v1';
 
-export type Me = { name: string; canMove: boolean; isAdmin?: boolean };
+export type Me = { name: string; canMove: boolean; isAdmin?: boolean; portal?: boolean };
 export type Cached = BoardState & { me: Me; fetchedAt: string };
 
 export function loadQueue(): Op[] {
@@ -90,6 +90,11 @@ export async function fetchBoard(): Promise<{ kind: 'ok'; data: Cached } | { kin
   try {
     const r = await fetch('/api/board', { cache: 'no-store' });
     if (r.status === 401) return { kind: 'signed-out' };
+    // Signed in, but only for the dock app: go there instead.
+    if (r.status === 403 && (await r.clone().json().catch(() => null))?.error === 'no-yard') {
+      location.href = '/dock';
+      return { kind: 'offline' };
+    }
     if (!r.ok) return { kind: 'error', message: (await r.json().catch(() => null))?.error ?? `Server problem (code ${r.status})` };
     const data = await r.json();
     return { kind: 'ok', data: { ...data, fetchedAt: new Date().toISOString() } };
