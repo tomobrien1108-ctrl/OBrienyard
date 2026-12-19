@@ -6,6 +6,12 @@ import type { StaffLogin, BoardState, Container, Movement, Op, OpResult, Staff }
 import { demoContainers, demoStaff } from './demo-data';
 import { supabaseServiceKey, supabaseUrl } from './env';
 
+// Staff rows go out with has_password (can they sign in with email + password?) and never the hash itself.
+function noHash(r: Record<string, unknown>): Staff {
+  const { password_hash, ...rest } = r;
+  return { ...(rest as Staff), has_password: !!(rest.email && password_hash) };
+}
+
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 5;
 const LOG_LIMIT = 500;
@@ -76,16 +82,16 @@ class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
 
   async listStaff() {
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access').eq('active', true).order('name');
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash').eq('active', true).order('name');
     if (error) throw error;
-    return data as Staff[];
+    return (data ?? []).map(noHash);
   }
 
   async getStaff(id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access').eq('id', id).eq('active', true).maybeSingle();
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash').eq('id', id).eq('active', true).maybeSingle();
     if (error) throw error;
-    return (data as Staff | null) ?? null;
+    return data ? noHash(data) : null;
   }
 
   async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin) {
@@ -259,7 +265,7 @@ class MemoryStore implements Store {
   }
 
   async listStaff() {
-    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email, dock_role, yard_access, portal_access }) => ({ id, name, can_move, is_admin, email: email ?? null, dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
+    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email, password, dock_role, yard_access, portal_access }) => ({ id, name, can_move, is_admin, email: email ?? null, has_password: !!(email && password), dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
   }
 
   async getStaff(id: string) {

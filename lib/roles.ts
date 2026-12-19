@@ -1,11 +1,12 @@
 // What each person can use in the Dock bookings app. Set under Bays & carriers > Users and sign in.
 //   view        View only: Bookings and Dock timeline, can't change anything.
 //   booker      Booker: Bookings and Dock timeline, makes and changes bookings.
+//   requester   Requester: can't see bookings or the timeline. Only sends booking requests with a preferred time.
 //   forklift    Forklift view: only the Forklift screen (their bay's trucks and the check sheet).
 //   supervisor  Bookings, Dock timeline and Forklift (no Dashboard or Driver check-in).
 //   super       Super user: everything, including Bays & carriers and adding sign-in users.
 // A Super user is the same person as a yard board Manager (is_admin), so the two can't disagree.
-export const DOCK_ROLES = ['view', 'booker', 'forklift', 'supervisor', 'super'] as const;
+export const DOCK_ROLES = ['view', 'booker', 'requester', 'forklift', 'supervisor', 'super'] as const;
 export type DockRole = (typeof DOCK_ROLES)[number];
 export const isDockRole = (r: unknown): r is DockRole => typeof r === 'string' && (DOCK_ROLES as readonly string[]).includes(r);
 
@@ -17,3 +18,7 @@ export function dockRoleOf(s: { is_admin?: boolean; dock_role?: string | null })
   if (s.is_admin) return 'super';
   return isDockRole(s.dock_role) && s.dock_role !== 'super' ? s.dock_role : 'supervisor';
 }
+
+// Super users who can sign in with email + password are kept off the tablets: they aren't on the name + PIN
+// screen and their PIN doesn't work. Until they have an email and password, their PIN still works so nobody is locked out.
+export const pinBlocked = (s: { is_admin?: boolean | null; has_password?: boolean }) => !!s.is_admin && !!s.has_password;

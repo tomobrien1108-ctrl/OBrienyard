@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import type { StaffLogin } from '@/lib/types';
 import { createSession, getSession, isRegisteredDevice } from '@/lib/session';
-import { dockRoleOf, isDockRole, portalOK, yardOK } from '@/lib/roles';
+import { dockRoleOf, isDockRole, pinBlocked, portalOK, yardOK } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +19,7 @@ export async function GET() {
     // Computers sign in with email + password once a manager has one; tablets keep the name + PIN screen.
     const mode = !tablet && (await store.hasEmailLogins()) ? 'email' : 'pin';
     return NextResponse.json({
-      staff: full ? staff.map((p) => ({ id: p.id, name: p.name, can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, dock_role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) })) : mode === 'pin' ? staff.map(({ id, name }) => ({ id, name })) : [],
+      staff: full ? staff.map((p) => ({ id: p.id, name: p.name, can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, pin_ok: !pinBlocked(p), dock_role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) })) : mode === 'pin' ? staff.filter((p) => !pinBlocked(p)).map(({ id, name }) => ({ id, name })) : [],
       demo: store.demo,
       needsSetup: !store.demo && staff.length === 0,
       mode,
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   // Dock app role (from Bays & carriers > Users and sign in). A Super user is a Manager; the others aren't.
   let isAdmin = b?.isAdmin === true;
   if (b?.dockRole !== undefined) {
-    if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick View only, Booker, Forklift view, Supervisor or Super user.' }, { status: 400 });
+    if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick View only, Booker, Requester, Forklift view, Supervisor or Super user.' }, { status: 400 });
     isAdmin = b.dockRole === 'super';
     if (b.dockRole !== 'super') login.dockRole = b.dockRole;
   }
