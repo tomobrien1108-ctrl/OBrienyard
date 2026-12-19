@@ -333,7 +333,7 @@ function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
  const c=clash(j);const opt=(arr,v)=>arr.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('');
  const times=[];for(let m=0;m<1440;m+=15)times.push(toT(m));
  return`<div class="bar"><button class="btn ghost" data-a="back" aria-label="Back to bookings">←</button><h2>${j.isNew?(j.cloneOf?'Copy of booking #'+esc(j.cloneOf):'New dock booking'):'Dock booking #'+esc(j.no)}</h2>${j.isNew?'':'<button class="btn" data-a="clone">Clone booking</button>'}<button class="btn" data-a="back">Cancel</button><button class="btn" data-a="save">Save</button><button class="btn o" data-a="alloc">Save &amp; confirm</button></div>${j.cloneOf?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or)">Copied from booking #${esc(j.cloneOf)}. It gets its own booking number (#${esc(j.no)}). Change the date, time or bay, then save.</p>`:''}
- <div class="jobhead panel"><div><small>Booking #</small><b class="num">${esc(j.no)}</b></div><div>${badge(j.status,j)}</div><div style="margin-left:auto"><small>Bay</small><b style="font-size:22px">${esc(dock(j.door)?.name||'Not set')}</b></div><div><small>Created</small><div class="num">${j.created?esc(dmy(ymd(new Date(j.created))))+' '+hm(j.created):''}</div></div></div>
+ <div class="jobhead panel"><div><small>Booking #</small><b class="num">${esc(j.no)}</b></div><div>${badge(j.status,j)}</div><div style="margin-left:auto"><small>Bay</small><b id="jhbay" style="font-size:22px">${esc(dock(j.door)?.name||'Not set')}</b></div><div><small>Created</small><div class="num">${j.created?esc(dmy(ymd(new Date(j.created))))+' '+hm(j.created):''}</div></div></div>
  <form id="jf" class="form" autocomplete="off">
  <div class="panel"><div><span class="note">Task</span><div class="radios">${['Unload','Load','Cross-dock'].map(t=>`<label><input type="radio" name="task" value="${t}" ${j.task===t?'checked':''}>${t}</label>`).join('')}</div></div>
   <label>Carrier<input name="carrier" list="cl" value="${esc(j.carrier)}" required></label><datalist id="cl">${S.lists.carriers.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
@@ -358,10 +358,10 @@ function readForm(){const j=S.edit;const o=Object.fromEntries(new FormData($('#j
 const clashMsg=j=>{const c=clash(j);return c?`${dock(j.door)?.name} already has booking ${c.no} (${c.carrier}) from ${c.start} to ${endT(c)}.`:''};
 async function saveJob(conf){const j=readForm();const w=$('#fw');
  if(!j.carrier){w.textContent='Add a carrier.';return}
- if(conf){if(!j.door){w.textContent='Pick a bay to confirm.';return}if(!j.start){w.textContent='Pick an arrival time.';return}if(clashMsg(j)){w.textContent=clashMsg(j);return}}
+ if(conf){if(!j.start){w.textContent='Pick an arrival time.';return}if(clashMsg(j)){w.textContent=clashMsg(j);return}}
  const old=appt(j.id);let h=j.history||[];
  if(j.isNew)h=[...h,{t:Date.now(),what:j.cloneOf?'Booking created (cloned from #'+j.cloneOf+')':'Booking created',by:me()}];
- if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed for '+dock(j.door).name+' at '+j.start,by:me()}]}
+ if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed '+(dock(j.door)?'for '+dock(j.door).name+' ':'(no bay yet, drag it onto a bay on the Dock timeline) ')+'at '+j.start,by:me()}]}
  else if(old&&old.status!==j.status){h=[...h,{t:Date.now(),what:'Status set to '+j.status,by:me()}];j.delayed=j.status==='Delayed'}
  else if(old&&(old.door!==j.door||old.start!==j.start||old.date!==j.date))h=[...h,{t:Date.now(),what:'Moved to '+(dock(j.door)?.name||'no bay')+' at '+j.start,by:me()}];
  const{isNew,cloneOf,...rest}=j;rest.history=h;try{await put('appts',rest);S.edit=null;location.hash='bookings'}catch(e){w.textContent='Could not save: '+(e.message||e)}}
@@ -864,7 +864,7 @@ function render0(){if(S.mode==='loading')return;const r0=route();
  const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.uf||a.dataset.dvf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
  $('#main').innerHTML=views[r]();roLock();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+(r==='booking'?'bookings':r)));
- if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){$('#fw').textContent=clashMsg(readForm())}}}
+ if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=dock(jj.door)?.name||'Not set'}}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();
  if(r==='forklift'&&S.fk.job){const j=appt(S.fk.job);sigSetup('fksig','fk'+S.fk.job,j&&j.fk&&j.fk.sig);sigSetup('tcop','tcop'+S.fk.job);sigSetup('tcsup','tcsup'+S.fk.job);sigSetup('tcdrv','tcdrv'+S.fk.job)}
  if(fid&&fid!=='me'&&$('#'+fid)){const el=$('#'+fid);el.focus();try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}
