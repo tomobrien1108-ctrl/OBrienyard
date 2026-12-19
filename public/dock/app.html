@@ -233,10 +233,10 @@ function vBookings(){
  const q=S.q.toLowerCase();let L=S.appts.filter(j=>S.all||j.date===S.date).filter(j=>!S.fs||j.status===S.fs||(S.fs==='Late'&&late(j))).filter(j=>!q||[j.no,j.ref,j.carrier,j.supplier,j.rego,j.driver,dock(j.door)?.name].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')||(a.start||'99').localeCompare(b.start||'99')||a.no-b.no);
  const per=25,pages=Math.max(1,Math.ceil(L.length/per));if(S.page>=pages)S.page=0;const P=L.slice(S.page*per,S.page*per+per);
  const next=(j)=>j.status==='Arrived'?`<button class="btn sm o" data-call="${esc(j.id)}">Call to bay</button>`:(j.status==='Booked'||j.status==='Confirmed'||j.status==='Delayed')&&j.date===today()?`<button class="btn sm" data-arr="${esc(j.id)}">Check in</button>`:'';
- return`<div class="bar"><h2>Bookings<span class="count">${L.length}</span></h2><button class="btn o" data-a="new">+ New booking</button></div>
+ return`<div class="bar"><h2>Bookings<span class="count">${L.length}</span></h2><button class="btn" data-a="recur">↻ Recurring bookings${recs().length?' <span class="note">('+recs().length+')</span>':''}</button><button class="btn o" data-a="new">+ New booking</button></div>
  <div class="bar"><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><input type="date" id="bdate" value="${S.date}" style="width:auto;min-height:34px" ${S.all?'disabled':''}><button class="btn sm" data-a="next" aria-label="Next day">›</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="all" aria-pressed="${S.all}">All dates</button>
  <select id="fs" style="width:auto;min-height:34px"><option value="">All statuses</option>${[...STAT,'Late'].map(s=>`<option value="${s}" ${s===S.fs?'selected':''}>${lbl(s)}</option>`).join('')}</select><input id="q" placeholder="Search booking, carrier, rego, PO…" value="${esc(S.q)}" style="max-width:300px;min-height:34px"></div>
- <div class="panel" style="padding:4px 6px"><div class="scroll"><table><thead><tr><th>Booking</th><th>Status</th><th>Arrival</th><th>Bay</th><th>Carrier</th><th>Task</th><th>Supplier / customer</th><th>Rego</th><th>Pallets</th><th>Actions</th></tr></thead><tbody>${P.map(j=>{const d=dock(j.door);return`<tr><td class="num"><b>${esc(j.no)}</b><br><small class="note">${esc(j.ref)}</small></td><td>${badge(j.status,j)}</td><td class="num">${j.start?esc(dmy(j.date))+'<br>'+esc(j.start)+' - '+esc(endT(j)):'-'}</td><td><b>${esc(d?d.name:'-')}</b></td><td>${esc(j.carrier)}${j.driver?`<br><small class="note">${esc(j.driver)}</small>`:''}</td><td>${task(j.task)}</td><td>${esc(j.supplier||'-')}</td><td class="num">${esc(j.rego||'-')}</td><td class="num">${esc(j.pallets||0)}${j.ptype?' <small class="note">'+esc(j.ptype)+'</small>':''}</td><td>${next(j)}<button class="btn sm ghost" data-open="${esc(j.id)}" aria-label="Open booking ${esc(j.no)}">${icon}</button></td></tr>`}).join('')}</tbody></table></div>${P.length?'':'<div class="empty" style="margin:10px">No bookings for this day. Pick another date, All dates, or make a new booking.</div>'}
+ <div class="panel" style="padding:4px 6px"><div class="scroll"><table><thead><tr><th>Booking</th><th>Status</th><th>Arrival</th><th>Bay</th><th>Carrier</th><th>Task</th><th>Supplier / customer</th><th>Rego</th><th>Pallets</th><th>Actions</th></tr></thead><tbody>${P.map(j=>{const d=dock(j.door);return`<tr><td class="num"><b>${esc(j.no)}</b>${j.rec?` <span title="Recurring: ${esc(rec(j.rec)?.name||'deleted')}" aria-label="Recurring booking" style="color:var(--or)">↻</span>`:''}<br><small class="note">${esc(j.ref)}</small></td><td>${badge(j.status,j)}</td><td class="num">${j.start?esc(dmy(j.date))+'<br>'+esc(j.start)+' - '+esc(endT(j)):'-'}</td><td><b>${esc(d?d.name:'-')}</b></td><td>${esc(j.carrier)}${j.driver?`<br><small class="note">${esc(j.driver)}</small>`:''}</td><td>${task(j.task)}</td><td>${esc(j.supplier||'-')}</td><td class="num">${esc(j.rego||'-')}</td><td class="num">${esc(j.pallets||0)}${j.ptype?' <small class="note">'+esc(j.ptype)+'</small>':''}</td><td>${next(j)}<button class="btn sm ghost" data-open="${esc(j.id)}" aria-label="Open booking ${esc(j.no)}">${icon}</button></td></tr>`}).join('')}</tbody></table></div>${P.length?'':'<div class="empty" style="margin:10px">No bookings for this day. Pick another date, All dates, or make a new booking.</div>'}
  <div class="pager"><span>Showing ${L.length?S.page*per+1:0} to ${S.page*per+P.length} of ${L.length} bookings</span><span>${pages>1?Array.from({length:pages},(_,i)=>`<button class="btn sm" data-pg="${i}" aria-pressed="${i===S.page}">${i+1}</button>`).join(' '):''}</span></div></div>`}
 
 /* ---------- booking form ---------- */
@@ -244,7 +244,7 @@ function blank(){return{id:uid(),no:nextNo(),ref:'',created:Date.now(),task:'Unl
 function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
  const c=clash(j);const opt=(arr,v)=>arr.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('');
  const times=[];for(let m=0;m<1440;m+=15)times.push(toT(m));
- return`<div class="bar"><button class="btn ghost" data-a="back" aria-label="Back to bookings">←</button><h2>${j.isNew?(j.cloneOf?'Copy of booking #'+esc(j.cloneOf):'New dock booking'):'Dock booking #'+esc(j.no)}</h2>${j.isNew?'':'<button class="btn" data-a="clone">Clone booking</button>'}<button class="btn" data-a="back">Cancel</button><button class="btn" data-a="save">Save</button><button class="btn o" data-a="alloc">Save &amp; confirm</button></div>${j.cloneOf?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or)">Copied from booking #${esc(j.cloneOf)}. It gets its own booking number (#${esc(j.no)}). Change the date, time or bay, then save.</p>`:''}
+ return`<div class="bar"><button class="btn ghost" data-a="back" aria-label="Back to bookings">←</button><h2>${j.isNew?(j.cloneOf?'Copy of booking #'+esc(j.cloneOf):'New dock booking'):'Dock booking #'+esc(j.no)}</h2>${j.isNew?'':'<button class="btn" data-a="clone">Clone booking</button>'}${j.rec?'':'<button class="btn" data-a="repeat">↻ Repeat booking</button>'}<button class="btn" data-a="back">Cancel</button><button class="btn" data-a="save">Save</button><button class="btn o" data-a="alloc">Save &amp; confirm</button></div>${j.cloneOf?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or)">Copied from booking #${esc(j.cloneOf)}. It gets its own booking number (#${esc(j.no)}). Change the date, time or bay, then save.</p>`:''}${j.rec&&!j.isNew?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or);display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>↻ Part of recurring booking <b style="color:var(--ink)">${esc(rec(j.rec)?.name||'(deleted)')}</b>. Changes here apply to this day only.</span>${rec(j.rec)?`<button class="btn sm" data-recedit="${esc(j.rec)}">Edit the series</button>`:''}</p>`:''}
  <div class="jobhead panel"><div><small>Booking #</small><b class="num">${esc(j.no)}</b></div><div>${badge(j.status,j)}</div><div style="margin-left:auto"><small>Bay</small><b style="font-size:22px">${esc(dock(j.door)?.name||'Not set')}</b></div><div><small>Created</small><div class="num">${j.created?esc(dmy(ymd(new Date(j.created))))+' '+hm(j.created):''}</div></div></div>
  <form id="jf" class="form" autocomplete="off">
  <div class="panel"><div><span class="note">Task</span><div class="radios">${['Unload','Load','Cross-dock'].map(t=>`<label><input type="radio" name="task" value="${t}" ${j.task===t?'checked':''}>${t}</label>`).join('')}</div></div>
@@ -276,7 +276,98 @@ async function saveJob(conf){const j=readForm();const w=$('#fw');
  if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed for '+dock(j.door).name+' at '+j.start,by:me()}]}
  else if(old&&old.status!==j.status){h=[...h,{t:Date.now(),what:'Status set to '+j.status,by:me()}];j.delayed=j.status==='Delayed'}
  else if(old&&(old.door!==j.door||old.start!==j.start||old.date!==j.date))h=[...h,{t:Date.now(),what:'Moved to '+(dock(j.door)?.name||'no bay')+' at '+j.start,by:me()}];
- const{isNew,cloneOf,...rest}=j;rest.history=h;try{await put('appts',rest);S.edit=null;location.hash='bookings'}catch(e){w.textContent='Could not save: '+(e.message||e)}}
+ const{isNew,cloneOf,...rest}=j;rest.history=h;if(rest.rec&&old)rest.recEdited=true;try{await put('appts',rest);S.edit=null;location.hash='bookings'}catch(e){w.textContent='Could not save: '+(e.message||e)}}
+
+/* ---------- recurring bookings ---------- */
+// A recurring booking is a pattern kept in the lists (settings/docklists → recurring). The office app turns it into
+// real bookings for the next few weeks, one per chosen weekday, so the timeline, forklift and driver screens see them
+// like any other booking. A booking someone has changed, checked in or cancelled is never touched again by the pattern.
+const DAYS=[[1,'Mon'],[2,'Tue'],[3,'Wed'],[4,'Thu'],[5,'Fri'],[6,'Sat'],[0,'Sun']];
+const RECF=['task','carrier','supplier','ref','pallets','ptype','door','start','duration','rego','trailer','driver','phone','notes'];
+const recs=()=>Array.isArray(S.lists.recurring)?S.lists.recurring:[];
+const rec=id=>recs().find(r=>r.id===id);
+const daysTxt=ds=>{const s=new Set((ds||[]).map(Number));if(s.size===7)return'Every day';if(s.size===5&&[1,2,3,4,5].every(d=>s.has(d)))return'Mon to Fri';return DAYS.filter(([d])=>s.has(d)).map(x=>x[1]).join(', ')||'No days'};
+const recExpired=r=>!!(r.until&&r.until<today());
+// The days a pattern should have a booking on: from today (or its start date) to the booking-ahead window or its expiry.
+function recDates(r){const out=[];if(!r||r.enabled===false||!(r.days||[]).length)return out;const ds=r.days.map(Number);
+ const s=r.from&&r.from>today()?r.from:today();const e0=addD(today(),Number(r.ahead)||14);const e=r.until&&r.until<e0?r.until:e0;
+ for(let d=s;d<=e;d=addD(d,1))if(ds.includes(pD(d).getDay()))out.push(d);return out}
+const recFields=r=>{const o={};RECF.forEach(k=>o[k]=r[k]??'');o.duration=Number(r.duration)||60;return o};
+// A booking made by a pattern that nobody has worked on yet, so the pattern may still change or remove it.
+const recFree=j=>!!j.rec&&!j.recEdited&&['Booked','Confirmed'].includes(j.status)&&!(j.steps||{}).arrived&&j.date>today();
+const recUpcoming=r=>S.appts.filter(j=>j.rec===r.id&&j.date>=today()&&j.status!=='Cancelled').sort((a,b)=>a.date.localeCompare(b.date)||String(a.start).localeCompare(String(b.start)));
+let recBusy=false;
+async function recSync(only){if(recBusy||S.mode==='loading')return 0;recBusy=true;let made=0;
+ try{for(const r of recs()){if(only&&r.id!==only)continue;const want=recDates(r);const f=recFields(r);
+   for(const j of S.appts.filter(x=>x.rec===r.id&&recFree(x))){
+    if(!want.includes(j.recDate||j.date)){await del('appts',j.id);continue}
+    if(RECF.some(k=>String(j[k]??'')!==String(f[k]??''))){const n={...j,...f};n.status=n.door&&n.start&&!clash(n)?'Confirmed':'Booked';n.history=hist(j,'Updated to match recurring booking '+r.name,'Recurring');await put('appts',n)}}
+   for(const d of want){if(S.appts.some(x=>x.rec===r.id&&(x.recDate||x.date)===d))continue;
+    if(d===today()&&r.start&&toM(r.start)<=nowM())continue; // that slot has already gone today
+    const b={id:'r'+r.id+'_'+d.replace(/-/g,''),no:nextNo(),created:Date.now(),...f,date:d,steps:{},docs:[],pod:null,rec:r.id,recDate:d};
+    const c=b.door&&b.start?clash({...b,status:'Booked'}):null;b.status=b.door&&b.start&&!c?'Confirmed':'Booked';
+    b.history=[{t:Date.now(),what:'Booking created from recurring booking '+r.name+(c?` (clashes with #${c.no}, so not confirmed)`:''),by:'Recurring'}];
+    await put('appts',b);made++}}}
+ finally{recBusy=false}return made}
+function recAuto(){if(S.mode==='loading'||document.documentElement.classList.contains('ob-driver'))return;if(usersOn()&&!can('bookings'))return;recSync().catch(e=>console.warn('Recurring bookings',e))}
+(function w(){if(S.mode==='loading')return setTimeout(w,2000);setTimeout(recAuto,3000);setInterval(recAuto,30*60000)})();
+
+function recBlank(src){const b=src||{};const r={id:uid(),name:'',enabled:true,days:[1,2,3,4,5],from:today(),until:'',ahead:14,created:Date.now(),isNew:true};
+ RECF.forEach(k=>r[k]=b[k]??'');if(!r.task)r.task='Unload';if(!r.ptype)r.ptype='CHEP';r.duration=Number(b.duration)||60;return r}
+function vRecurring(){const q=(S.rq||'').toLowerCase();
+ const L=recs().filter(r=>!q||[r.name,r.carrier,r.supplier,r.ref,dock(r.door)?.name].join(' ').toLowerCase().includes(q)).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+ const st=r=>recExpired(r)?'<span class="badge" style="background:var(--grey)">Expired</span>':r.enabled===false?'<span class="badge" style="background:transparent;border:1px solid var(--line);color:var(--mute)">Disabled</span>':'<span class="badge" style="background:var(--green)">Enabled</span>';
+ return`<div class="bar"><button class="btn ghost" data-a="back" aria-label="Back to bookings">←</button><h2>Recurring bookings<span class="count">${recs().length}</span></h2><button class="btn o" data-a="recnew">+ New recurring booking</button></div>
+ ${S.rmsg?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or)">${esc(S.rmsg)}</p>`:''}
+ <div class="bar"><input id="rq" placeholder="Filter by name, carrier, supplier, bay…" value="${esc(S.rq||'')}" style="max-width:320px;min-height:34px"></div>
+ <div class="panel" style="padding:4px 6px"><div class="scroll"><table><thead><tr><th>Name</th><th>Task</th><th>Carrier / supplier</th><th>Days</th><th>Arrival</th><th>Bay</th><th>Upcoming</th><th>Status</th><th>Expiry</th><th></th></tr></thead><tbody>
+ ${L.map(r=>{const up=recUpcoming(r);const open=S.recOpen===r.id;return`<tr><td><b>${esc(r.name)}</b>${r.ref?`<br><small class="note">${esc(r.ref)}</small>`:''}</td><td>${task(r.task)}</td><td>${esc(r.carrier)}${r.supplier?`<br><small class="note">${esc(r.supplier)}</small>`:''}</td><td>${esc(daysTxt(r.days))}</td><td class="num">${r.start?esc(r.start)+' - '+esc(toT(toM(r.start)+Number(r.duration||60))):'-'}</td><td><b>${esc(dock(r.door)?.name||'-')}</b></td>
+ <td><button class="btn sm" data-recup="${esc(r.id)}" aria-expanded="${open}" aria-label="Show upcoming bookings">${up.length} ${open?'▴':'▾'}</button></td><td><button class="btn sm ghost" data-rtog="${esc(r.id)}" aria-label="${r.enabled===false?'Enable':'Disable'} ${esc(r.name)}" title="Click to ${r.enabled===false?'enable':'disable'}" ${recExpired(r)?'disabled':''}>${st(r)}</button></td><td class="num">${r.until?esc(dmy(r.until)):'No end'}</td><td><button class="btn sm ghost" data-recedit="${esc(r.id)}" aria-label="Edit ${esc(r.name)}">${icon}</button></td></tr>
+ ${open?`<tr><td colspan="10" style="white-space:normal;background:var(--pan2)">${up.length?`<div class="chips">${up.map(j=>`<button class="btn sm" data-open="${esc(j.id)}">${esc(longD(j.date))} · ${esc(j.start||'-')} <span class="badge ${sc(j.status)}" style="margin-left:4px">${esc(lbl(j.status))}</span></button>`).join('')}</div>`:'<span class="note">No upcoming bookings. '+(r.enabled===false?'This recurring booking is disabled.':recExpired(r)?'It has expired.':'')+'</span>'}</td></tr>`:''}`}).join('')}
+ </tbody></table></div>${L.length?'':`<div class="empty" style="margin:10px">${recs().length?'Nothing matches that filter.':'No recurring bookings yet. Make one for a carrier that comes on the same days at the same time, and the bookings fill themselves in.'}</div>`}</div>
+ <p class="note" style="margin-top:12px">Bookings are made for each chosen day up to the "book ahead" window, and topped up as the days go by. Changing or disabling a recurring booking updates or removes its upcoming bookings, except ones that have been edited, checked in or cancelled, which are left as they are.</p>`}
+function vRecForm(){const r=S.redit;if(!r){location.hash='recurring';return''}
+ const opt=(arr,v)=>arr.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('');const times=[];for(let m=0;m<1440;m+=15)times.push(toT(m));
+ const up=r.isNew?[]:recUpcoming(r);const ds=(r.days||[]).map(Number);
+ return`<div class="bar"><button class="btn ghost" data-a="recback" aria-label="Back to recurring bookings">←</button><h2>${r.isNew?'New recurring booking':'Recurring booking · '+esc(r.name)}</h2>${r.isNew?'':`<button class="btn" data-a="recdel" style="color:#ff8a7a">Delete</button>`}<button class="btn" data-a="recback">Cancel</button><button class="btn o" data-a="recsave">Save</button></div>
+ ${r.fromAppt?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or)">Made from booking #${esc(r.fromNo)}. That booking stays as it is and becomes the first of this series. Pick the days and an expiry, then save.</p>`:''}
+ <form id="rf" class="form" autocomplete="off">
+ <div class="panel"><label>Name<input name="name" value="${esc(r.name)}" placeholder="e.g. IMPORTS OBT 18:00" required></label>
+  <div><span class="note">Task</span><div class="radios">${['Unload','Load','Cross-dock'].map(t=>`<label><input type="radio" name="task" value="${t}" ${r.task===t?'checked':''}>${t}</label>`).join('')}</div></div>
+  <label>Carrier<input name="carrier" list="cl" value="${esc(r.carrier)}" required></label><datalist id="cl">${S.lists.carriers.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+  <label>Supplier / customer<input name="supplier" list="sl" value="${esc(r.supplier)}"></label><datalist id="sl">${S.lists.suppliers.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+  <label>PO / reference<input name="ref" value="${esc(r.ref)}"></label>
+  <div class="row2"><label>Pallets<input name="pallets" type="number" min="0" inputmode="numeric" value="${esc(r.pallets)}" class="num"></label><label>Pallet type<select name="ptype">${opt(['CHEP','Loscam','Plain','Mixed','Loose cartons'],r.ptype)}</select></label></div></div>
+ <div class="panel"><div><span class="note">Repeats on</span><div class="chips" style="margin-top:6px">${DAYS.map(([d,l])=>`<button type="button" class="btn sm" data-rday="${d}" aria-pressed="${ds.includes(d)}">${l}</button>`).join('')}</div></div>
+  <div class="row2"><label>Arrival time<select name="start"><option value="">-</option>${opt(times,r.start)}</select></label><label>Time on bay<select name="duration">${[30,45,60,90,120,150,180,240].map(m=>`<option value="${m}" ${m==r.duration?'selected':''}>${m} mins</option>`).join('')}</select></label></div>
+  <label>Bay<select name="door"><option value="">Not set</option>${doors().map(d=>`<option value="${esc(d.id)}" ${d.id===r.door?'selected':''}>${esc(d.name)} (${esc(d.type)})</option>`).join('')}</select></label>
+  <div class="row2"><label>Starts<input type="date" name="from" value="${esc(r.from)}"></label><label>Expiry (last day)<input type="date" name="until" value="${esc(r.until)}"></label></div>
+  <label>Book ahead<select name="ahead">${[7,14,21,28,42,56].map(n=>`<option value="${n}" ${n==r.ahead?'selected':''}>${n===7?'1 week':n/7+' weeks'}</option>`).join('')}</select></label>
+  <label class="ck" style="border:0"><input type="checkbox" name="enabled" ${r.enabled===false?'':'checked'}> Enabled</label>
+  <p class="warn" id="rw"></p></div>
+ <div class="side" style="display:grid;gap:14px;align-content:start"><div class="panel" style="display:grid;gap:13px"><h3>Truck and driver <span class="note" style="font-weight:400">(optional)</span></h3>
+  <div class="row2"><label>Truck rego<input name="rego" value="${esc(r.rego)}" style="text-transform:uppercase"></label><label>Trailer<input name="trailer" value="${esc(r.trailer)}"></label></div>
+  <div class="row2"><label>Driver name<input name="driver" value="${esc(r.driver)}"></label><label>Driver mobile<input name="phone" type="tel" value="${esc(r.phone)}"></label></div></div>
+  ${r.isNew?'':`<div class="panel"><h3 style="margin-bottom:8px">Upcoming bookings <span class="count">${up.length}</span></h3>${up.length?up.map(j=>`<div class="doc"><button type="button" class="btn sm ghost" data-open="${esc(j.id)}" style="padding:0 6px">#${esc(j.no)}</button><span>${esc(longD(j.date))} · ${esc(j.start||'-')}</span><span style="margin-left:auto">${badge(j.status,j)}</span></div>`).join(''):'<p class="note">None yet.</p>'}</div>`}</div>
+ <label style="grid-column:1/-1">Instructions / notes<textarea name="notes" rows="3">${esc(r.notes)}</textarea></label></form>`}
+function readRec(){const r=S.redit,f=$('#rf');if(!r||!f)return r;const o=Object.fromEntries(new FormData(f));
+ ['name','task','carrier','supplier','ref','ptype','door','start','from','until','rego','trailer','driver','phone','notes'].forEach(k=>r[k]=String(o[k]??'').trim());
+ r.pallets=o.pallets===''||o.pallets==null?'':Number(o.pallets);r.duration=Number(o.duration)||60;r.ahead=Number(o.ahead)||14;r.enabled=!!o.enabled;r.rego=r.rego.toUpperCase();return r}
+async function saveRec(){const r=readRec();const w=$('#rw');
+ if(!r.name){w.textContent='Give it a name.';return}if(!r.carrier){w.textContent='Add a carrier.';return}
+ if(!(r.days||[]).length){w.textContent='Pick at least one day.';return}if(!r.start){w.textContent='Pick an arrival time.';return}
+ if(!r.from){w.textContent='Pick a start date.';return}if(r.until&&r.until<r.from){w.textContent='The expiry is before the start date.';return}
+ const{isNew,fromAppt,fromNo,...t}=r;t.days=[...new Set(t.days.map(Number))];if(isNew)t.by=me();
+ try{await putLists({...S.lists,recurring:[...recs().filter(x=>x.id!==t.id),t]});
+  if(fromAppt){const j=appt(fromAppt);if(j&&!j.rec)await put('appts',{...j,rec:t.id,recDate:j.date,recEdited:true,history:hist(j,'Made recurring: '+t.name)})}
+  S.redit=null;S.rmsg='Saving bookings…';location.hash='recurring';render();
+  const n=await recSync(t.id);S.rmsg=`${t.name} saved. ${n?n+' new booking'+(n>1?'s':'')+' made':'No new bookings needed'}${t.enabled===false?' (disabled).':'.'}`;render()}
+ catch(e){S.rmsg='';if($('#rw'))$('#rw').textContent='Could not save: '+(e.message||e);else{S.rmsg='Could not save: '+(e.message||e);render()}}}
+async function delRec(id){const r=rec(id);if(!r)return;const gone=S.appts.filter(j=>j.rec===id&&recFree(j));
+ await putLists({...S.lists,recurring:recs().filter(x=>x.id!==id)});for(const j of gone)await del('appts',j.id);
+ S.redit=null;S.rmsg=`${r.name} deleted${gone.length?', with '+gone.length+' upcoming booking'+(gone.length>1?'s':''):''}. Bookings already worked on were kept.`;location.hash='recurring';render()}
+async function togRec(id){const r=rec(id);if(!r)return;const n={...r,enabled:r.enabled===false};await putLists({...S.lists,recurring:recs().map(x=>x.id===id?n:x)});
+ S.rmsg=n.enabled?n.name+' enabled.':n.name+' disabled. Its upcoming bookings that nobody has worked on are removed.';render();const k=await recSync(id);if(n.enabled){S.rmsg=n.name+' enabled. '+(k?k+' booking'+(k>1?'s':'')+' made.':'');render()}}
 
 /* ---------- dock timeline ---------- */
 
@@ -614,17 +705,18 @@ function vDrivers(){const L=[...drivers()].sort((a,b)=>b.inducted-a.inducted);
  <label class="panel" style="margin-top:18px">Site induction rules, one per line (drivers must tick each one)<textarea id="lind" rows="9">${esc(indRules().join('\n'))}</textarea></label><p class="note">Removing a driver means they have to do the induction again next time they check in.</p>`}
 
 /* ---------- render and events ---------- */
-const views={dash:vDash,bookings:vBookings,booking:vForm,timeline:vTimeline,driver:vDriver,forklift:vFork,docks:vDocks};
+const views={dash:vDash,bookings:vBookings,booking:vForm,recurring:vRecurring,recur:vRecForm,timeline:vTimeline,driver:vDriver,forklift:vFork,docks:vDocks};
 const route=()=>{const h=location.hash.slice(1);return views[h]?h:'bookings'};
 function render(){render0();if(S.mode!=='loading')shell()}
 function render0(){if(S.mode==='loading')return;const r0=route();
- const lock=usersOn()&&!curU();const r=lock?r0:(can(r0==='booking'?'bookings':r0)?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
+ const lock=usersOn()&&!curU();const bk=x=>['booking','recurring','recur'].includes(x)?'bookings':x;const r=lock?r0:(can(bk(r0))?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
  document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
  if(lock){const a0=document.activeElement;if(a0&&(a0.id==='pinin'))return;$('#main').innerHTML=vSignin();const pi=$('#pinin');if(pi)pi.focus();return}
- const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.uf||a.dataset.dvf))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
+ const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&a.closest&&a.closest('#rf')&&r==='recur'&&a.tagName!=='BUTTON')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.uf||a.dataset.dvf))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
- $('#main').innerHTML=views[r]();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+(r==='booking'?'bookings':r)));
+ $('#main').innerHTML=views[r]();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)));
  if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){$('#fw').textContent=clashMsg(readForm())}}}
+ if(r==='recur'){const f=$('#rf');if(f){f.onsubmit=e=>e.preventDefault();f.oninput=f.onchange=()=>readRec()}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();
  if(r==='forklift'&&S.fk.job){const j=appt(S.fk.job);sigSetup('fksig','fk'+S.fk.job,j&&j.fk&&j.fk.sig);sigSetup('tcop','tcop'+S.fk.job);sigSetup('tcsup','tcsup'+S.fk.job)}
  if(fid&&fid!=='me'&&$('#'+fid)){const el=$('#'+fid);el.focus();try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}
@@ -658,6 +750,16 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  else if(d.open){const j=appt(d.open);if(j){if(j.tcd&&!j.tcd.pdf)tcdAutoKeep(j.id);S.edit=JSON.parse(JSON.stringify(j));location.hash='booking';render()}}
  else if(d.a==='back'){S.edit=null;location.hash='bookings'}
  else if(d.a==='clone'&&S.edit){const src=S.edit,b=blank();const keep=['task','carrier','supplier','pallets','ptype','duration','door','start','ref','driver','phone','rego','trailer','notes'];keep.forEach(k=>{if(src[k]!==undefined)b[k]=JSON.parse(JSON.stringify(src[k]))});b.date=src.date||b.date;b.cloneOf=src.no;S.edit=b;render();window.scrollTo(0,0)}
+ else if(d.a==='recur'){S.rmsg='';location.hash='recurring'}
+ else if(d.a==='recnew'){S.redit=recBlank();location.hash='recur';render()}
+ else if(d.recedit){const r=rec(d.recedit);if(r){S.redit=JSON.parse(JSON.stringify(r));S.rmsg='';location.hash='recur';render()}}
+ else if(d.a==='recback'){S.redit=null;location.hash='recurring'}
+ else if(d.a==='recsave')saveRec();
+ else if(d.a==='recdel'&&S.redit){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Click again to delete';return}delRec(S.redit.id)}
+ else if(d.rday&&S.redit){readRec();const n=Number(d.rday),ds=(S.redit.days||[]).map(Number);S.redit.days=ds.includes(n)?ds.filter(x=>x!==n):[...ds,n];render()}
+ else if(d.recup){S.recOpen=S.recOpen===d.recup?null:d.recup;render()}
+ else if(d.rtog)togRec(d.rtog);
+ else if(d.a==='repeat'&&S.edit){const j=readForm();const r=recBlank(j);r.name=[j.carrier,j.start].filter(Boolean).join(' ');r.from=j.date||today();if(j.date)r.days=[pD(j.date).getDay()];if(!j.isNew&&!j.rec){r.fromAppt=j.id;r.fromNo=j.no}S.edit=null;S.redit=r;location.hash='recur';render()}
  else if(d.a==='save')saveJob(false);else if(d.a==='alloc')saveJob(true);
  else if(d.pg){S.page=Number(d.pg);render()}
  else if(d.arr){const j=appt(d.arr);await upd(j,{steps:{...j.steps,arrived:tnow()},delayed:false},'Checked in at gate',me())}
@@ -708,7 +810,7 @@ document.addEventListener('change',async e=>{const t=e.target;if(t.id==='hfrom'|
    const p=j.pod||{};await put('appts',{...j,pod:{...p,photos:[...(p.photos||[]),{url,t:tnow()}]},history:hist(j,'Photo added',j.driver||'Driver')})}catch(err){n.textContent='Photo did not upload: '+(err.message||err)}}
  else if(t.id==='docf'&&t.files[0]){const f=t.files[0];try{const r=await assets.upload(f);const j=S.edit;j.docs=[...(j.docs||[]),{name:f.name,url:r.url,t:tnow()}];if(!j.isNew){const cur=appt(j.id);if(cur)await put('appts',{...cur,docs:j.docs,history:hist(cur,'Document attached: '+f.name)})}render()}catch(err){$('#fw').textContent=err.message||'Upload failed'}}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pinin'){const b=document.querySelector('[data-a="signin"]');if(b)b.click()}if(e.key==='Enter'&&e.target.id==='fkpin'){const b=document.querySelector('[data-a="opin"]');if(b)b.click()}});
-document.addEventListener('input',e=>{const id=e.target.id;const ds0=e.target.dataset||{};if((ds0.tc||ds0.tcc)&&S.fk.job){const D=fd(S.fk.job);const T=D.tc||(D.tc={items:{},c:{},act:[]});if(ds0.tc)T[ds0.tc]=e.target.value;else T.c[ds0.tcc]=e.target.value;return}if(e.target.dataset&&e.target.dataset.fd&&S.fk.job){const D=fd(S.fk.job);D[e.target.dataset.fd]=e.target.type==='checkbox'?e.target.checked:e.target.value;return}if(id==='podname')S.pn={id:S.dv.id,v:e.target.value};else if(id==='q'){S.q=e.target.value;S.page=0;render()}else if(id==='tq'){S.tq=e.target.value;render()}else if(id==='dvq'){S.dv.q=e.target.value;render()}else if(id==='dvlic'){S.dv.licq=e.target.value}else if(ds0.dvf){(S.dv.f||(S.dv.f={ok:{}}))[ds0.dvf]=e.target.value}else if(ds0.dvr){(S.dv.f||(S.dv.f={ok:{}})).ok[ds0.dvr]=e.target.checked}});
+document.addEventListener('input',e=>{const id=e.target.id;const ds0=e.target.dataset||{};if((ds0.tc||ds0.tcc)&&S.fk.job){const D=fd(S.fk.job);const T=D.tc||(D.tc={items:{},c:{},act:[]});if(ds0.tc)T[ds0.tc]=e.target.value;else T.c[ds0.tcc]=e.target.value;return}if(e.target.dataset&&e.target.dataset.fd&&S.fk.job){const D=fd(S.fk.job);D[e.target.dataset.fd]=e.target.type==='checkbox'?e.target.checked:e.target.value;return}if(id==='podname')S.pn={id:S.dv.id,v:e.target.value};else if(id==='q'){S.q=e.target.value;S.page=0;render()}else if(id==='tq'){S.tq=e.target.value;render()}else if(id==='rq'){S.rq=e.target.value;render()}else if(id==='dvq'){S.dv.q=e.target.value;render()}else if(id==='dvlic'){S.dv.licq=e.target.value}else if(ds0.dvf){(S.dv.f||(S.dv.f={ok:{}}))[ds0.dvf]=e.target.value}else if(ds0.dvr){(S.dv.f||(S.dv.f={ok:{}})).ok[ds0.dvr]=e.target.checked}});
 $('#dlg').addEventListener('close',()=>setTimeout(render,0));
 setInterval(()=>{const r=route();if(['timeline','forklift','bookings'].includes(r)&&!$('#dlg').open)render()},60000);
 }
