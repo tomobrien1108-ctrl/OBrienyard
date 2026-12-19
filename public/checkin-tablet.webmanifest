@@ -1,0 +1,18 @@
+{
+  "id": "/checkin/tablet",
+  "name": "O'Brien Driver Check-in",
+  "short_name": "Check-in",
+  "description": "Driver check-in tablet for the check-in office",
+  "start_url": "/checkin/tablet",
+  "scope": "/checkin/tablet",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#0f2a44",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

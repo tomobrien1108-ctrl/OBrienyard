@@ -167,9 +167,14 @@ export function driverVisible(a: Doc) {
 
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
-  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'status', 'steps', 'delayed', 'pod', 'lic'];
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'trailer', 'status', 'steps', 'delayed', 'pod', 'lic'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
+  // The driver declaration, without the office's own sign-off (section E).
+  if (a.decl && typeof a.decl === 'object') {
+    const { e: _office, ...rest } = a.decl as Record<string, unknown>;
+    out.decl = rest;
+  }
   return out as Doc;
 }
 
@@ -196,6 +201,7 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     if (v !== undefined) next[k] = v;
   }
   if (sent.pod && typeof sent.pod === 'object') next.pod = sent.pod;
+  if (sent.decl && typeof sent.decl === 'object') next.decl = mergeDriverDecl(cur.decl, sent.decl as Record<string, unknown>);
   // History: keep the office's list and add what the phone appended (at most a few lines a save).
   const had = Array.isArray(cur.history) ? cur.history : [];
   const got = Array.isArray(sent.history) ? sent.history : [];
@@ -205,6 +211,30 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     ...added.map((h) => ({ t: Number((h as { t?: unknown }).t) || Date.now(), what: str((h as { what?: unknown }).what, 200) ?? '', by: str((h as { by?: unknown }).by, 80) || driverName || 'Driver' })),
   ];
   return next;
+}
+
+// The driver declaration: the driver fills in sections A to D. Section E is the office's sign-off, so it is never taken from a phone.
+function mergeDriverDecl(cur: unknown, sent: Record<string, unknown>) {
+  const out: Record<string, unknown> = { ...(cur && typeof cur === 'object' ? (cur as Record<string, unknown>) : {}) };
+  const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  const clean = (o: Record<string, unknown>, max: number) => {
+    const r: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(o).slice(0, 20)) {
+      if (typeof v === 'string') r[k.slice(0, 20)] = v.slice(0, max);
+      else if (typeof v === 'number' && Number.isFinite(v)) r[k.slice(0, 20)] = v;
+    }
+    return r;
+  };
+  const a = obj(sent.a), b = obj(sent.b), c = obj(sent.c), d = obj(sent.d);
+  if (a) out.a = clean(a, 120);
+  if (b) out.b = clean(b, 10);
+  if (typeof sent.at === 'number' && Number.isFinite(sent.at)) out.at = sent.at;
+  if (c) out.c = clean(c, 10);
+  if (d) {
+    const sig = typeof d.sig === 'string' && d.sig.startsWith('data:image/') && d.sig.length < 400000 ? d.sig : undefined;
+    out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
+  }
+  return out;
 }
 
 // A driver finishing the site induction: add (or replace) only their own driver record.

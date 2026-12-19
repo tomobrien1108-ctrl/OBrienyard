@@ -50,6 +50,12 @@ curl -H "Authorization: Bearer <DOCK_IMPORT_TOKEN>" -F "file=@Pack Job details.X
 
 Sending the same file twice changes nothing.
 
+## Driver check-in tablet
+
+For the check-in office, open `/checkin/tablet` on the tablet and use **Add to Home Screen**. It's the drivers' check-in page, bigger, with no menu and no sign in. It keeps the screen on, and it forgets each driver when they tap **Done** or leave it alone for a couple of minutes, so the next driver starts fresh.
+
+Drivers fill in the **driver declaration** as part of checking in (sections A and B: their details and seven fitness questions) and again before they leave (section C: three load questions, section D: departure time and signature). Any "No" is shown in red to the driver and on the booking. The office signs section E on the booking, and the whole declaration goes into the booking's PDF.
+
 ## Running it
 
 ```bash
