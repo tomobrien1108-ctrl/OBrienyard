@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { forgetDevice, getSession, isRegisteredDevice, registerDevice } from '@/lib/session';
+import { track } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,8 +12,12 @@ export async function GET() {
 // A manager makes this device a yard tablet.
 export async function POST() {
   const s = await getSession();
-  if (!s?.isAdmin) return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
+  if (!s?.isAdmin) {
+    if (s) await track({ kind: 'access-refused', staffId: s.sub, name: s.name, detail: 'Tried to set up a yard tablet' });
+    return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
+  }
   await registerDevice(s.name);
+  await track({ kind: 'tablet-registered', staffId: s.sub, name: s.name, detail: `${s.name} set up a new yard tablet` });
   return NextResponse.json({ tablet: true });
 }
 
@@ -21,5 +26,6 @@ export async function DELETE() {
   const s = await getSession();
   if (!s?.isAdmin) return NextResponse.json({ error: 'Only a manager can change this.' }, { status: 403 });
   await forgetDevice();
+  await track({ kind: 'tablet-removed', staffId: s.sub, name: s.name, detail: `${s.name} stopped a device being a yard tablet` });
   return NextResponse.json({ tablet: false });
 }

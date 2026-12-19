@@ -4,6 +4,7 @@ import { getStore } from '@/lib/store';
 import type { StaffLogin } from '@/lib/types';
 import { createSession, getSession, isRegisteredDevice } from '@/lib/session';
 import { dockRoleOf, isDockRole, portalOK, yardOK } from '@/lib/roles';
+import { track } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,10 +62,14 @@ export async function POST(req: Request) {
   if (typeof b?.portalAccess === 'boolean') login.portalAccess = b.portalAccess;
   const session = await getSession();
   const first = (await store.listStaff()).length === 0;
-  if (!first && !(session && (await store.getStaff(session.sub))?.is_admin)) return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
+  if (!first && !(session && (await store.getStaff(session.sub))?.is_admin)) {
+    await track({ kind: 'access-refused', staffId: session?.sub, name: session?.name ?? 'Not signed in', detail: `Tried to add or change ${name}` });
+    return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
+  }
   if (first) {
     if (!pin) return NextResponse.json({ error: 'Choose a PIN.' }, { status: 400 });
     await store.saveStaff(name, pin, true, true);
+    await track({ kind: 'staff-changed', name, detail: `${name} set up the first Super user` });
     const me = (await store.listStaff()).find((s) => s.name === name)!;
     await createSession({ sub: me.id, name: me.name, canMove: true, isAdmin: true });
     return NextResponse.json({ ok: true, signedIn: true });
@@ -72,7 +77,19 @@ export async function POST(req: Request) {
   try {
     if (login.password && !login.email && !(await store.listStaff()).find((s) => s.name === name)?.email) throw new Error('Add an email before setting a password.');
     if (!isAdmin && name === session!.name) throw new Error("You can't take your own Super user / Manager access away. Ask another Super user.");
+    const before = (await store.listStaff()).find((s) => s.name === name);
     await store.saveStaff(name, pin, b?.canMove !== false, isAdmin, login);
+    // What changed, in words, for the security log.
+    const bits = [
+      !before && 'added',
+      isAdmin && !before?.is_admin && 'made a Super user',
+      !isAdmin && before?.is_admin && 'no longer a Super user',
+      login.dockRole && before && dockRoleOf(before) !== login.dockRole && `role now ${login.dockRole}`,
+      pin && before && 'PIN changed',
+      login.password && 'password set',
+      'email' in login && (login.email ?? null) !== (before?.email ?? null) && (login.email ? 'email changed' : 'email removed'),
+    ].filter(Boolean);
+    if (bits.length) await track({ kind: 'staff-changed', staffId: session!.sub, name: session!.name, detail: `${session!.name} changed ${name}: ${bits.join(', ')}` });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save.' }, { status: 400 });
   }
@@ -84,10 +101,15 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   const session = await getSession();
-  if (!session || !(await getStore().getStaff(session.sub))?.is_admin) return NextResponse.json({ error: 'Only a manager can remove people.' }, { status: 403 });
   const id = new URL(req.url).searchParams.get('id');
+  if (!session || !(await getStore().getStaff(session.sub))?.is_admin) {
+    await track({ kind: 'access-refused', staffId: session?.sub, name: session?.name ?? 'Not signed in', detail: 'Tried to remove someone' });
+    return NextResponse.json({ error: 'Only a manager can remove people.' }, { status: 403 });
+  }
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
   if (id === session.sub) return NextResponse.json({ error: "You can't remove yourself." }, { status: 400 });
+  const gone = await getStore().getStaff(id);
   await getStore().removeStaff(id);
+  await track({ kind: 'staff-removed', staffId: session.sub, name: session.name, detail: `${session.name} removed ${gone?.name ?? 'someone'}` });
   return NextResponse.json({ ok: true });
 }

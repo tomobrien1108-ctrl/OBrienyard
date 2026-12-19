@@ -265,3 +265,28 @@ create index if not exists dock_archive_date_idx on dock_archive (date);
 alter table dock_archive enable row level security;
 -- The driver check-in pages read only bookings in a date window.
 create index if not exists dock_docs_appt_date_idx on dock_docs ((data->>'date')) where col = 'appts';
+
+-- Security log: sign-ins (good and bad), refused actions, deletes and staff changes, with where they came from.
+-- level: 'info' (normal), 'watch' (worth a look) or 'alert' (looks wrong). flag says why, in plain words.
+-- Super users see it at /security and mark alerts as checked. Rows older than 90 days are cleared out.
+create table if not exists security_events (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  kind text not null,
+  level text not null default 'info' check (level in ('info', 'watch', 'alert')),
+  flag text,
+  staff_id text,
+  staff_name text,
+  detail text,
+  ip text,
+  country text,
+  agent text,
+  tablet boolean,
+  reviewed_at timestamptz,
+  reviewed_by text
+);
+create index if not exists security_events_at_idx on security_events (at desc);
+create index if not exists security_events_ip_idx on security_events (ip, kind, at desc);
+create index if not exists security_events_who_idx on security_events (staff_name, kind, at desc);
+create index if not exists security_events_open_idx on security_events (at desc) where level <> 'info' and reviewed_at is null;
+alter table security_events enable row level security;
