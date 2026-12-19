@@ -75,6 +75,19 @@ With no database settings it runs in **demo mode**: sample containers from the m
 4. **Containers:** sign in and use **Update from containers sheet**, or from a computer: `node scripts/import-workbook.mjs "CONTAINERS 2026 SOMERTON.xlsx"` shows a preview (`import-output/preview.csv`). Add `--apply` to load them. Containers reused or dehired more than 2 weeks ago are left out. Containers already in the yard land in "To place" because the workbook doesn't say which bay; drag them into place on day one.
 5. On the tablet, open the web address and use **Add to Home Screen** so it opens full screen.
 
+## Security log
+
+Super users open **Settings › Security log** in the Dock bookings app (or go to `/security`). It lists sign-ins, wrong PINs and passwords, lock-outs, anything the server refused, deletes, booking changes, gate outs, staff changes and yard tablets set up or removed, with the person, device and IP address. Things that look wrong are flagged and stay under **To check** until someone marks them **Checked**:
+
+- 3 wrong tries for one person in 15 minutes, 5 from one place, or wrong tries on 3 different names from one place
+- a lock-out, or a PIN sign-in on a device that isn't a yard tablet
+- a refused action (5 in 10 minutes is an alert), such as a Forklift sign-in reaching outside its bay
+- a sign-in between 10pm and 5am Melbourne time, from outside Australia, or a Super user on a new computer
+- 10 deletes, 60 booking changes or 15 gate outs by one person in 10 minutes
+- Super user, password or email changes, staff removed, yard tablets set up or removed
+
+Optional Vercel settings: `SECURITY_QUIET_HOURS` (default `22-5`, or `off`) and `SECURITY_COUNTRIES` (default `AU`). Rows are kept for 90 days.
+
 ## Changing the layout
 
 Columns, slots, dock limits, colours and free days are all in `lib/config.ts`.

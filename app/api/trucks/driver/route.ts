@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { clearDriverSession, createDriverSession, getDriverSession } from '@/lib/session';
+import { track } from '@/lib/security';
 import { applyDriverAction, checkDriverPin, driverJobs, isId, jobForDriver, str, truckStore } from '@/lib/trucks';
 
 export const dynamic = 'force-dynamic';
@@ -38,6 +39,7 @@ export async function POST(req: Request) {
       if (!isId(b.id) || typeof b.pin !== 'string' || !/^\d{4}$/.test(b.pin)) return NextResponse.json({ error: 'Pick your name and type your 4 number PIN.' }, { status: 400 });
       const d = await st.get('tdriver', b.id);
       const r = d ? await checkDriverPin(d, b.pin) : 'nopin';
+      if (r !== 'ok' || !d) await track({ kind: r === 'locked' ? 'login-locked' : 'driver-login-failed', staffId: b.id, name: d ? `Driver ${str(d.name, 80)}` : 'Unknown driver', detail: 'Driver phone app' });
       if (r === 'locked') return NextResponse.json({ error: 'Too many wrong PINs. Try again in 15 minutes, or ask the office.' }, { status: 429 });
       if (r !== 'ok' || !d) return NextResponse.json({ error: 'That PIN is not right.' }, { status: 401 });
       await createDriverSession(d.id, str(d.name, 80));

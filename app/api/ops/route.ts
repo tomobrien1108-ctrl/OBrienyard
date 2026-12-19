@@ -2,7 +2,8 @@ import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
-import { yardOK } from '@/lib/roles';
+import { dockRoleOf, yardOK } from '@/lib/roles';
+import { track } from '@/lib/security';
 import type { Op, OpResult } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,10 @@ export async function POST(req: Request) {
   const store = getStore();
   const p = await store.getStaff(session.sub);
   if (!p) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
-  if (!yardOK(p)) return NextResponse.json({ error: 'no-yard' }, { status: 403 });
+  if (!yardOK(p)) {
+    await track({ kind: 'access-refused', staffId: p.id, name: p.name, role: dockRoleOf(p), detail: 'Tried to change the yard board' });
+    return NextResponse.json({ error: 'no-yard' }, { status: 403 });
+  }
   const results: OpResult[] = [];
   for (const op of ops) {
     if (!op || typeof op.opId !== 'string' || typeof op.container !== 'string' || typeof op.type !== 'string') {
@@ -31,7 +35,9 @@ export async function POST(req: Request) {
     // Device clocks can be off; never accept a time in the future.
     const at = new Date(op.at);
     const safeAt = isNaN(+at) || +at > Date.now() + 60e3 ? new Date() : at;
-    results.push(await store.apply({ ...op, at: safeAt.toISOString() } as Op, session.name));
+    const r = await store.apply({ ...op, at: safeAt.toISOString() } as Op, session.name);
+    results.push(r);
+    if (r.ok && op.type === 'gate-out') await track({ kind: 'gate-out', staffId: p.id, name: session.name, detail: `Gated out ${String(op.container).slice(0, 20)}` });
   }
   return NextResponse.json({ results });
   } catch (e) {
