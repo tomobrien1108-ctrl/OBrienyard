@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
+import { canChangeYard } from '@/lib/yard-access';
 import { autoSync, getSheetStatus, getSheetUrl, setSheetUrl, sheetKind } from '@/lib/sheet-auto';
 import { serverError } from '@/lib/api-error';
 
@@ -12,7 +13,7 @@ export const maxDuration = 60;
 export async function GET(req: Request) {
   try {
     const session = await getSession();
-    if (!session?.canMove) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+    if (!session || !(await canChangeYard(session))) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
     const store = getStore();
     const kind = sheetKind(new URL(req.url).searchParams.get('kind'));
     const url = await getSheetUrl(store, kind);
@@ -26,7 +27,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const session = await getSession();
-    if (!session?.canMove) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
+    if (!session || !(await canChangeYard(session))) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
     const b = (await req.json().catch(() => null)) as { url?: string | null; check?: boolean } | null;
     const store = getStore();
     const kind = sheetKind(new URL(req.url).searchParams.get('kind'));
