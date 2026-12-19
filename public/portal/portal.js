@@ -340,7 +340,7 @@ function drawPhone() {
   if (scr === 'list') {
     const js = myJobs(); const t = today();
     h = `<div class="ph brand"><svg width="26" height="26"><use href="#ring"/></svg><span class="wm" style="font-size:16px;flex:1"><b>O’Brien</b> <span>Logistics</span></span></div>
-    <h3 style="margin:4px 0 0;font-size:20px">Hi ${esc(md.name.split(' ')[0])}</h3><p style="margin:0 0 10px;color:var(--mut);font-size:13px">${longDay(t)} · ${js.filter(b => b.date === t).length} jobs today</p>
+    <h3 style="margin:4px 0 0;font-size:20px">${new Date().getHours()>=5&&new Date().getHours()<12?'Good morning':new Date().getHours()>=12&&new Date().getHours()<17?'Good afternoon':'Good evening'}, ${esc(md.name.split(' ')[0])}</h3><p style="margin:0 0 10px;color:var(--mut);font-size:13px">${longDay(t)} · ${js.filter(b => b.date === t).length} jobs today</p>
     <div class="kv" style="margin-bottom:10px"><small>My truck today</small><div>${esc(md.truck || 'Not set')}${md.trailers ? ' · Trl ' + esc(md.trailers) : ''}</div></div>` +
       (js.length ? js.map(b => `<button class="job" data-open="${esc(b.id)}"><div class="top"><div><strong>${b.job}</strong><div class="c">${esc(b.cust)}</div></div>${pill(b.st)}</div><div class="g"><span>${b.date === t ? 'Today' : b.date < t ? 'Yesterday' : 'Tomorrow'} ${esc(b.start)}</span><span>${esc(b.loc)}</span><span>${esc(b.task)}</span><span>${(b.plt || []).map(esc).join(' / ')} PLT</span></div></button>`).join('') : '<p class="empty">No jobs right now.</p>');
   } else if (scr === 'detail') {
