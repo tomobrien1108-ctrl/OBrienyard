@@ -12,7 +12,7 @@ function greeting(name?: string) {
   const time = h < 5 ? 'Up early' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const morning = h >= 5 && h < 12;
   if (!name) return pick([time, 'Welcome back', 'G’day', 'Welcome to the yard', 'Ready when you are', ...(morning ? ['Morning, team', 'Let’s get moving'] : ['Hello again', 'Welcome in'])]);
-  return pick([`${time}, ${name}`, `Back into it, ${name}`, `G’day ${name}`, `Welcome back, ${name}`, `Hey ${name}`, ...(morning ? [`Morning ${name}, let’s go`] : [`Good to see you, ${name}`])]);
+  return pick([`${time}, ${name}`, `Hi ${name}`, `Hey ${name}`, `G’day ${name}`, `Hello ${name}`, `Hiya ${name}`, `Welcome back, ${name}`, `Good to see you, ${name}`]);
 }
 
 export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string }) => void; logo?: string }) {
