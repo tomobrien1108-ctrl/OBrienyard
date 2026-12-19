@@ -75,7 +75,7 @@ th{color:var(--mute);font-weight:500;font-size:13.5px}tbody tr:hover{background:
 .ghl{position:fixed;z-index:61;pointer-events:none;background:#000e;color:#fff;font-size:12.5px;font-weight:600;padding:3px 8px;border-radius:5px;white-space:nowrap}.ghl.bad{background:var(--red)}
 .dropon{box-shadow:inset 0 0 0 2px var(--or)}
 .unal{margin-top:16px;border:1px dashed #555;border-radius:10px;padding:10px 12px 12px;min-height:84px}.unal h3{margin:0 0 8px;font-size:14px;font-weight:500;color:var(--mute)}
-.unal .uw{display:flex;flex-wrap:wrap;gap:8px}.unal .jb{position:relative;top:auto;bottom:auto;left:auto;right:auto;width:190px;height:62px}
+.unal.emp{display:none}body.dragging .unal.emp{display:block}.unal .uw{display:flex;flex-wrap:wrap;gap:8px}.unal .jb{position:relative;top:auto;bottom:auto;left:auto;right:auto;width:190px;height:62px}
 .nowl{position:absolute;top:0;bottom:0;width:2px;background:var(--red);z-index:1;pointer-events:none}
 .nowt{position:absolute;bottom:-26px;transform:translateX(-50%);background:var(--red);color:#fff;font-size:12px;padding:2px 6px;border-radius:4px}
 .phone{max-width:400px;margin:0 auto;background:#0e0f10;border:1px solid var(--line);border-radius:34px;padding:18px 16px 22px;min-height:720px;display:flex;flex-direction:column;gap:12px}
@@ -408,7 +408,7 @@ function vTimeline(){
  const L=S.appts.filter(j=>j.date===S.date&&j.start&&!['Cancelled'].includes(j.status));const q=S.tq.toLowerCase();
  const rows=doors().map(d=>({d,js:L.filter(j=>j.door===d.id)}));
  const U=S.appts.filter(j=>j.date===S.date&&(!j.start||!dock(j.door))&&!['Cancelled','Completed','No-show'].includes(j.status)).sort((x,y)=>(x.start||'99').localeCompare(y.start||'99')||(Number(x.no)||0)-(Number(y.no)||0));
- const tray=`<div class="unal" data-dk="" data-tray="1"><h3>Unallocated · ${U.length} booking${U.length===1?'':'s'} with no bay or time yet${U.length?'. Drag one onto a bay.':''}</h3><div class="uw">${U.map(j=>`<button class="jb ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier||'No carrier')}</span><span class="num">${j.start?esc(j.start)+' · ':''}${Number(j.duration||60)} min${dock(j.door)?'':' · no bay'}</span></button>`).join('')}</div></div>`;
+ const tray=`<div class="unal${U.length?'':' emp'}" data-dk="" data-tray="1"><h3>${U.length?`Unallocated · ${U.length} booking${U.length===1?'':'s'} with no bay or time yet. Drag one onto a bay.`:'Unallocated · drop a booking here to take it off its bay'}</h3><div class="uw">${U.map(j=>`<button class="jb ${q&&![j.no,j.carrier,j.rego,j.supplier,j.ref].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="background:${COL[j.status]||'#555'}"><b class="num">${esc(j.no)} · ${esc(j.rego||j.task)}</b><span>${esc(j.carrier||'No carrier')}</span><span class="num">${j.start?esc(j.start)+' · ':''}${Number(j.duration||60)} min${dock(j.door)?'':' · no bay'}</span></button>`).join('')}</div></div>`;
  const pc=m=>(m/1440*100).toFixed(3)+'%';const isT=S.date===today();
  return`<div class="bar"><h2>${esc(longD(S.date))}</h2><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="next" aria-label="Next day">›</button><input type="date" id="tdate" value="${S.date}" style="width:auto;min-height:34px"><input id="tq" placeholder="Search booking, carrier, rego…" value="${esc(S.tq)}" style="max-width:240px;min-height:34px"><span class="seg" role="group" aria-label="Timeline layout"><button class="btn sm${S.tlv?'':' on'}" data-a="tlh" aria-pressed="${!S.tlv}">Horizontal</button><button class="btn sm${S.tlv?' on':''}" data-a="tlv" aria-pressed="${S.tlv}">Vertical</button></span><button class="btn o sm" data-a="new">+ New booking</button></div>
  ${S.tlw?`<p class="warn" id="tlw" role="status">${esc(S.tlw)}</p>`:''}
@@ -436,11 +436,11 @@ const mvA=j=>mvOK(j)?' data-mv="1"':'';
  document.addEventListener('pointerdown',e=>{if(e.button!==0||route()!=='timeline')return;const b=e.target.closest('.jb[data-mv]');if(!b)return;const j=appt(b.dataset.open);if(!j)return;
   const r=b.getBoundingClientRect();const inTray=!!b.closest('[data-tray]');D={j,b,x0:e.clientX,y0:e.clientY,ox:inTray?8:e.clientX-r.left,oy:inTray?8:e.clientY-r.top,w:r.width,h:r.height,on:false,id:e.pointerId}});
  document.addEventListener('pointermove',e=>{if(!D||e.pointerId!==D.id)return;
-  if(!D.on){if(Math.hypot(e.clientX-D.x0,e.clientY-D.y0)<6)return;D.on=true;S.dragging=true;const g=D.b.cloneNode(true);g.classList.add('gh');g.classList.remove('drg','dim');g.removeAttribute('data-open');g.style.width=D.w+'px';g.style.height=D.h+'px';
+  if(!D.on){if(Math.hypot(e.clientX-D.x0,e.clientY-D.y0)<6)return;D.on=true;S.dragging=true;document.body.classList.add('dragging');const g=D.b.cloneNode(true);g.classList.add('gh');g.classList.remove('drg','dim');g.removeAttribute('data-open');g.style.width=D.w+'px';g.style.height=D.h+'px';
    D.lab=document.createElement('div');D.lab.className='ghl num';document.body.appendChild(g);document.body.appendChild(D.lab);D.g=g;D.b.classList.add('drg');try{D.b.setPointerCapture(e.pointerId)}catch(_){}}
   e.preventDefault();show(e.clientX,e.clientY)},{passive:false});
  async function end(e,cancel){if(!D||e.pointerId!==D.id)return;const d=D;D=null;if(!d.on)return;
-  d.g.remove();d.lab.remove();d.b.classList.remove('drg');document.querySelectorAll('.dropon').forEach(x=>x.classList.remove('dropon'));S.dragging=false;S.noClick=Date.now();
+  d.g.remove();d.lab.remove();d.b.classList.remove('drg');document.querySelectorAll('.dropon').forEach(x=>x.classList.remove('dropon'));S.dragging=false;document.body.classList.remove('dragging');S.noClick=Date.now();
   const c=cancel?null:d.c;const j=appt(d.j.id)||d.j;S.tlw='';
   if(!c){render();return}
   if(c.tray){if(!dock(j.door)){render();return}await upd(j,{door:''},'Taken off '+(dock(j.door)?.name||'bay')+' (moved to Unallocated)');render();return}
