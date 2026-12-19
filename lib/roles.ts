@@ -2,7 +2,7 @@
 //   view        View only: Bookings and Dock timeline, can't change anything.
 //   booker      Booker: Bookings and Dock timeline, makes and changes bookings.
 //   forklift    Forklift view: only the Forklift screen (their bay's trucks and the check sheet).
-//   supervisor  Bookings and Dock timeline only (no Dashboard, Driver check-in or Forklift).
+//   supervisor  Bookings, Dock timeline and Forklift (no Dashboard or Driver check-in).
 //   super       Super user: everything, including Bays & carriers and adding sign-in users.
 // A Super user is the same person as a yard board Manager (is_admin), so the two can't disagree.
 export const DOCK_ROLES = ['view', 'booker', 'forklift', 'supervisor', 'super'] as const;

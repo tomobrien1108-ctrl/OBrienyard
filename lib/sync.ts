@@ -86,14 +86,15 @@ export async function sendOps(ops: Op[]): Promise<SendResult> {
   }
 }
 
-export async function fetchBoard(): Promise<{ kind: 'ok'; data: Cached } | { kind: 'offline' } | { kind: 'signed-out' } | { kind: 'error'; message?: string }> {
+export async function fetchBoard(): Promise<{ kind: 'ok'; data: Cached } | { kind: 'offline' } | { kind: 'signed-out' } | { kind: 'leaving' } | { kind: 'error'; message?: string }> {
   try {
     const r = await fetch('/api/board', { cache: 'no-store' });
     if (r.status === 401) return { kind: 'signed-out' };
     // Signed in, but only for the dock app: go there instead.
     if (r.status === 403 && (await r.clone().json().catch(() => null))?.error === 'no-yard') {
-      location.href = '/dock';
-      return { kind: 'offline' };
+      clearCache();
+      location.replace('/dock');
+      return { kind: 'leaving' };
     }
     if (!r.ok) return { kind: 'error', message: (await r.json().catch(() => null))?.error ?? `Server problem (code ${r.status})` };
     const data = await r.json();
