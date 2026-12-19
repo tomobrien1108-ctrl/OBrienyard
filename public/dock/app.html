@@ -151,7 +151,7 @@ body.noscroll{overflow:hidden}
 .appc{display:grid;justify-items:start;gap:6px;text-align:left;padding:22px;border-radius:12px;border:1px solid var(--line);background:var(--pan);color:inherit;font:inherit;cursor:pointer;min-height:150px}
 .appc:hover,.appc:focus-visible{border-color:var(--or);outline:none}.appc svg{width:34px;height:34px;fill:none;stroke:var(--or);stroke-width:1.6}
 .appc b{font-size:20px}.appc span{opacity:.75;font-size:15px}
-#mebox{display:none!important}.ob-driver .phone+p.note{display:none}#obstat{margin:6px 12px;color:#ffb35c}#toyard{margin-top:6px}
+#mebox{display:none!important}.ob-driver .phone+p.note{display:none}#obstat{margin:6px 12px;color:#ffb35c}
 .ob-driver aside{display:none}.ob-driver .app{grid-template-columns:1fr}
 @media(max-width:900px){#obme{display:none}}
 /* White colour way for the dock app (preview). Everything sits under html.light. */
@@ -221,6 +221,10 @@ html.light aside .me{margin:0 0 0 12px;color:#c3d3e2;flex:none;white-space:nowra
 html.light aside .me .note{display:none}html.light aside #obme b{margin:0!important;color:#ffffff}
 html.light aside #mebox{display:flex;align-items:center;gap:8px}html.light aside #mebox input{margin:0;width:150px;min-height:34px}
 html.light aside #obstat{color:#c3d3e2;margin:0 0 0 12px;font-size:12px}
+#setw{flex:none;margin:8px 12px 0}#setbtn{display:inline-flex;align-items:center;gap:6px}#setbtn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;display:inline-block!important}
+#setmenu{position:fixed;z-index:60;min-width:230px;background:#fff;color:#16191d;border:1px solid #d6dde4;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:6px;display:flex;flex-direction:column}#setmenu[hidden]{display:none}
+aside #setmenu a{display:block;min-height:0;padding:12px 14px;border-radius:7px;color:#16191d;white-space:nowrap;box-shadow:none;background:none;font-size:15px}aside #setmenu a:hover{background:#eef3f7;color:#16191d}aside #setmenu a[aria-current]{background:#e5eef5;color:#0f3f62;box-shadow:none}
+html.light aside #setw{margin:0 0 0 12px}html.light aside #setbtn{background:transparent;color:#ffffff;border-color:#ffffff55;box-shadow:none}html.light aside #setbtn.on{border-color:#66ccff;color:#66ccff}
 html.light aside #srvout{margin:0 0 0 12px!important;background:transparent;color:#ffffff;border-color:#ffffff55;box-shadow:none}
 @media(max-width:900px){html.light aside a{min-height:52px;padding:0 10px}html.light aside .logo img{height:24px}}
 html.light .count{border-left:0;padding:2px 10px;margin-left:10px;background:#e5eef5;color:#1f4f72;border-radius:999px;font-size:15px;font-weight:700;vertical-align:middle}
@@ -249,8 +253,7 @@ html.light .stats b{font-size:15px;background:#e5eef5;border-radius:999px;min-wi
   <a href="#timeline" data-scr="timeline"><svg viewBox="0 0 24 24"><path d="M4 6h10M8 12h12M4 18h9"/></svg>Dock timeline</a>
   <a href="#driver" data-scr="driver"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>Driver check-in</a>
   <a href="#forklift" data-scr="forklift"><svg viewBox="0 0 24 24"><path d="M4 19h11V9H9L4 14zM15 19V5M15 15h5"/></svg>Forklift</a>
-  <a href="#docks" data-scr="docks"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><path d="M7 20V9h10v11M7 13h10M7 16.5h10"/></svg>Bays, carriers &amp; users</a>
-  <label class="me" id="mebox">Signed in as<input id="me" placeholder="Your name"></label><div class="me" id="meuser" style="display:none"></div><div class="me" id="obme"></div><p class="note" id="obstat" role="status" hidden></p><a href="/" id="toyard">← Yard board</a><button class="btn sm ghost" id="srvout" data-a="srvout" hidden style="margin:8px 12px 0">Sign out</button>
+  <label class="me" id="mebox">Signed in as<input id="me" placeholder="Your name"></label><div class="me" id="meuser" style="display:none"></div><div class="me" id="obme"></div><p class="note" id="obstat" role="status" hidden></p><div id="setw"><button class="btn sm ghost" id="setbtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="setmenu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button><div id="setmenu" role="menu" hidden><a href="#docks" data-scr="docks" role="menuitem">Bays, carriers &amp; users</a><a href="/" id="toyard" role="menuitem">Yard board</a></div></div><button class="btn sm ghost" id="srvout" data-a="srvout" hidden style="margin:8px 12px 0">Sign out</button>
 </aside>
 <main id="main"><p class="note">Loading bookings…</p></main>
 </div>
@@ -974,7 +977,7 @@ function fkGate(){if(!usersOn())return'';const cu=curU();if(isOp(cu)&&cu.pin&&S.
  ${p?(/^\d{4}$/.test(String(p.pin||''))?`<div class="panel" style="margin-top:18px;display:grid;gap:12px;max-width:340px"><b>${esc(p.name)}</b><label>Enter your 4-digit PIN<input id="fkpin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" style="font-size:26px;letter-spacing:.5em;text-align:center"></label><p class="err" id="fkpinerr"></p><button class="btn o big" data-a="opin">Start</button></div>`:`<p class="err" style="margin-top:16px">${esc(p.name)} doesn't have a 4-digit PIN yet. Ask the office to set one under Bays &amp; users.</p>`):''}</div>`}
 function vFork(){if(S.fk.job&&S.fkop||S.fk.job&&!usersOn())return vFkJob();const g=fkGate();if(g)return g;if(S.fk.job)return vFkJob();const mb0=fkBays();if(mb0&&S.fk.door&&!mb0.includes(S.fk.door))S.fk.door='';if(!S.fk.door&&S.me){const al=doors().find(d=>d.op&&d.op===S.me&&(!mb0||mb0.includes(d.id)));if(al){S.fk.door=al.id;keep()}}const dr=S.fk.door;const ds=doors().filter(d=>!mb0||mb0.includes(d.id));const bay=dock(dr);
  const pick=`<div class="chips">${ds.map(d=>`<button class="btn${bay?' sm':''}" data-door="${esc(d.id)}" aria-pressed="${d.id===dr}" ${bay?'':'style="min-height:64px;min-width:120px;font-size:18px"'}>${esc(d.name)}${!bay&&d.op?`<small style="display:block;font-size:12px;opacity:.75">${esc(d.op)}</small>`:''}</button>`).join('')}</div>`;
- const head=`<div class="bar"><h2>${bay?'Forklift · '+esc(bay.name):'Forklift jobs'}</h2>${usersOn()?`<span style="display:flex;align-items:center;gap:8px"><b>${esc(S.fkop||S.me)}</b><button class="btn sm ghost" data-a="opout">Switch operator</button></span>`:`<input id="fkme" value="${esc(S.me)}" placeholder="Your name" aria-label="Your name" style="max-width:200px">`}</div>`;
+ const head=`<div class="bar"><h2>${bay?'Forklift · '+esc(bay.name):'Forklift jobs'}</h2>${usersOn()?`<span style="display:flex;align-items:center;gap:8px"><b>${esc(S.fkop||S.me)}</b><button class="btn sm ghost" data-a="opout">Switch operator</button></span>`:window.obMe?`<b>${esc(S.me)}</b>`:`<input id="fkme" value="${esc(S.me)}" placeholder="Your name" aria-label="Your name" style="max-width:200px">`}</div>`;
  if(!bay&&mb0&&!ds.length)return`<div class="fk">${head}<div class="empty" style="margin-top:20px">You're not allocated to a bay yet. Ask the office to put you on a bay on the Dock timeline.</div></div>`;
  if(!bay)return`<div class="fk">${head}<h3 style="margin:8px 0 12px">Which bay are you working?</h3>${pick}<p class="note" style="margin-top:14px">You'll only see trucks for the bay you pick. The phone remembers it.</p></div>`;
  const st=j=>j.steps||{};const L=S.appts.filter(j=>j.date===today()&&j.door===dr&&!['Cancelled','No-show'].includes(j.status)).sort((a,b)=>String(a.start).localeCompare(String(b.start)));
@@ -994,7 +997,7 @@ function openIssue(id){const j=appt(id);if(!j)return;const dl=$('#dlg');
 const SCR=[['bookings','Bookings'],['timeline','Dock timeline'],['driver','Driver check-in'],['forklift','Forklift'],['docks','Bays, carriers & users']];
 const ROLES={Admin:['bookings','timeline','driver','forklift','docks'],Supervisor:['bookings','timeline','driver','forklift'],Office:['bookings','timeline','driver'],'Forklift operator':['forklift'],'Gate / driver check-in':['driver'],'Yard staff':[]};
 // Signed in through the yard board's server: the role set under Bays, carriers & users decides the screens.
-const SROLE={view:['bookings','timeline','dash'],booker:['bookings','timeline'],forklift:['forklift'],supervisor:['bookings','timeline'],super:['bookings','timeline','dash','driver','forklift','docks']};
+const SROLE={view:['bookings','timeline','dash'],booker:['bookings','timeline'],forklift:['forklift'],supervisor:['bookings','timeline','forklift'],super:['bookings','timeline','dash','driver','forklift','docks']};
 const srvRole=()=>(window.obMe&&window.obMe.role)||'';
 const YARD_ROLES=['Admin','Supervisor','Office','Yard staff'];
 const yardOK=u=>!u?!usersOn():u.yard!==undefined?!!u.yard:YARD_ROLES.includes(u.role);
@@ -1005,7 +1008,7 @@ const curU=()=>usersOn()?users().find(u=>u.id===S.uid)||null:null;
 const can=k=>{const sr=srvRole();if(sr){const sc=SROLE[sr]||[];return sc.includes(k)}if(!usersOn())return true;const u=curU();if(!u)return false;const sc=u.screens||[];return k==='dash'?sc.includes('timeline'):sc.includes(k)};
 const firstScr=()=>{const sr=srvRole();if(sr)return(SROLE[sr]||['forklift'])[0];const u=curU();return u&&(u.screens||[])[0]||'bookings'};
 const fkBays=()=>{const u=usersOn()&&S.fkop?users().find(x=>x.name===S.fkop):null;if(u&&isOp(u))return S.docks.filter(d=>d.op&&d.op===u.name).map(d=>d.id);return myBays()};
-const myBays=()=>{if(srvRole()==='forklift'){const b=S.docks.filter(d=>d.op&&d.op===S.me).map(d=>d.id);return b.length?b:null}const u=curU();if(!u)return null;if(!(u.screens||[]).includes('timeline')){return S.docks.filter(d=>d.op&&d.op===u.name).map(d=>d.id)}return u.bays&&u.bays.length?u.bays:null};
+const myBays=()=>{if(srvRole()==='forklift'){return S.docks.filter(d=>d.op&&d.op===S.me).map(d=>d.id)}const u=curU();if(!u)return null;if(!(u.screens||[]).includes('timeline')){return S.docks.filter(d=>d.op&&d.op===u.name).map(d=>d.id)}return u.bays&&u.bays.length?u.bays:null};
 function signIn(u){S.app='';keepApp();S.uid=u.id;S.me=u.name;S.pick=null;const m=$('#me');if(m)m.value=u.name;keep();const sc=u.screens||[];const r=route();if(!sc.includes(r==='booking'?'bookings':r))location.hash=sc[0]||'bookings';render()}
 function signOut(){S.app='';keepApp();S.uid='';S.me='';S.pick=null;S.fk.job=null;const m=$('#me');if(m)m.value='';keep();render()}
 function vSignin(){const us=[...users()].sort((a,b)=>a.name.localeCompare(b.name));const p=S.pick&&us.find(u=>u.id===S.pick);
@@ -1041,7 +1044,7 @@ const RQ={seen:new Set(),err:{}};
 function freeBay(j){const ok=d=>!clash({...j,door:d.id});if(j.door&&dock(j.door)&&ok(dock(j.door)))return j.door;const t=j.task==='Load'?'Outbound':j.task==='Unload'?'Inbound':'';const ds=doors();const f=ds.find(d=>(d.type==='Both'||d.type===t)&&ok(d))||ds.find(ok);return f?f.id:''}
 function reqCheck(){const R=canApprove()?reqs():[];let b=$('#reqb');
  if(!b){b=document.createElement('button');b.id='reqb';b.className='btn o';b.dataset.a='reqs';b.style.cssText='position:fixed;right:18px;bottom:18px;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.25);min-height:48px;font-size:16px';document.body.appendChild(b)}
- b.hidden=!R.length;b.textContent=R.length+' booking request'+(R.length===1?'':'s')+' to approve';
+ b.style.display=R.length?'':'none';b.textContent=R.length+' booking request'+(R.length===1?'':'s')+' to approve';
  const dl=$('#dlg');if(dl.open&&dl.dataset.req){if(R.length)openReqs();else dl.close();return}
  const fresh=R.filter(j=>!RQ.seen.has(j.id));R.forEach(j=>RQ.seen.add(j.id));if(fresh.length&&!dl.open)openReqs()}
 function openReqs(){const dl=$('#dlg'),R=reqs();if(!R.length){if(dl.open)dl.close();return}
@@ -1050,8 +1053,8 @@ function openReqs(){const dl=$('#dlg'),R=reqs();if(!R.length){if(dl.open)dl.clos
  dl.dataset.req='1';dl.style.maxWidth='860px';dl.style.width='calc(100vw - 32px)';
  dl.innerHTML=`<h3>Booking requests <span class="count">${R.length}</span></h3><p class="note" style="margin:4px 0 12px">Bookers asked for these times. Approve as asked, or change the time or bay first. Open shows the whole booking.</p>
  <div style="display:grid;gap:10px;max-height:65vh;overflow:auto">${R.map(j=>{const k=keep[j.id]||{date:j.date,start:j.start,door:freeBay(j)};const rq=(j.history||[]).filter(h=>/^Time requested/.test(h.what)).pop();
-  return`<div class="panel" data-rq="${esc(j.id)}" style="display:grid;gap:8px;padding:12px 14px"><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b class="num">#${esc(j.no)}</b><b>${esc(j.carrier)}</b>${task(j.task)}<span class="note">${esc(j.supplier||'')}${j.pallets?' · '+esc(j.pallets)+' pallets':''}${j.ref?' · '+esc(j.ref):''}</span><span class="note" style="margin-left:auto">Asked for ${esc(dmy(j.date))} ${esc(j.start)} · ${esc(j.duration||60)} mins${rq?' · by '+esc(rq.by):''}</span></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" data-rf="date" value="${esc(k.date)}" aria-label="Date" style="width:auto;min-height:38px"><select data-rf="start" aria-label="Time" style="width:auto;min-height:38px">${times.map(t=>`<option ${t===k.start?'selected':''}>${t}</option>`).join('')}</select><select data-rf="door" aria-label="Bay" style="width:auto;min-height:38px"><option value="">Pick a bay</option>${doors().map(d=>`<option value="${esc(d.id)}" ${d.id===k.door?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
+  return`<div class="panel" data-rq="${esc(j.id)}" style="display:grid;gap:8px;padding:12px 14px"><div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap"><b class="num">#${esc(j.no)}</b><b>${esc(j.carrier)}</b>${task(j.task)}<span class="note">${esc(j.supplier||'')}${j.pallets?' · '+esc(j.pallets)+' pallets':''}${j.ref?' · '+esc(j.ref):''}</span><span class="note" style="margin-left:auto">${j.source&&j.source.kind==='email'?'From warehouse email · '+esc(dmy(j.date))+(j.start?' '+esc(j.start):' · no time given'):'Asked for '+esc(dmy(j.date))+' '+esc(j.start)} · ${esc(j.duration||60)} mins${rq?' · by '+esc(rq.by):''}</span></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="date" data-rf="date" value="${esc(k.date)}" aria-label="Date" style="width:auto;min-height:38px"><select data-rf="start" aria-label="Time" style="width:auto;min-height:38px">${k.start?'':'<option value="" selected>Pick a time</option>'}${times.map(t=>`<option ${t===k.start?'selected':''}>${t}</option>`).join('')}</select><select data-rf="door" aria-label="Bay" style="width:auto;min-height:38px"><option value="">Pick a bay</option>${doors().map(d=>`<option value="${esc(d.id)}" ${d.id===k.door?'selected':''}>${esc(d.name)}</option>`).join('')}</select>
   <span style="margin-left:auto;display:flex;gap:6px"><button class="btn o sm" data-rqok="${esc(j.id)}">Approve</button><button class="btn sm" data-rqopen="${esc(j.id)}">Open</button><button class="btn sm ghost" data-rqno="${esc(j.id)}">Decline</button></span></div>
   ${RQ.err[j.id]?`<p class="err" style="margin:0">${esc(RQ.err[j.id])}</p>`:''}</div>`}).join('')}</div>
  <div class="bar" style="margin:12px 0 0;justify-content:flex-end"><button class="btn" data-a="dclose">Later</button></div>`;
@@ -1060,7 +1063,7 @@ async function reqAct(kind,id,t){const j=appt(id);if(!j)return;const row=t.close
  if(kind==='open'){$('#dlg').close();S.edit=JSON.parse(JSON.stringify(j));location.hash='booking';render();return}
  if(kind==='no'){if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Tap again to decline';return}delete RQ.err[id];await upd(j,{status:'Cancelled'},'Request declined',me());openReqs();return}
  const v=k=>row.querySelector('[data-rf='+k+']').value;const n={...j,date:v('date'),start:v('start'),door:v('door')};
- if(!n.door){RQ.err[id]='Pick a bay.';openReqs();return}const c=clash(n);if(c){RQ.err[id]=dock(n.door).name+' already has booking '+c.no+' ('+c.carrier+') from '+c.start+' to '+endT(c)+'.';openReqs();return}
+ if(!n.start){RQ.err[id]='Pick a time.';openReqs();return}if(!n.door){RQ.err[id]='Pick a bay.';openReqs();return}const c=clash(n);if(c){RQ.err[id]=dock(n.door).name+' already has booking '+c.no+' ('+c.carrier+') from '+c.start+' to '+endT(c)+'.';openReqs();return}
  delete RQ.err[id];const same=n.date===j.date&&n.start===j.start;
  await upd(j,{date:n.date,start:n.start,door:n.door,status:'Confirmed',req:{...(j.req||{}),done:me(),t2:tnow()}},(same?'Request approved':'Request adjusted to '+dmy(n.date)+' '+n.start)+' for '+dock(n.door).name,me());openReqs()}
 document.addEventListener('close',e=>{const dl=e.target;if(dl&&dl.id==='dlg'&&dl.dataset.req){delete dl.dataset.req;dl.style.maxWidth='';dl.style.width=''}},true);
@@ -1111,11 +1114,11 @@ const route=()=>{const h=location.hash.slice(1);return views[h]?h:'bookings'};
 function render(){if(S.dragging)return;render0();qvRefresh();if(S.mode!=='loading')shell()}
 function render0(){if(S.mode==='loading')return;const r0=route();
  const lock=usersOn()&&!curU();const bk=x=>['booking','recurring','recur'].includes(x)?'bookings':x;const r=lock?r0:(can(bk(r0))?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
- document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'||(window.obMe&&window.obMe.yard===false)?'none':'';if(so)so.hidden=!window.obMe}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
+ document.querySelectorAll('aside a[data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'||(window.obMe&&window.obMe.yard===false)?'none':'';if(so)so.hidden=!window.obMe;const sw=$('#setw'),dk=$('#setmenu a[data-scr]');if(sw)sw.style.display=(ty&&ty.style.display!=='none')||(dk&&dk.style.display!=='none')?'':'none'}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
  if(lock){const a0=document.activeElement;if(a0&&(a0.id==='pinin'))return;$('#main').innerHTML=vSignin();const pi=$('#pinin');if(pi)pi.focus();return}
  const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&a.closest&&a.closest('#rf')&&r==='recur'&&a.tagName!=='BUTTON')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.uf||a.dataset.dvf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
- $('#main').innerHTML=views[r]();roLock();reqCheck();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)));
+ $('#main').innerHTML=views[r]();roLock();reqCheck();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)));{const sb=$('#setbtn');if(sb)sb.classList.toggle('on',bk(r)==='docks')}
  if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=dock(jj.door)?.name||'Not set'}}}
  if(r==='recur'){const f=$('#rf');if(f){f.onsubmit=e=>e.preventDefault();f.oninput=f.onchange=()=>readRec();if(!canApprove())f.querySelectorAll('input,select,textarea,[data-rday]').forEach(x=>x.disabled=true)}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();
@@ -1146,7 +1149,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  if(d.app){S.app=d.app;keepApp();render();return}
  if(d.a==='reqs'){openReqs();return}if(d.rqok){reqAct('ok',d.rqok,t);return}if(d.rqopen){reqAct('open',d.rqopen,t);return}if(d.rqno){reqAct('no',d.rqno,t);return}
  if(d.susave){if(!SU.busy)suSave(d.susave);return}if(d.surm){suRemove(d.surm,t);return}
- if(d.a==='srvout'){fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{}).finally(()=>{location.href='/'});return}
+ if(d.a==='srvout'){try{localStorage.removeItem('yard-cache-v1')}catch(e){}fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{}).finally(()=>{location.replace('/?next=%2Fdock')});return}
  if(d.a==='apps'){S.app='';keepApp();render();return}
  if(d.tcdpdf){tcdDownload(d.tcdpdf,t);return}
  if(d.a==='prev'){S.date=addD(S.date,-1);S.all=false;render()}else if(d.a==='next'){S.date=addD(S.date,1);S.all=false;render()}else if(d.a==='today'){S.date=today();S.all=false;render()}else if(d.a==='tlv'||d.a==='tlh'){S.tlv=d.a==='tlv';keep();render()}
@@ -1222,6 +1225,17 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pinin
 document.addEventListener('input',e=>{const id=e.target.id;const ds0=e.target.dataset||{};if((ds0.tc||ds0.tcc)&&S.fk.job){const D=fd(S.fk.job);const T=D.tc||(D.tc={items:{},c:{},act:[]});if(ds0.tc)T[ds0.tc]=e.target.value;else T.c[ds0.tcc]=e.target.value;return}if(e.target.dataset&&e.target.dataset.fd&&S.fk.job){const D=fd(S.fk.job);D[e.target.dataset.fd]=e.target.type==='checkbox'?e.target.checked:e.target.value;return}if(id==='podname')S.pn={id:S.dv.id,v:e.target.value};else if(id==='q'){S.q=e.target.value;S.page=0;render()}else if(ds0.cf&&e.target.tagName!=='SELECT'){S.cf[ds0.cf]=e.target.value;S.page=0;render()}else if(id==='tq'){S.tq=e.target.value;render()}else if(id==='rq'){S.rq=e.target.value;render()}else if(id==='dvq'){S.dv.q=e.target.value;render()}else if(id==='dvlic'){S.dv.licq=e.target.value}else if(ds0.dvf){(S.dv.f||(S.dv.f={ok:{}}))[ds0.dvf]=e.target.value}else if(ds0.dvr){(S.dv.f||(S.dv.f={ok:{}})).ok[ds0.dvr]=e.target.checked}});
 $('#dlg').addEventListener('close',()=>setTimeout(render,0));
 setInterval(()=>{const r=route();if(['timeline','forklift','bookings'].includes(r)&&!$('#dlg').open&&!(document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))render()},60000);
+
+// Settings menu in the top bar: Bays, carriers & users and the Yard board.
+(function(){const b=$('#setbtn'),m=$('#setmenu');if(!b||!m)return;
+ const shut=()=>{m.hidden=true;b.setAttribute('aria-expanded','false')};
+ const place=()=>{const r=b.getBoundingClientRect();m.style.top=(r.bottom+6)+'px';m.style.right=Math.max(8,innerWidth-r.right)+'px';m.style.left='auto'};
+ b.addEventListener('click',e=>{e.stopPropagation();if(m.hidden){place();m.hidden=false;b.setAttribute('aria-expanded','true');const f=[...m.querySelectorAll('a')].find(a=>a.style.display!=='none');if(f)f.focus()}else shut()});
+ m.addEventListener('click',()=>shut());
+ document.addEventListener('click',e=>{if(!m.hidden&&!m.contains(e.target))shut()});
+ addEventListener('keydown',e=>{if(e.key==='Escape'&&!m.hidden){shut();b.focus()}});
+ addEventListener('resize',shut);addEventListener('scroll',()=>{if(!m.hidden)place()},true);
+})();
 }
 
 </script>
