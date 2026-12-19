@@ -267,6 +267,15 @@ export function driverVisible(a: Doc) {
   return date >= w.from && date <= w.to;
 }
 
+// A driver looking for their booking: an exact booking number, rego or PO / reference.
+// Phones only ever get the bookings they search for this way (or already have open), never the whole list.
+const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+export function driverMatch(a: Doc, q: string) {
+  const n = norm(q);
+  if (n.length < 3) return false;
+  return String(a.no ?? '') === n || norm(a.rego) === n || norm(a.ref) === n || norm(a.trailer) === n;
+}
+
 // ---- Archive ----
 // Bookings dated more than this many days ago move to the archive (once a day, automatically).
 // They stay searchable in the dock app, and changing one brings it back.
@@ -291,9 +300,14 @@ export async function autoArchive(settings: Settings, force = false) {
 
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
-  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'status', 'steps', 'delayed', 'pod', 'lic'];
+  // No licence numbers, and no signature image: a phone only ever needs to know it was signed.
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'status', 'steps', 'delayed'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
+  if (a.pod && typeof a.pod === 'object') {
+    const { sig: _sig, ...pod } = a.pod as Record<string, unknown>;
+    out.pod = pod;
+  }
   return out as Doc;
 }
 
@@ -319,7 +333,13 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     const v = str(sent[k]);
     if (v !== undefined) next[k] = v;
   }
-  if (sent.pod && typeof sent.pod === 'object') next.pod = sent.pod;
+  // Phones never get the signature back (see forDriver), so keep the saved one unless a new one is sent.
+  if (sent.pod && typeof sent.pod === 'object' && !Array.isArray(sent.pod)) {
+    const { sig, ...rest } = sent.pod as Record<string, unknown>;
+    const had = cur.pod && typeof cur.pod === 'object' ? (cur.pod as Record<string, unknown>) : {};
+    const newSig = typeof sig === 'string' && sig.startsWith('data:image/') && sig.length < 400000 ? sig : had.sig;
+    next.pod = { ...had, ...rest, ...(newSig ? { sig: newSig } : {}) };
+  }
   // History: keep the office's list and add what the phone appended (at most a few lines a save).
   const had = Array.isArray(cur.history) ? cur.history : [];
   const got = Array.isArray(sent.history) ? sent.history : [];

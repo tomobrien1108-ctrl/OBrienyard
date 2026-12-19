@@ -130,7 +130,7 @@
   }
   function poll() {
     var gen = writeGen;
-    var url = BASE + (!DRIVER && since ? '?since=' + encodeURIComponent(since) : '');
+    var url = DRIVER ? driverUrl() : BASE + (since ? '?since=' + encodeURIComponent(since) : '');
     return api('GET', url).then(function (j) {
       if (j.me) setMe(j.me);
       if (j.staff) window.obStaff = j.staff;
@@ -148,6 +148,24 @@
       emit();
     }, function (e) { if (!e.status) status('offline'); throw e; });
   }
+  // Driver page: the server only sends the bookings this phone has open, plus what the driver searched for.
+  var find = { q: '', lic: '' }, findTimer = null;
+  function driverUrl() {
+    var ids = {};
+    cache.appts.forEach(function (d) { ids[d.id] = 1; });
+    try { var dv = (JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}).dv; if (dv) ids[dv] = 1; } catch (e) {}
+    var p = ['ids=' + encodeURIComponent(Object.keys(ids).slice(-10).join(','))];
+    if (find.q.replace(/[^A-Za-z0-9]/g, '').length >= 3 && find.lic) p.push('q=' + encodeURIComponent(find.q), 'lic=' + encodeURIComponent(find.lic));
+    return BASE + '?' + p.join('&');
+  }
+  window.obFind = DRIVER ? function (q, lic) {
+    q = String(q || '').trim(); lic = String(lic || '');
+    if (q === find.q && lic === find.lic) return;
+    find = { q: q, lic: lic };
+    clearTimeout(findTimer);
+    findTimer = setTimeout(function () { if (firstLoad) poll().catch(function () {}); }, 400);
+  } : null;
+
   function tick() {
     flush().then(function () { return queue.length ? null : poll(); }).catch(function () {}).then(function () { setTimeout(tick, document.hidden ? POLL_MS * 4 : POLL_MS); });
   }
