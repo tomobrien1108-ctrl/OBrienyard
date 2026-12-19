@@ -18,6 +18,8 @@ alter table staff add column if not exists is_admin boolean not null default fal
 alter table staff add column if not exists email text;
 alter table staff add column if not exists password_hash text;
 create unique index if not exists staff_email_idx on staff (lower(email)) where email is not null and active;
+-- Dock bookings app access: 'view', 'booker', 'forklift' (Forklift view) or 'supervisor'. Managers (is_admin) are Super users. Empty = supervisor.
+alter table staff add column if not exists dock_role text;
 
 create table if not exists containers (
   id text primary key,                 -- container number, e.g. OOCU6323280
