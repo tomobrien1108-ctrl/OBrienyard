@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 
 type Person = { id: string; name: string };
 
-export default function Login({ onIn }: { onIn: () => void; logo?: string }) {
+export default function Login({ onIn }: { onIn: (d?: { dockRole?: string }) => void; logo?: string }) {
   const [staff, setStaff] = useState<Person[] | null>(null);
   const [demo, setDemo] = useState(false);
   const [who, setWho] = useState<Person | null>(null);
@@ -44,7 +44,7 @@ export default function Login({ onIn }: { onIn: () => void; logo?: string }) {
       if (!r.ok) {
         setErr(d.error || `Could not sign in (code ${r.status})`);
         setPassword('');
-      } else onIn();
+      } else onIn(d);
     } catch {
       setErr("Couldn't reach the server. Check the signal or wifi and try again.");
     } finally {
@@ -69,7 +69,7 @@ export default function Login({ onIn }: { onIn: () => void; logo?: string }) {
       if (!r.ok) {
         setErr(d.error || `Could not sign in (code ${r.status})`);
         setPin('');
-      } else onIn();
+      } else onIn(d);
     } finally {
       setBusy(false);
     }

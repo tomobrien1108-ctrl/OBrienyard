@@ -148,11 +148,16 @@ export default function App() {
     return signedOut || status !== 'offline' ? (
       <Login
         logo={logo}
-        onIn={() => {
+        onIn={(d) => {
           // Sent here from the Dock bookings or Driver portal page to sign in: go back to it.
           const next = new URLSearchParams(location.search).get('next');
           if (next && /^\/(dock|portal)(#[a-z]*)?$/.test(next)) {
             location.href = next;
+            return;
+          }
+          // Forklift view users only use the dock app's Forklift screen.
+          if (d?.dockRole === 'forklift') {
+            location.href = '/dock#forklift';
             return;
           }
           setSignedOut(false);
