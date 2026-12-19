@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { getSession } from '@/lib/session';
+import { canChangeYard } from '@/lib/yard-access';
 import { syncBuffer, syncBunker } from '@/lib/sheet-auto';
 import { serverError } from '@/lib/api-error';
 
@@ -12,7 +13,7 @@ export async function POST(req: Request) {
   try {
     const session = await getSession();
     if (!session) return NextResponse.json({ error: 'signed-out' }, { status: 401 });
-    if (!session.canMove) return NextResponse.json({ error: 'Your sign-in is view only.' }, { status: 403 });
+    if (!(await canChangeYard(session))) return NextResponse.json({ error: 'Your sign-in is view only.' }, { status: 403 });
     const form = await req.formData().catch(() => null);
     const file = form?.get('file');
     if (!(file instanceof File)) return NextResponse.json({ error: 'Choose the containers workbook (.xlsx).' }, { status: 400 });

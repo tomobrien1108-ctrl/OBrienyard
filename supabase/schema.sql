@@ -251,3 +251,17 @@ with moved as (
 )
 insert into movements (op_id, container_id, board, action, from_place, to_place, detail, staff_name, at)
 select gen_random_uuid(), id, 'interstate', 'move', null, 'tray/tray', 'Old Interstate column removed', 'Board update', now() from moved;
+
+-- Archive: dock bookings dated more than 90 days ago move here once a day (lib/dock.ts, autoArchive),
+-- so the dock app and the driver check-in pages only ever load recent bookings. Searchable from the dock app.
+create table if not exists dock_archive (
+  id text primary key,
+  date text,
+  data jsonb not null,
+  updated_at timestamptz,
+  archived_at timestamptz not null default now()
+);
+create index if not exists dock_archive_date_idx on dock_archive (date);
+alter table dock_archive enable row level security;
+-- The driver check-in pages read only bookings in a date window.
+create index if not exists dock_docs_appt_date_idx on dock_docs ((data->>'date')) where col = 'appts';

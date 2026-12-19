@@ -9,9 +9,17 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 // Warehouse booking emails: settings, status, "check now", and paste-an-email (try it, or book from it by hand).
-export async function GET() {
+// Only Super users (the panel is on Bays & carriers). Read fresh, so a role change applies at once.
+async function superUser() {
   const s = await getSession();
-  if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  if (!s) return { s: null, res: NextResponse.json({ error: 'Please sign in.' }, { status: 401 }) };
+  if (!(await getStore().getStaff(s.sub))?.is_admin) return { s: null, res: NextResponse.json({ error: 'Only a Super user can use warehouse booking emails.' }, { status: 403 }) };
+  return { s, res: null };
+}
+
+export async function GET() {
+  const { s, res } = await superUser();
+  if (!s) return res;
   try {
     const store = getStore();
     const [settings, status] = await Promise.all([getMailSettings(store), getMailStatus(store)]);
@@ -26,8 +34,8 @@ type Body = { op?: string; mailbox?: unknown; subject?: unknown; from?: unknown;
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export async function POST(req: Request) {
-  const s = await getSession();
-  if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  const { s, res } = await superUser();
+  if (!s) return res;
   const b = (await req.json().catch(() => null)) as Body | null;
   if (!b) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   try {

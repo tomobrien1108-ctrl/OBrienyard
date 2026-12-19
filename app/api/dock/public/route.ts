@@ -1,14 +1,16 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { addInductedDriver, dockStore, ensureInductionNumbers, driverVisible, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
+import { addInductedDriver, dockStore, ensureInductionNumbers, driverVisible, driverWindow, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
 
 export const dynamic = 'force-dynamic';
 
 // The driver check-in page (no sign in): only near-term bookings, trimmed to what the driver screens show.
 export async function GET() {
   try {
+    // Only the days a driver could be checking in for, not every booking ever made: phones poll this every few seconds.
+    const w = driverWindow();
     const store = dockStore();
-    const d = await store.all();
+    const d = await store.window(w.from, w.to);
     d.lists = await ensureInductionNumbers(store, d.lists);
     return NextResponse.json(
       {

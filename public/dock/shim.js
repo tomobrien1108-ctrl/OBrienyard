@@ -58,13 +58,20 @@
     l.drivers = ds;
     return l;
   }
+  // Archived bookings the page has asked for (an old day, or a search). Shown with the live ones, never saved from here.
+  var arch = [], archKey = '', archBefore = '', archTimer = null, archGen = 0;
+  function listOf(col) {
+    if (col !== 'appts' || !arch.length) return cache[col];
+    var live = {}; cache.appts.forEach(function (d) { live[d.id] = 1; });
+    return cache.appts.concat(arch.filter(function (d) { return !live[d.id]; }));
+  }
   function snapCol(col) {
-    return { docs: cache[col].map(function (d) { var x = clone(d); return { id: d.id, data: function () { return x; } }; }) };
+    return { docs: listOf(col).map(function (d) { var x = clone(d); return { id: d.id, data: function () { return x; } }; }) };
   }
   function snapLists() { var l = listsOut(); return { exists: !!l, data: function () { return l ? clone(l) : null; } }; }
   function emit(force) {
     ['appts', 'docks'].forEach(function (c) {
-      var s = JSON.stringify(cache[c]);
+      var s = JSON.stringify(listOf(c));
       if (force || s !== sent[c]) { sent[c] = s; subs[c].forEach(function (cb) { cb(snapCol(c)); }); }
     });
     var ls = JSON.stringify(listsOut());
@@ -72,6 +79,7 @@
   }
   function applyLocal(op) {
     if (op.col === 'settings') { if (op.op === 'put') cache.lists = clone(op.data); return; }
+    if (op.col === 'appts') arch = arch.filter(function (x) { return x.id !== op.id; });
     var a = cache[op.col], i = a.findIndex(function (x) { return x.id === op.id; });
     if (op.op === 'del') { if (i >= 0) a.splice(i, 1); return; }
     var d = Object.assign(clone(op.data), { id: op.id });
@@ -158,6 +166,7 @@
         cache.appts = j.appts || []; cache.docks = j.docks || []; cache.lists = j.lists || null;
       }
       if (j.at) since = j.at;
+      if (j.archive && j.archive.before) archBefore = window.obArchiveBefore = j.archive.before;
       emit();
     }, function (e) { if (!e.status) status('offline'); throw e; });
   }
@@ -247,6 +256,29 @@
       if (name === 'assets') return Promise.resolve(assets);
       return Promise.resolve(null); // downloads: the page falls back to a normal browser download
     },
+  };
+
+  // The page calls this on every render with the day it shows, whether "All dates" is on, and the search.
+  // Old days (before the archive cut-off) and searches on All dates also show archived bookings.
+  window.obArchive = DRIVER ? null : function (v) {
+    var key = '';
+    if (archBefore && v) {
+      var q = String(v.q || '').trim();
+      if (v.all && q.length >= 2) key = 'q=' + encodeURIComponent(q);
+      else if (!v.all && v.date && v.date < archBefore) key = 'date=' + encodeURIComponent(v.date);
+    }
+    if (key === archKey) return;
+    archKey = key;
+    clearTimeout(archTimer);
+    var gen = ++archGen;
+    if (!key) { if (arch.length) { arch = []; emit(); } return; }
+    archTimer = setTimeout(function () {
+      api('GET', '/api/dock/archive?' + key).then(function (j) {
+        if (gen !== archGen) return;
+        arch = j.appts || [];
+        emit();
+      }, function () {});
+    }, key.charAt(0) === 'q' ? 400 : 0);
   };
 
   addEventListener('online', function () { flush(); });
