@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   // Dock app role (from Bays & carriers > Users and sign in). A Super user is a Manager; the others aren't.
   let isAdmin = b?.isAdmin === true;
   if (b?.dockRole !== undefined) {
-    if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick Forklift view, Supervisor or Super user.' }, { status: 400 });
+    if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick View only, Booker, Forklift view, Supervisor or Super user.' }, { status: 400 });
     isAdmin = b.dockRole === 'super';
     if (b.dockRole !== 'super') login.dockRole = b.dockRole;
   }

@@ -55,6 +55,9 @@ export async function POST(req: Request) {
     // Forklift view can work its trucks (update bookings) but not add or remove anything else.
     if (role === 'forklift' && (body.col !== 'appts' || body.op !== 'put')) return NextResponse.json({ error: 'Forklift view can only update bookings.' }, { status: 403 });
     if (role === 'forklift' && !(await dockStore().get('appts', body.id))) return NextResponse.json({ error: 'Forklift view can only update bookings.' }, { status: 403 });
+    // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
+    if (role === 'view') return NextResponse.json({ error: 'View only: you can look but not change anything.' }, { status: 403 });
+    if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change bays." }, { status: 403 });
     // Bays and the carrier/supplier lists are changed on Bays & carriers, which is for Super users.
     if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return NextResponse.json({ error: 'Only a Super user can remove a bay.' }, { status: 403 });
     if (body.op === 'del') {

@@ -34,7 +34,7 @@ export type Movement = {
 export type Staff = { id: string; name: string; can_move: boolean; is_admin: boolean; email?: string | null; dock_role?: string | null };
 // Email + password sign in (computers). email: null removes it; password: null keeps the current one.
 // dockRole: what they can use in the Dock bookings app (undefined = leave as is). A Super user is set with isAdmin.
-export type StaffLogin = { email?: string | null; password?: string | null; dockRole?: 'forklift' | 'supervisor' };
+export type StaffLogin = { email?: string | null; password?: string | null; dockRole?: 'view' | 'booker' | 'forklift' | 'supervisor' };
 
 export type Op =
   | { opId: string; at: string; type: 'gate-in'; container: string; board: string; zone: string; slot: string; customer?: string | null; line?: string | null; eta?: string | null; tag?: TagKey | null; size?: '20' | '40' | null; import_weight?: number | null; load?: 'full' | 'empty' | null }
