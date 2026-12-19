@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
-import { dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
+import { archiveBefore, autoArchive, dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
@@ -36,6 +36,10 @@ export async function GET(req: Request) {
     const headers = { 'Cache-Control': 'no-store' };
     // While the dock app is open, book any new warehouse emails (every 2 minutes at most), after answering.
     after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
+    // Once a day, move bookings older than the archive cut-off out of the live list.
+    after(() => autoArchive(getStore()).catch((e) => console.error('[dock archive]', e)));
+    // Bookings dated before this are in the archive: the page asks for them when someone looks at an old day or searches.
+    const archive = { before: archiveBefore() };
     // Requesters never see the bookings or bays: only the lists (for the carrier box) and their own requests.
     if (acc.role === 'requester') {
       const data = await dockStore().all();
@@ -52,10 +56,10 @@ export async function GET(req: Request) {
       return NextResponse.json({ ...data, docks, appts, at: now, me, staff }, { headers });
     }
     if (since && !Number.isNaN(Date.parse(since))) {
-      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me }, { headers });
+      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me, archive }, { headers });
     }
     const data = await dockStore().all();
-    return NextResponse.json({ ...data, at: now, me, staff }, { headers });
+    return NextResponse.json({ ...data, at: now, me, staff, archive }, { headers });
   } catch (e) {
     return serverError('dock load', e);
   }
@@ -106,6 +110,8 @@ export async function POST(req: Request) {
     if (role === 'view') return NextResponse.json({ error: 'View only: you can look but not change anything.' }, { status: 403 });
     if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change bays." }, { status: 403 });
     if (role === 'booker' && body.op === 'del') return NextResponse.json({ error: "Bookers can't delete bookings." }, { status: 403 });
+    // Changing (or deleting) an archived booking moves it back into the live list first (until the next daily archive).
+    if (body.col === 'appts') await dockStore().restore(body.id);
     // A Booker's new booking, or a change to its date or time, is only a request: a Supervisor approves it and picks the bay.
     if (role === 'booker' && body.col === 'appts' && body.op === 'put' && body.data && typeof body.data === 'object') {
       const d = body.data as Doc;

@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { addInductedDriver, dockStore, driverVisible, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
+import { addInductedDriver, dockStore, driverVisible, driverWindow, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
 
 export const dynamic = 'force-dynamic';
 
 // The driver check-in page (no sign in): only near-term bookings, trimmed to what the driver screens show.
 export async function GET() {
   try {
-    const d = await dockStore().all();
+    // Only the days a driver could be checking in for, not every booking ever made: phones poll this every few seconds.
+    const w = driverWindow();
+    const d = await dockStore().window(w.from, w.to);
     return NextResponse.json(
       {
         appts: d.appts.filter((a) => driverVisible(a) && !['Cancelled', 'No-show'].includes(String(a.status))).map(forDriver),
