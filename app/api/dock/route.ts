@@ -36,6 +36,15 @@ export async function GET(req: Request) {
     const headers = { 'Cache-Control': 'no-store' };
     // While the dock app is open, book any new warehouse emails (every 2 minutes at most), after answering.
     after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
+    // Forklift view only ever gets the bays they're the operator on, and those bays' bookings.
+    // They always get the full (filtered) list, so a bay given to them later shows its bookings at once.
+    if (acc.role === 'forklift') {
+      const data = await dockStore().all();
+      const docks = data.docks.filter((d) => d.op === s.name);
+      const mine = new Set(docks.map((d) => d.id));
+      const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
+      return NextResponse.json({ ...data, docks, appts, at: now, me, staff }, { headers });
+    }
     if (since && !Number.isNaN(Date.parse(since))) {
       return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me }, { headers });
     }
@@ -58,7 +67,13 @@ export async function POST(req: Request) {
     if (!role) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
     // Forklift view can work its trucks (update bookings) but not add or remove anything else.
     if (role === 'forklift' && (body.col !== 'appts' || body.op !== 'put')) return NextResponse.json({ error: 'Forklift view can only update bookings.' }, { status: 403 });
-    if (role === 'forklift' && !(await dockStore().get('appts', body.id))) return NextResponse.json({ error: 'Forklift view can only update bookings.' }, { status: 403 });
+    if (role === 'forklift') {
+      // Only bookings on a bay they're the operator on, and they can't move a booking to another bay.
+      const old = await dockStore().get('appts', body.id);
+      const bay = old && typeof old.door === 'string' && old.door ? await dockStore().get('docks', old.door) : null;
+      if (!old || !bay || bay.op !== s.name) return NextResponse.json({ error: 'Forklift view can only update bookings on their own bay.' }, { status: 403 });
+      if (body.data && typeof body.data === 'object') (body.data as Doc).door = old.door;
+    }
     // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
     if (role === 'view') return NextResponse.json({ error: 'View only: you can look but not change anything.' }, { status: 403 });
     if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change bays." }, { status: 403 });
