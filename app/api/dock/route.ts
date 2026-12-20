@@ -41,6 +41,12 @@ export async function GET(req: Request) {
     after(() => autoArchive(getStore()).catch((e) => console.error('[dock archive]', e)));
     // Bookings dated before this are in the archive: the page asks for them when someone looks at an old day or searches.
     const archive = { before: archiveBefore() };
+    // Requesters never see the bookings or bays: only the lists (for the carrier box) and their own requests.
+    if (acc.role === 'requester') {
+      const data = await dockStore().all();
+      const appts = data.appts.filter((a) => a.reqBy === s.name).map((a) => ({ id: a.id, no: a.no, date: a.date, start: a.start, duration: a.duration, carrier: a.carrier, supplier: a.supplier, task: a.task, pallets: a.pallets, ref: a.ref, status: a.status, reqBy: a.reqBy, created: a.created }));
+      return NextResponse.json({ appts, docks: [], lists: data.lists, at: now, me, staff: undefined }, { headers });
+    }
     // Forklift view only ever gets the bays they're the operator on, and those bays' bookings.
     // They always get the full (filtered) list, so a bay given to them later shows its bookings at once.
     if (acc.role === 'forklift') {
@@ -83,6 +89,28 @@ export async function POST(req: Request) {
       const bay = old && typeof old.door === 'string' && old.door ? await dockStore().get('docks', old.door) : null;
       if (!old || !bay || bay.op !== s.name) return refuse('Forklift view can only update bookings on their own bay.');
       if (body.data && typeof body.data === 'object') (body.data as Doc).door = old.door;
+    }
+    // Requesters can only send a new booking request. The server sets the number, status and bay.
+    if (role === 'requester') {
+      if (body.col !== 'appts' || body.op !== 'put' || !body.data || typeof body.data !== 'object') return NextResponse.json({ error: 'Requesters can only send booking requests.' }, { status: 403 });
+      if (await dockStore().get('appts', body.id)) return NextResponse.json({ error: 'Requesters can only send new booking requests.' }, { status: 403 });
+      const d = body.data as Doc;
+      const str = (v: unknown, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+      if (!str(d.carrier).trim() || !/^\d{4}-\d{2}-\d{2}$/.test(str(d.date)) || !/^\d{2}:\d{2}$/.test(str(d.start))) return NextResponse.json({ error: 'Add the carrier, date and preferred time.' }, { status: 400 });
+      const all = await dockStore().all();
+      const no = Math.max(300, ...all.appts.map((a) => Number(a.no) || 0)) + 1;
+      const t = Date.now();
+      const task = ['Unload', 'Load', 'Cross-dock'].includes(str(d.task)) ? str(d.task) : 'Unload';
+      const dur = [30, 45, 60, 90, 120, 150, 180, 240].includes(Number(d.duration)) ? Number(d.duration) : 60;
+      const pallets = d.pallets === '' || d.pallets == null ? '' : Math.max(0, Math.min(999, Number(d.pallets) || 0));
+      const clean: Doc = {
+        id: body.id, no, created: t, task, carrier: str(d.carrier).trim(), supplier: str(d.supplier).trim(), ref: str(d.ref), pallets, ptype: str(d.ptype, 40) || 'CHEP',
+        date: str(d.date), start: str(d.start), duration: dur, door: '', driver: str(d.driver), phone: str(d.phone, 40), rego: str(d.rego, 20).toUpperCase(), trailer: '', notes: str(d.notes, 2000),
+        status: 'Requested', reqBy: s.name, req: { by: s.name, t }, steps: {}, docs: [], pod: null,
+        history: [{ t, what: 'Booking requested', by: s.name }, { t, what: `Time requested: ${str(d.date)} ${str(d.start)} for ${dur} mins`, by: s.name }],
+      };
+      await dockStore().put('appts', body.id, clean);
+      return NextResponse.json({ ok: true, no });
     }
     // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
     if (role === 'view') return refuse('View only: you can look but not change anything.');

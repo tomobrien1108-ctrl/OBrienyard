@@ -215,6 +215,7 @@ export async function judge(log: Log, e: In, c: Ctx, now = new Date()): Promise<
         if (names.size >= NAMES_ONE_PLACE) add(fresh ? 'alert' : 'watch', `Wrong PINs or passwords tried on ${names.size} different names from the same place in ${FAIL_WINDOW} minutes`);
         else if (n >= FAILS_ONE_PLACE) add(fresh ? 'alert' : 'watch', `${n} wrong sign-ins from the same place in ${FAIL_WINDOW} minutes`);
       }
+      if (e.detail?.startsWith('Right password')) add('watch', `Right password but wrong app code for ${who(e)}. Someone else may know their password`);
       if (e.name) {
         const mine = await log.recent({ kind: e.kind, name: e.name, since: ago(FAIL_WINDOW) });
         if (mine.n + 1 >= FAILS_ONE_PERSON) add('watch', `${mine.n + 1} wrong tries for ${e.name} in ${FAIL_WINDOW} minutes`);
@@ -263,7 +264,7 @@ export async function judge(log: Log, e: In, c: Ctx, now = new Date()): Promise<
       add('watch', e.detail || e.kind);
       break;
     case 'staff-changed':
-      if (e.detail && /Super user|password|email/i.test(e.detail)) add('watch', e.detail);
+      if (e.detail && /Super user|password|email|code app/i.test(e.detail)) add('watch', e.detail);
       break;
   }
   if (foreign && (e.kind === 'login-ok' || e.kind.endsWith('failed'))) add('alert', `Sign-in from outside Australia (${c.country})`);
