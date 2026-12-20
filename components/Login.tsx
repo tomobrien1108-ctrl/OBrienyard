@@ -37,6 +37,9 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [needCode, setNeedCode] = useState(false);
   const [setup, setSetup] = useState<{ qr: string; key: string } | null>(null);
   const [code, setCode] = useState('');
+  const [emailAny, setEmailAny] = useState(false);
+  // The server offered the names screen here, so the email form can go back to it.
+  const [pinBack, setPinBack] = useState(false);
 
   useEffect(() => {
     fetch('/api/staff', { cache: 'no-store' })
@@ -47,7 +50,9 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
         setDemo(d.demo);
         setNeedsSetup(!!d.needsSetup);
         setMode(d.mode === 'email' ? 'email' : 'pin');
+        setPinBack(d.mode !== 'email');
         setForkliftOnly(!!d.forkliftOnly);
+        setEmailAny(!!d.emailAny);
       })
       .catch(() => setOffline(true));
     // (a server error comes back as JSON with an error message, shown above the names)
@@ -152,9 +157,9 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
                 ))}
               </div>
               {staff && staff.length === 0 && <p className="lp">{forkliftOnly ? 'No forklift operators set up yet.' : 'No staff set up yet.'}</p>}
-              {forkliftOnly && (
+              {(forkliftOnly || emailAny) && (
                 <button className="linkbtn" onClick={() => { setMode('email'); setErr(''); }}>
-                  Office sign in
+                  {forkliftOnly ? 'Office sign in' : 'Sign in with email'}
                 </button>
               )}
             </>
@@ -224,9 +229,9 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
                 Start again
               </button>
             )}
-            {forkliftOnly && !needCode && (
+            {(forkliftOnly || pinBack) && !needCode && (
               <button type="button" className="linkbtn" onClick={() => { setMode('pin'); setErr(''); }}>
-                Back to forklift sign in
+                {forkliftOnly ? 'Back to forklift sign in' : 'Back to names'}
               </button>
             )}
             {!forkliftOnly && !needCode && (

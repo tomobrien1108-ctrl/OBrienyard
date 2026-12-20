@@ -44,9 +44,12 @@ export async function POST(req: Request) {
         await store.codeOk(r.staff.id);
         if (!t.secret) await store.setTotp(r.staff.id, { secret: t.pending, pending: null });
       }
-      if (body.tablet && !r.staff.is_admin) return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
-      // Setting up a yard tablet doesn't leave the manager signed in on it: the tablet goes straight to the name + PIN screen.
-      if (body.tablet) {
+      // A Forklift view account with a password is a yard tablet login: signing in with it sets this device up as a
+      // yard tablet, so forklift operators then sign in here with their name and PIN.
+      const tabletLogin = dockRoleOf(r.staff) === 'forklift';
+      if (body.tablet && !r.staff.is_admin && !tabletLogin) return NextResponse.json({ error: 'Only a manager or the yard tablet login can set up a yard tablet.' }, { status: 403 });
+      // Setting up a yard tablet doesn't leave anyone signed in on it: the tablet goes straight to the name + PIN screen.
+      if (body.tablet || tabletLogin) {
         await registerDevice(r.staff.name);
         await clearSession();
         return NextResponse.json({ tablet: true });
@@ -67,7 +70,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: msg }, { status: 401 });
     }
     // Yard tablets are for forklift operators only once email sign in is on; office staff use their email there.
-    if (dockRoleOf(r.staff) !== 'forklift' && (await isRegisteredDevice()) && (await store.hasEmailLogins()))
+    if (dockRoleOf(r.staff) !== 'forklift' && (await isRegisteredDevice()) && ((await store.hasEmailLogins()) || (await store.listStaff()).some((p) => !!p.email)))
       return NextResponse.json({ error: 'This tablet is for forklift operators. Use Office sign in with your email and password.' }, { status: 403 });
     await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
     return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
