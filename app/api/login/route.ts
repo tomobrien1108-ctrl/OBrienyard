@@ -25,8 +25,9 @@ export async function POST(req: Request) {
         const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong email or password.';
         return NextResponse.json({ error: msg }, { status: 401 });
       }
-      // Super users also need the 6-digit code from their authenticator app. The first time, they get a QR code to scan.
-      if (r.staff.is_admin) {
+      // Every office sign in also needs the 6-digit code from the person's authenticator app (the first time, they get
+      // a QR code to scan). Only the yard tablet login (a Forklift view account) skips it: it just sets the tablet up.
+      if (dockRoleOf(r.staff) !== 'forklift') {
         const t = await store.getTotp(r.staff.id);
         const code = String(body.code ?? '').replace(/\s/g, '');
         const secret = t.secret ?? t.pending;
