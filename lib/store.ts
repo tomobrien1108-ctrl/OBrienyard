@@ -6,6 +6,12 @@ import type { StaffLogin, BoardState, Container, Movement, Op, OpResult, Staff }
 import { demoContainers, demoStaff } from './demo-data';
 import { supabaseServiceKey, supabaseUrl } from './env';
 
+// Staff rows go out with has_password (can they sign in with email + password?) and never the hash itself.
+function noHash(r: Record<string, unknown>): Staff {
+  const { password_hash, totp_secret, ...rest } = r;
+  return { ...(rest as Staff), has_password: !!(rest.email && password_hash), has_totp: !!totp_secret };
+}
+
 const MAX_FAILS = 5;
 const LOCK_MINUTES = 5;
 const LOG_LIMIT = 500;
@@ -22,6 +28,12 @@ export interface Store {
   checkPassword(email: string, password: string): Promise<{ ok: true; staff: Staff } | { ok: false; error: 'locked' | 'wrong' }>;
   // Once a manager has an email sign in, computers must use it; only registered tablets get the name + PIN screen.
   hasEmailLogins(): Promise<boolean>;
+  // Sign-in codes for Super users (authenticator app). secret: set up; pending: shown as a QR code, waiting for the first code.
+  getTotp(id: string): Promise<{ secret: string | null; pending: string | null }>;
+  setTotp(id: string, t: { secret?: string | null; pending?: string | null }): Promise<void>;
+  // Wrong sign-in codes have their own count (a right password doesn't reset it): 5 wrong locks sign in for 5 minutes.
+  noteFail(id: string): Promise<'locked' | 'wrong'>;
+  codeOk(id: string): Promise<void>;
   getState(): Promise<BoardState>;
   apply(op: Op, staffName: string): Promise<OpResult>;
   // Containers gated out on the board (id + ETA of that trip), so the sheet doesn't add them back.
@@ -76,16 +88,16 @@ class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
 
   async listStaff() {
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access').eq('active', true).order('name');
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret').eq('active', true).order('name');
     if (error) throw error;
-    return data as Staff[];
+    return (data ?? []).map(noHash);
   }
 
   async getStaff(id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access').eq('id', id).eq('active', true).maybeSingle();
+    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret').eq('id', id).eq('active', true).maybeSingle();
     if (error) throw error;
-    return (data as Staff | null) ?? null;
+    return data ? noHash(data) : null;
   }
 
   async saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin) {
@@ -118,6 +130,34 @@ class SupabaseStore implements Store {
     const { count, error } = await this.db.from('staff').select('id', { count: 'exact', head: true }).eq('active', true).eq('is_admin', true).not('email', 'is', null).not('password_hash', 'is', null);
     if (error) throw error;
     return (count ?? 0) > 0;
+  }
+
+  async getTotp(id: string) {
+    const { data, error } = await this.db.from('staff').select('totp_secret,totp_pending').eq('id', id).maybeSingle();
+    if (error) throw error;
+    return { secret: data?.totp_secret ?? null, pending: data?.totp_pending ?? null };
+  }
+
+  async setTotp(id: string, t: { secret?: string | null; pending?: string | null }) {
+    const row: Record<string, unknown> = {};
+    if (t.secret !== undefined) row.totp_secret = t.secret;
+    if (t.pending !== undefined) row.totp_pending = t.pending;
+    const { error } = await this.db.from('staff').update(row).eq('id', id);
+    if (error) throw error;
+  }
+
+  async noteFail(id: string) {
+    const { data: s, error } = await this.db.from('staff').select('totp_fails').eq('id', id).maybeSingle();
+    if (error) throw error;
+    const fails = (s?.totp_fails ?? 0) + 1;
+    const row: Record<string, unknown> = { totp_fails: fails >= MAX_FAILS ? 0 : fails };
+    if (fails >= MAX_FAILS) row.locked_until = new Date(Date.now() + LOCK_MINUTES * 60e3).toISOString();
+    await this.db.from('staff').update(row).eq('id', id);
+    return fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const);
+  }
+
+  async codeOk(id: string) {
+    await this.db.from('staff').update({ totp_fails: 0 }).eq('id', id);
   }
 
   async checkPassword(email: string, password: string) {
@@ -259,7 +299,7 @@ class MemoryStore implements Store {
   }
 
   async listStaff() {
-    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email, dock_role, yard_access, portal_access }) => ({ id, name, can_move, is_admin, email: email ?? null, dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
+    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email, password, dock_role, yard_access, portal_access }) => ({ id, name, can_move, is_admin, email: email ?? null, has_password: !!(email && password), has_totp: !!this.totp.get(id)?.secret, dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
   }
 
   async getStaff(id: string) {
@@ -280,6 +320,29 @@ class MemoryStore implements Store {
     if (login?.dockRole) s.dock_role = login.dockRole;
     if (login?.yardAccess !== undefined) s.yard_access = login.yardAccess;
     if (login?.portalAccess !== undefined) s.portal_access = login.portalAccess;
+  }
+
+  private totp = new Map<string, { secret: string | null; pending: string | null }>();
+  async getTotp(id: string) {
+    return this.totp.get(id) ?? { secret: null, pending: null };
+  }
+  async setTotp(id: string, t: { secret?: string | null; pending?: string | null }) {
+    const cur = await this.getTotp(id);
+    this.totp.set(id, { secret: t.secret !== undefined ? t.secret : cur.secret, pending: t.pending !== undefined ? t.pending : cur.pending });
+  }
+  private codeFails = new Map<string, number>();
+  async noteFail(id: string) {
+    const n = (this.codeFails.get(id) ?? 0) + 1;
+    if (n < MAX_FAILS) {
+      this.codeFails.set(id, n);
+      return 'wrong' as const;
+    }
+    this.codeFails.delete(id);
+    this.fails.set(id, { n: 0, until: Date.now() + LOCK_MINUTES * 60e3 });
+    return 'locked' as const;
+  }
+  async codeOk(id: string) {
+    this.codeFails.delete(id);
   }
 
   async hasEmailLogins() {

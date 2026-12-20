@@ -33,6 +33,10 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [tablet, setTablet] = useState(false);
   // On a yard tablet only forklift operators are listed; office staff tap "Office sign in" for email + password.
   const [forkliftOnly, setForkliftOnly] = useState(false);
+  // Super users: the 6-digit code from their authenticator app (setup: the QR code to scan the first time).
+  const [needCode, setNeedCode] = useState(false);
+  const [setup, setSetup] = useState<{ qr: string; key: string } | null>(null);
+  const [code, setCode] = useState('');
   const [emailAny, setEmailAny] = useState(false);
   // The server offered the names screen here, so the email form can go back to it.
   const [pinBack, setPinBack] = useState(false);
@@ -57,12 +61,18 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   async function submitEmail() {
     if (busy) return;
     if (!email.trim() || !password) return setErr('Enter your email and password.');
+    if (needCode && !/^\d{6}$/.test(code.replace(/\s/g, ''))) return setErr('Enter the 6-digit code from your authenticator app.');
     setBusy(true);
     setErr('');
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, tablet }) });
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, tablet, code: needCode ? code.replace(/\s/g, '') : undefined }) });
       const d = await r.json().catch(() => ({ error: `Server problem (code ${r.status}). Try again in a minute.` }));
-      if (!r.ok) {
+      if (d.needCode) {
+        setNeedCode(true);
+        if (d.setup) setSetup(d.setup);
+        setCode('');
+        if (d.error) setErr(d.error);
+      } else if (!r.ok) {
         setErr(d.error || `Could not sign in (code ${r.status})`);
         setPassword('');
       } else if (d.tablet) window.location.reload();
@@ -192,19 +202,44 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
               submitEmail();
             }}
           >
-            <input className="wl-in" aria-label="Email" placeholder="Email" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErr(''); }} />
-            <input className="wl-in" aria-label="Password" placeholder="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setErr(''); }} />
-            <button className="wl-btn" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign In'}</button>
+            {!needCode ? (
+              <>
+                <input className="wl-in" aria-label="Email" placeholder="Email" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErr(''); }} />
+                <input className="wl-in" aria-label="Password" placeholder="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setErr(''); }} />
+              </>
+            ) : (
+              <>
+                {setup ? (
+                  <div className="wl-setup">
+                    <p className="lp">Set up your sign-in code. Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or similar), add an account and scan this:</p>
+                    <img src={setup.qr} alt="QR code for your authenticator app" width={220} height={220} />
+                    <p className="lp" style={{ fontSize: 13 }}>Can&apos;t scan? Type this key instead: <b style={{ fontFamily: 'ui-monospace,monospace', letterSpacing: '.04em' }}>{setup.key}</b></p>
+                    <p className="lp">Then type the 6-digit code it shows.</p>
+                  </div>
+                ) : (
+                  <p className="lp">Enter the 6-digit code from your authenticator app.</p>
+                )}
+                <input className="wl-in" aria-label="6-digit code" placeholder="6-digit code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={7} value={code} onChange={(e) => { setCode(e.target.value.replace(/[^\d ]/g, '')); setErr(''); }} />
+              </>
+            )}
+            <button className="wl-btn" type="submit" disabled={busy}>{busy ? 'Signing in…' : needCode ? 'Confirm' : 'Sign In'}</button>
             {err && <p className="err" role="alert">{err}</p>}
-            {(forkliftOnly || pinBack) && (
+            {needCode && (
+              <button type="button" className="linkbtn" onClick={() => { setNeedCode(false); setSetup(null); setCode(''); setPassword(''); setErr(''); }}>
+                Start again
+              </button>
+            )}
+            {(forkliftOnly || pinBack) && !needCode && (
               <button type="button" className="linkbtn" onClick={() => { setMode('pin'); setErr(''); }}>
                 {forkliftOnly ? 'Back to forklift sign in' : 'Back to names'}
               </button>
             )}
-            {!forkliftOnly && <label className="wl-check">
-              <input type="checkbox" checked={tablet} onChange={(e) => setTablet(e.target.checked)} />
-              Make this a yard tablet (managers). You won't stay signed in: staff then sign in here with their name and PIN.
-            </label>}
+            {!forkliftOnly && !needCode && (
+              <label className="wl-check">
+                <input type="checkbox" checked={tablet} onChange={(e) => setTablet(e.target.checked)} />
+                Make this a yard tablet (Super users). You won't stay signed in: forklift operators then sign in here with their name and PIN.
+              </label>
+            )}
           </form>
         ) : (
           <form

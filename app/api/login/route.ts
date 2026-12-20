@@ -2,7 +2,9 @@ import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { clearSession, createSession, isRegisteredDevice, registerDevice } from '@/lib/session';
-import { dockRoleOf, yardOK } from '@/lib/roles';
+import { dockRoleOf, pinAllowed, yardOK } from '@/lib/roles';
+import { checkCode, newSecret, otpauthUrl } from '@/lib/totp';
+import QRCode from 'qrcode';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +13,7 @@ export const dynamic = 'force-dynamic';
 // - name + PIN, only on a registered yard tablet (or anywhere until the first email sign in is set up)
 export async function POST(req: Request) {
   try {
-    const body = (await req.json().catch(() => null)) as { staffId?: string; pin?: string; email?: string; password?: string; tablet?: boolean } | null;
+    const body = (await req.json().catch(() => null)) as { staffId?: string; pin?: string; email?: string; password?: string; tablet?: boolean; code?: string } | null;
     const store = getStore();
 
     if (body?.email !== undefined) {
@@ -22,6 +24,25 @@ export async function POST(req: Request) {
       if (!r.ok) {
         const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong email or password.';
         return NextResponse.json({ error: msg }, { status: 401 });
+      }
+      // Super users also need the 6-digit code from their authenticator app. The first time, they get a QR code to scan.
+      if (r.staff.is_admin) {
+        const t = await store.getTotp(r.staff.id);
+        const code = String(body.code ?? '').replace(/\s/g, '');
+        const secret = t.secret ?? t.pending;
+        if (!code || !secret) {
+          if (t.secret) return NextResponse.json({ needCode: true });
+          const pending = t.pending ?? newSecret();
+          if (!t.pending) await store.setTotp(r.staff.id, { pending });
+          const url = otpauthUrl(pending, email);
+          return NextResponse.json({ needCode: true, setup: { qr: await QRCode.toDataURL(url, { margin: 1, width: 220 }), key: pending.replace(/(.{4})/g, '$1 ').trim() } });
+        }
+        if (!checkCode(secret, code)) {
+          const f = await store.noteFail(r.staff.id);
+          return NextResponse.json({ error: f === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'That code is wrong or has expired. Try the newest code.', needCode: true }, { status: 401 });
+        }
+        await store.codeOk(r.staff.id);
+        if (!t.secret) await store.setTotp(r.staff.id, { secret: t.pending, pending: null });
       }
       // A Forklift view account with a password is a yard tablet login: signing in with it sets this device up as a
       // yard tablet, so forklift operators then sign in here with their name and PIN.
@@ -40,6 +61,9 @@ export async function POST(req: Request) {
     if (!body?.staffId || !/^\d{4}$/.test(body.pin ?? '')) return NextResponse.json({ error: 'Enter your 4-digit PIN' }, { status: 400 });
     if (!(await isRegisteredDevice()) && (await store.hasEmailLogins()))
       return NextResponse.json({ error: 'This device is not a yard tablet. Sign in with your email and password.' }, { status: 403 });
+    // Name + PIN is only for Forklift view users (once email sign in is set up). Everyone else uses email and password.
+    const who = await store.getStaff(body.staffId);
+    if (who && !pinAllowed(who, await store.hasEmailLogins())) return NextResponse.json({ error: 'Sign in with your email and password.' }, { status: 403 });
     const r = await store.checkPin(body.staffId, body.pin!);
     if (!r.ok) {
       const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong PIN. Try again.';
