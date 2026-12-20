@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { currentDevice, forgetDevice, getSession, registerDevice, tablets, unregisterTablet } from '@/lib/session';
+import { clearSession, currentDevice, forgetDevice, getSession, registerDevice, tablets, unregisterTablet } from '@/lib/session';
 import { getStore } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +29,9 @@ export async function POST(req: Request) {
   const s = await isSuper();
   if (!s) return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
   await registerDevice(s.name, req.headers.get('user-agent') ?? '');
-  return NextResponse.json({ tablet: true });
+  // Sign the manager out so the tablet isn't left signed in as them; staff then pick their own name.
+  await clearSession();
+  return NextResponse.json({ tablet: true, signedOut: true });
 }
 
 // Stop a device being a yard tablet. No id: this device. ?id=<tablet>: a lost or stolen one, from any computer.
