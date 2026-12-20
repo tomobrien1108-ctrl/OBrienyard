@@ -42,6 +42,9 @@ export async function POST(req: Request) {
       const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong PIN. Try again.';
       return NextResponse.json({ error: msg }, { status: 401 });
     }
+    // Yard tablets are for forklift operators only once email sign in is on; office staff use their email there.
+    if (dockRoleOf(r.staff) !== 'forklift' && (await isRegisteredDevice()) && (await store.hasEmailLogins()))
+      return NextResponse.json({ error: 'This tablet is for forklift operators. Use Office sign in with your email and password.' }, { status: 403 });
     await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
     return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
   } catch (e) {
