@@ -31,7 +31,8 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [tablet, setTablet] = useState(false);
-  const [onTablet, setOnTablet] = useState(false);
+  // On a yard tablet only forklift operators are listed; office staff tap "Office sign in" for email + password.
+  const [forkliftOnly, setForkliftOnly] = useState(false);
   // Super users: the 6-digit code from their authenticator app (setup: the QR code to scan the first time).
   const [needCode, setNeedCode] = useState(false);
   const [setup, setSetup] = useState<{ qr: string; key: string } | null>(null);
@@ -46,7 +47,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
         setDemo(d.demo);
         setNeedsSetup(!!d.needsSetup);
         setMode(d.mode === 'email' ? 'email' : 'pin');
-        setOnTablet(!!d.tablet);
+        setForkliftOnly(!!d.forkliftOnly);
       })
       .catch(() => setOffline(true));
     // (a server error comes back as JSON with an error message, shown above the names)
@@ -150,7 +151,12 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
                   </button>
                 ))}
               </div>
-              {staff && staff.length === 0 && <p className="lp">No staff set up yet.</p>}
+              {staff && staff.length === 0 && <p className="lp">{forkliftOnly ? 'No forklift operators set up yet.' : 'No staff set up yet.'}</p>}
+              {forkliftOnly && (
+                <button className="linkbtn" onClick={() => { setMode('email'); setErr(''); }}>
+                  Office sign in
+                </button>
+              )}
             </>
           ) : (
             <>
@@ -170,11 +176,6 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
                 Not {who.name}?
               </button>
             </>
-          )}
-          {!who && (
-            <button className="linkbtn" style={{ marginTop: 18 }} onClick={() => { setMode('email'); setErr(''); }}>
-              Not a forklift operator? Sign in with your email
-            </button>
           )}
           {demo && <p className="lp" style={{ fontSize: 14, marginTop: 18 }}>Demo mode: every PIN is 1234.</p>}
         </div>
@@ -223,16 +224,16 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
                 Start again
               </button>
             )}
-            {!needCode && !onTablet && (
+            {forkliftOnly && !needCode && (
+              <button type="button" className="linkbtn" onClick={() => { setMode('pin'); setErr(''); }}>
+                Back to forklift sign in
+              </button>
+            )}
+            {!forkliftOnly && !needCode && (
               <label className="wl-check">
                 <input type="checkbox" checked={tablet} onChange={(e) => setTablet(e.target.checked)} />
                 Make this a yard tablet (Super users). You won't stay signed in: forklift operators then sign in here with their name and PIN.
               </label>
-            )}
-            {onTablet && !needCode && (
-              <button type="button" className="linkbtn" onClick={() => { setMode('pin'); setErr(''); }}>
-                Forklift operator? Sign in with your name and PIN
-              </button>
             )}
           </form>
         ) : (

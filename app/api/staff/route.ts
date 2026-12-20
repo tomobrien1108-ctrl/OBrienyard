@@ -19,12 +19,16 @@ export async function GET() {
     // Computers sign in with email + password once a manager has one; tablets keep the name + PIN screen.
     const emailLogins = await store.hasEmailLogins();
     const mode = !tablet && emailLogins ? 'email' : 'pin';
+    // A yard tablet only lists forklift operators once email sign in is on. Office staff use email + password
+    // (the "Office sign in" link). Until a Super user has an email sign in, everyone is listed so nobody is locked out.
+    const forkliftOnly = tablet && emailLogins;
     return NextResponse.json({
       staff: full ? staff.map((p) => ({ id: p.id, name: p.name, can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, pin_ok: pinAllowed(p, emailLogins), login: !!p.has_password, totp: !!p.has_totp, dock_role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) })) : mode === 'pin' ? staff.filter((p) => pinAllowed(p, emailLogins)).map(({ id, name }) => ({ id, name })) : [],
       demo: store.demo,
       needsSetup: !store.demo && staff.length === 0,
       mode,
       tablet,
+      forkliftOnly,
     });
   } catch (e) {
     return serverError('staff list', e);
