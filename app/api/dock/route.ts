@@ -98,8 +98,8 @@ export async function POST(req: Request) {
       const dur = [30, 45, 60, 90, 120, 150, 180, 240].includes(Number(d.duration)) ? Number(d.duration) : 60;
       const pallets = d.pallets === '' || d.pallets == null ? '' : Math.max(0, Math.min(999, Number(d.pallets) || 0));
       const clean: Doc = {
-        id: body.id, no, created: t, task, carrier: str(d.carrier).trim(), supplier: str(d.supplier).trim(), ref: str(d.ref), pallets, ptype: str(d.ptype, 40) || 'CHEP',
-        date: str(d.date), start: str(d.start), duration: dur, door: '', driver: str(d.driver), phone: str(d.phone, 40), rego: str(d.rego, 20).toUpperCase(), trailer: '', notes: str(d.notes, 2000),
+        id: body.id, no, created: t, task, carrier: str(d.carrier).trim(), supplier: str(d.supplier).trim(), ref: str(d.ref), jobref: str(d.jobref), pallets, ptype: str(d.ptype, 40) || 'CHEP',
+        date: str(d.date), start: str(d.start), duration: dur, door: '', driver: str(d.driver), phone: str(d.phone, 40), rego: str(d.rego, 20).toUpperCase(), ttype: str(d.ttype, 40), trailer: '', notes: str(d.notes, 2000),
         status: 'Requested', reqBy: s.name, req: { by: s.name, t }, steps: {}, docs: [], pod: null,
         history: [{ t, what: 'Booking requested', by: s.name }, { t, what: `Time requested: ${str(d.date)} ${str(d.start)} for ${dur} mins`, by: s.name }],
       };
