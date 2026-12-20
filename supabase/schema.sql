@@ -30,6 +30,11 @@ alter table staff add column if not exists portal_access boolean;
 alter table staff add column if not exists totp_secret text;
 alter table staff add column if not exists totp_pending text;
 alter table staff add column if not exists totp_fails int not null default 0;
+-- Sign-in codes by text message: their mobile, and the last code sent (hashed) with when it runs out.
+alter table staff add column if not exists mobile text;
+alter table staff add column if not exists sms_code_hash text;
+alter table staff add column if not exists sms_code_expires timestamptz;
+alter table staff add column if not exists sms_code_sent timestamptz;
 update staff set yard_access = (dock_role is null or is_admin) where yard_access is null;
 update staff set portal_access = (dock_role is null or is_admin) where portal_access is null;
 alter table staff alter column yard_access set default true;

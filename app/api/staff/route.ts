@@ -4,6 +4,7 @@ import { getStore } from '@/lib/store';
 import type { StaffLogin } from '@/lib/types';
 import { createSession, getSession, isRegisteredDevice } from '@/lib/session';
 import { packerIdOf, cleanPackerId } from '@/lib/packer';
+import { cleanMobile } from '@/lib/sms';
 import { dockRoleOf, isDockRole, pinAllowed, portalOK, yardOK } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,7 @@ export async function GET() {
     // A Forklift view account with an email is the yard tablet's own login, not a person, so it isn't listed.
     const names = forkliftOnly ? staff.filter((p) => dockRoleOf(p) === 'forklift' && !p.email) : staff;
     return NextResponse.json({
-      staff: full ? staff.map((p) => ({ id: p.id, name: p.name, packer_id: p.packer_id ?? null, packer: packerIdOf(p), can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, pin_ok: pinAllowed(p, emailOn), login: !!p.has_password, totp: !!p.has_totp, dock_role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) })) : mode === 'pin' ? names.map((p) => ({ id: p.id, name: p.name, ...(forkliftOnly ? { code: packerIdOf(p) } : {}) })) : [],
+      staff: full ? staff.map((p) => ({ id: p.id, name: p.name, packer_id: p.packer_id ?? null, packer: packerIdOf(p), can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, mobile: p.mobile ?? null, pin_ok: pinAllowed(p, emailOn), login: !!p.has_password, totp: !!p.has_totp, dock_role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) })) : mode === 'pin' ? names.map((p) => ({ id: p.id, name: p.name, ...(forkliftOnly ? { code: packerIdOf(p) } : {}) })) : [],
       demo: store.demo,
       needsSetup: !store.demo && staff.length === 0,
       mode,
@@ -44,7 +45,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
   const store = getStore();
-  const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean; email?: string | null; password?: string | null; dockRole?: string; yardAccess?: boolean; portalAccess?: boolean; resetCode?: string; packerId?: string | null } | null;
+  const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean; email?: string | null; password?: string | null; dockRole?: string; yardAccess?: boolean; portalAccess?: boolean; resetCode?: string; packerId?: string | null; mobile?: string | null } | null;
   const name = String(b?.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
   const pin = b?.pin ? String(b.pin) : null;
   if (!name) return NextResponse.json({ error: 'Enter a name.' }, { status: 400 });
@@ -74,6 +75,12 @@ export async function POST(req: Request) {
     const clash = (await store.listStaff()).find((s) => s.name !== name && dockRoleOf(s) === 'forklift' && packerIdOf(s) === code);
     if (code && clash) return NextResponse.json({ error: `${clash.name} already uses user code ${code}.` }, { status: 400 });
     login.packerId = code || null;
+  }
+  // Mobile for texted sign-in codes: undefined = leave as is, empty = remove.
+  if (b && 'mobile' in b) {
+    const m = cleanMobile(b.mobile);
+    if (m === 'bad') return NextResponse.json({ error: 'Enter an Australian mobile number, like 0412 345 678.' }, { status: 400 });
+    login.mobile = m;
   }
   if (typeof b?.yardAccess === 'boolean') login.yardAccess = b.yardAccess;
   if (typeof b?.portalAccess === 'boolean') login.portalAccess = b.portalAccess;

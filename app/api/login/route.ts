@@ -5,6 +5,9 @@ import { clearSession, createSession, isRegisteredDevice, registerDevice } from 
 import { dockRoleOf, pinAllowed, yardOK } from '@/lib/roles';
 import { checkCode, newSecret, otpauthUrl } from '@/lib/totp';
 import QRCode from 'qrcode';
+import bcrypt from 'bcryptjs';
+import { randomInt } from 'node:crypto';
+import { maskMobile, sendSms, smsConfigured } from '@/lib/sms';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +16,7 @@ export const dynamic = 'force-dynamic';
 // - name + PIN, only on a registered yard tablet (or anywhere until the first email sign in is set up)
 export async function POST(req: Request) {
   try {
-    const body = (await req.json().catch(() => null)) as { staffId?: string; pin?: string; email?: string; password?: string; tablet?: boolean; code?: string } | null;
+    const body = (await req.json().catch(() => null)) as { staffId?: string; pin?: string; email?: string; password?: string; tablet?: boolean; code?: string; resend?: boolean } | null;
     const store = getStore();
 
     if (body?.email !== undefined) {
@@ -25,25 +28,54 @@ export async function POST(req: Request) {
         const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong email or password.';
         return NextResponse.json({ error: msg }, { status: 401 });
       }
-      // Every office sign in also needs the 6-digit code from the person's authenticator app (the first time, they get
-      // a QR code to scan). Only the yard tablet login (a Forklift view account) skips it: it just sets the tablet up.
+      // Every office sign in also needs a 6-digit code. Only the yard tablet login (a Forklift view account) skips it:
+      // it just sets the tablet up. The code is texted to their mobile; anyone without a mobile on file (or before
+      // text messages are set up) uses the authenticator app instead, so nobody is locked out.
       if (dockRoleOf(r.staff) !== 'forklift') {
-        const t = await store.getTotp(r.staff.id);
         const code = String(body.code ?? '').replace(/\s/g, '');
-        const secret = t.secret ?? t.pending;
-        if (!code || !secret) {
-          if (t.secret) return NextResponse.json({ needCode: true });
-          const pending = t.pending ?? newSecret();
-          if (!t.pending) await store.setTotp(r.staff.id, { pending });
-          const url = otpauthUrl(pending, email);
-          return NextResponse.json({ needCode: true, setup: { qr: await QRCode.toDataURL(url, { margin: 1, width: 220 }), key: pending.replace(/(.{4})/g, '$1 ').trim() } });
+        const mobile = r.staff.mobile;
+        if (mobile && (smsConfigured() || store.demo)) {
+          const c = await store.getSmsCode(r.staff.id);
+          if (!code || body.resend) {
+            // A fresh code at most every 30 seconds; it works for 5 minutes.
+            if (c.hash && c.expires > Date.now() && Date.now() - c.sent < 30_000) return NextResponse.json({ needCode: true, sms: maskMobile(mobile) });
+            const fresh = String(randomInt(0, 1e6)).padStart(6, '0');
+            await store.setSmsCode(r.staff.id, { hash: await bcrypt.hash(fresh, 8), expires: Date.now() + 5 * 60e3, sent: Date.now() });
+            if (store.demo && !smsConfigured()) return NextResponse.json({ needCode: true, sms: maskMobile(mobile), demoCode: fresh });
+            try {
+              await sendSms(mobile, `${fresh} is your O'Brien Logistics sign-in code. It works for 5 minutes. Don't share it with anyone.`);
+            } catch (e) {
+              console.error('[sms]', e);
+              await store.setSmsCode(r.staff.id, null);
+              return NextResponse.json({ error: "Couldn't send the text message. Try again in a minute." }, { status: 502 });
+            }
+            return NextResponse.json({ needCode: true, sms: maskMobile(mobile) });
+          }
+          if (!c.hash || c.expires < Date.now()) return NextResponse.json({ error: 'That code has run out. Tap "Text me a new code".', needCode: true, sms: maskMobile(mobile) }, { status: 401 });
+          if (!(await bcrypt.compare(code, c.hash))) {
+            const f = await store.noteFail(r.staff.id);
+            if (f === 'locked') await store.setSmsCode(r.staff.id, null);
+            return NextResponse.json({ error: f === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'That code is wrong. Check the latest text.', needCode: true, sms: maskMobile(mobile) }, { status: 401 });
+          }
+          await store.setSmsCode(r.staff.id, null);
+          await store.codeOk(r.staff.id);
+        } else {
+          const t = await store.getTotp(r.staff.id);
+          const secret = t.secret ?? t.pending;
+          if (!code || !secret) {
+            if (t.secret) return NextResponse.json({ needCode: true });
+            const pending = t.pending ?? newSecret();
+            if (!t.pending) await store.setTotp(r.staff.id, { pending });
+            const url = otpauthUrl(pending, email);
+            return NextResponse.json({ needCode: true, setup: { qr: await QRCode.toDataURL(url, { margin: 1, width: 220 }), key: pending.replace(/(.{4})/g, '$1 ').trim() } });
+          }
+          if (!checkCode(secret, code)) {
+            const f = await store.noteFail(r.staff.id);
+            return NextResponse.json({ error: f === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'That code is wrong or has expired. Try the newest code.', needCode: true }, { status: 401 });
+          }
+          await store.codeOk(r.staff.id);
+          if (!t.secret) await store.setTotp(r.staff.id, { secret: t.pending, pending: null });
         }
-        if (!checkCode(secret, code)) {
-          const f = await store.noteFail(r.staff.id);
-          return NextResponse.json({ error: f === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'That code is wrong or has expired. Try the newest code.', needCode: true }, { status: 401 });
-        }
-        await store.codeOk(r.staff.id);
-        if (!t.secret) await store.setTotp(r.staff.id, { secret: t.pending, pending: null });
       }
       // A Forklift view account with a password is a yard tablet login: signing in with it sets this device up as a
       // yard tablet, so forklift operators then sign in here with their name and PIN.
