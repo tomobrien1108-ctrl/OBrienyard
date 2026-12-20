@@ -248,7 +248,7 @@ html.light .stats b{font-size:15px;background:#e5eef5;border-radius:999px;min-wi
 .dsec{margin:10px 0 0;font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
 .chips .btn.on{background:var(--or);border-color:var(--or);color:#0b1f2e}
 .dcl .dr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:4px 0;border-bottom:1px solid var(--line)}.dcl .dr b.no{color:#d2403a}
-.dcl img.sg{width:100%;max-height:90px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;margin-top:6px}
+.dcl img.sg{filter:brightness(0);width:100%;max-height:90px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;margin-top:6px}
 .ob-kiosk main{padding:20px}
 .ob-kiosk .phone{max-width:720px;min-height:calc(100vh - 40px);border-radius:24px;padding:28px 34px;gap:16px;font-size:18px}
 .ob-kiosk .phone input{min-height:60px;font-size:22px}
@@ -342,7 +342,9 @@ const DQC=[[8,'Is the load you are carrying restrained correctly? Or is your veh
 const COMBO=['Ute','Van','Rigid','Single','B Double'];
 const declNo=d=>{const a=[];if(d&&d.b)DQB.forEach(([n])=>{if(d.b[n]==='No')a.push(n)});if(d&&d.c)DQC.forEach(([n])=>{if(d.c[n]==='No')a.push(n)});return a};
 const KIOSK=document.documentElement.classList.contains('ob-kiosk');
-const sigInk=()=>document.documentElement.classList.contains('light')?'#111111':'#efefef';
+const sigInk=()=>document.documentElement.classList.contains('light')?'#0b0f14':'#ffffff';
+// A saved signature redrawn in solid black (older ones were drawn in pale ink).
+const inkBlack=im=>{const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const t=c.getContext('2d');t.drawImage(im,0,0);t.globalCompositeOperation='source-in';t.fillStyle='#000';t.fillRect(0,0,c.width,c.height);return c};
 const STEPS=b=>[['arrived','Arrived at gate'],['called','Called to bay'],['loading',verb(b)+' started'],['loaded',verb(b)+' complete'],['signed','Paperwork signed, departed']];
 const S={appts:[],docks:[],lists:{carriers:[],suppliers:[]},mode:'loading',date:today(),all:false,fs:'',q:'',cf:{},page:0,edit:null,tq:'',dv:{id:null,screen:'find',q:''},fk:{door:'',job:null,stage:''},fd:{},sigs:{},me:''};
 try{const v=JSON.parse(localStorage.getItem('ob-dk'))||{};if(v.dv){S.dv.id=v.dv;S.dv.screen='prog'}if(v.door)S.fk.door=v.door;S.me=v.me||'';S.uid=v.uid||'';if(v.dvl)S.dv.lic=v.dvl;S.fkop=v.fko||''}catch(e){}
@@ -436,7 +438,7 @@ function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
  <label style="grid-column:1/-1">Instructions / notes<textarea name="notes" rows="3">${esc(j.notes)}</textarea></label></form>`}
 function fkPanel(j){const f=j.fk;if(!f&&!j.tcd)return'';if(!f)return`<div class="panel"><h3>Forklift check</h3>${tcdPanel(j)}</div>`;const items=CHK[kind(j)];const no=items.filter(([k])=>(f.sheet||{})[k]==='No');
  return`<div class="panel"><h3 style="margin-bottom:8px">Forklift check</h3><div class="note">Started ${esc(f.start||'-')}${f.end?' · finished '+esc(f.end):''}${f.by?' · '+esc(f.by):''}</div>${f.checks?'<div>✓ PO, rego and details confirmed</div>':''}${f.counted!=null?`<div>Pallets: <b>${esc(f.counted)}</b> counted of ${esc(j.pallets||0)} booked${f.damaged?', '+esc(f.damaged)+' damaged':''}</div>${f.cnote?`<div class="note">${esc(f.cnote)}</div>`:''}${f.chep?`<div>CHEP docket: <b>${esc(f.chep)}</b></div>`:''}${f.staging?`<div>Staging bay: <b>${esc(f.staging)}</b></div>`:''}`:''}
- ${f.sheetAt?`<div style="margin-top:6px">${kind(j)==='in'?'Inbound':'Outbound'} check sheet: ${no.length?`<span class="err">${no.length} issue${no.length>1?'s':''}</span>`:'all OK'}${f.seal?' · seal '+esc(f.seal):''}</div>${no.map(x=>`<div class="err">✗ ${esc(x[1])}</div>`).join('')}${f.comments?`<div class="note">${esc(f.comments)}</div>`:''}<div class="photos" style="margin-top:8px">${(f.photos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Load photo">`).join('')}</div>${f.sig&&String(f.sig).startsWith('data:image/')?`<img src="${esc(f.sig)}" alt="Signature of ${esc(f.by)}" style="width:100%;max-height:90px;object-fit:contain;background:#202020;border-radius:6px;margin-top:8px">`:''}`:'<div class="note" style="margin-top:6px">Check sheet not done yet.</div>'}${tcdPanel(j)}</div>`}
+ ${f.sheetAt?`<div style="margin-top:6px">${kind(j)==='in'?'Inbound':'Outbound'} check sheet: ${no.length?`<span class="err">${no.length} issue${no.length>1?'s':''}</span>`:'all OK'}${f.seal?' · seal '+esc(f.seal):''}</div>${no.map(x=>`<div class="err">✗ ${esc(x[1])}</div>`).join('')}${f.comments?`<div class="note">${esc(f.comments)}</div>`:''}<div class="photos" style="margin-top:8px">${(f.photos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Load photo">`).join('')}</div>${f.sig&&String(f.sig).startsWith('data:image/')?`<img src="${esc(f.sig)}" alt="Signature of ${esc(f.by)}" style="width:100%;max-height:90px;object-fit:contain;background:#fff;filter:brightness(0);border:1px solid var(--line);border-radius:6px;margin-top:8px">`:''}`:'<div class="note" style="margin-top:6px">Check sheet not done yet.</div>'}${tcdPanel(j)}</div>`}
 function readForm(){const j=S.edit;const o=Object.fromEntries(new FormData($('#jf')));o.pallets=o.pallets===''?'':Number(o.pallets);o.duration=Number(o.duration);o.carrier=String(o.carrier||'').trim();o.rego=String(o.rego||'').toUpperCase().trim();o.trailer=String(o.trailer||'').toUpperCase().trim();o.trailer2=o.task==='Cross-dock'?String(o.trailer2||'').toUpperCase().trim():'';Object.assign(j,o);return j}
 const clashMsg=j=>{const c=clash(j);return c?`${dock(j.door)?.name} already has booking ${c.no} (${c.carrier}) from ${c.start} to ${endT(c)}.`:''};
 function prepJob(conf){const j=readForm();const w=$('#fw');
@@ -768,7 +770,7 @@ function declPanel(j){const dc=j.decl;if(!dc||!(dc.at||dc.d))return'';const A=dc
  ${dc.b?DQB.map(([n,t])=>ans(n,t,dc.b[n])).join(''):''}${dc.c?DQC.map(([n,t])=>ans(n,t,dc.c[n])).join(''):'<p class="note">Sections C and D: not done yet (after '+esc(verb(j).toLowerCase())+').</p>'}
  ${dc.d?`<div style="margin-top:6px">Departed ${esc(hm(dc.d.dep))} · signed by ${esc(dc.d.name||'-')}</div>${dc.d.sig&&String(dc.d.sig).startsWith('data:image/')?`<img class="sg" src="${esc(dc.d.sig)}" alt="Driver signature">`:''}`:''}
  <h3 style="margin:12px 0 4px">Section E: our sign-off</h3>${E?`<div>Reviewed by <b>${esc(E.name)}</b> · ${esc(dhm(E.t))}</div>${E.sig&&String(E.sig).startsWith('data:image/')?`<img class="sg" src="${esc(E.sig)}" alt="Signature of ${esc(E.name)}">`:''}`:ro?'<p class="note">Not reviewed yet.</p>':`<label>Full name<input id="decen" value="${esc(S.me||'')}" autocomplete="off"></label><div class="bar" style="margin:6px 0 0"><span class="note">Signature</span><button class="btn sm ghost" type="button" data-a="decEclr" data-id="${esc(j.id)}">Clear</button></div><canvas class="sig" id="decsig" style="height:110px"></canvas><p class="err" id="decerr"></p><button class="btn o sm" type="button" data-a="decE" data-id="${esc(j.id)}" style="margin-top:6px">Sign off declaration</button>`}</div>`}
-function sigPad(){const c=$('#sig');if(!c)return;const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);x.strokeStyle=sigInk();x.lineWidth=2.2;x.lineCap='round';
+function sigPad(){const c=$('#sig');if(!c)return;const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);x.strokeStyle=sigInk();x.lineWidth=3.6;x.lineCap='round';x.lineJoin='round';
  const j=appt(S.dv.id);const src=S.sig&&S.sig.id===S.dv.id?S.sig.url:(j&&j.pod&&j.pod.sig);if(src&&String(src).startsWith('data:image/')){const im=new Image();im.onload=()=>x.drawImage(im,0,0,r.width,r.height);im.src=src}
  let on=false;const p=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
  c.onpointerdown=e=>{on=true;c.setPointerCapture(e.pointerId);x.beginPath();x.moveTo(...p(e))};c.onpointermove=e=>{if(on){x.lineTo(...p(e));x.stroke()}};c.onpointerup=()=>{if(on)S.sig={id:S.dv.id,url:c.toDataURL('image/png')};on=false}}
@@ -780,7 +782,7 @@ const CHK={in:[['seal','Seal intact on arrival'],['secure','Load secure, no shif
 const kind=j=>j.task==='Load'?'out':'in';
 const fd=id=>S.fd[id]||(S.fd[id]={items:{}});
 const fkDone=j=>{const s=j.steps||{};return !!(s.loaded&&(!j.fk||j.fk.sheetAt))};
-function sigSetup(id,key,saved){const c=$('#'+id);if(!c)return;const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);x.strokeStyle=sigInk();x.lineWidth=2.2;x.lineCap='round';
+function sigSetup(id,key,saved){const c=$('#'+id);if(!c)return;const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);x.strokeStyle=sigInk();x.lineWidth=3.6;x.lineCap='round';x.lineJoin='round';
  const src=key in S.sigs?S.sigs[key]:saved;if(src&&String(src).startsWith('data:image/')){const im=new Image();im.onload=()=>x.drawImage(im,0,0,r.width,r.height);im.src=src}
  let on=false;const p=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
  c.onpointerdown=e=>{on=true;c.setPointerCapture(e.pointerId);x.beginPath();x.moveTo(...p(e))};c.onpointermove=e=>{if(on){x.lineTo(...p(e));x.stroke()}};c.onpointerup=()=>{if(on)S.sigs[key]=c.toDataURL('image/png');on=false}}
@@ -960,7 +962,7 @@ async function bookingPdf(j){const PW=1241,PH=1754,M=80,pages=[];let c,x,y;
   const sub=t=>{room(50);y+=6;font(19,1);x.fillStyle='#444';x.fillText(t.toUpperCase(),M,y);x.fillStyle='#000';y+=34};
   if(dc.b){sub('Section B: on arrival');DQB.forEach(([n,t])=>qa(n,t,dc.b[n]))}
   if(dc.c){sub('Section C: after loading / unloading');DQC.forEach(([n,t])=>qa(n,t,dc.c[n]))}
-  const sgn=async(label,who,when,src)=>{const g=await im(src);room(g?170:60);font(17);x.fillStyle='#666';x.fillText(label.toUpperCase(),M,y);x.fillStyle='#000';font(24);x.fillText((who||'-')+(when?'   '+when:''),M,y+24);if(g){const h=100,w=Math.min(360,g.width*h/g.height);x.strokeStyle='#bbb';x.lineWidth=1;x.strokeRect(M,y+60,w+20,h+10);x.drawImage(g,M+10,y+65,w,h);y+=180}else y+=68};
+  const sgn=async(label,who,when,src)=>{const g0=await im(src);const g=g0&&inkBlack(g0);room(g?170:60);font(17);x.fillStyle='#666';x.fillText(label.toUpperCase(),M,y);x.fillStyle='#000';font(24);x.fillText((who||'-')+(when?'   '+when:''),M,y+24);if(g){const h=100,w=Math.min(360,g.width*h/g.height);x.strokeStyle='#bbb';x.lineWidth=1;x.strokeRect(M,y+60,w+20,h+10);x.drawImage(g,M+10,y+65,w,h);y+=180}else y+=68};
   if(dc.d){sub('Section D: driver sign-off');await sgn('Driver, time of departure '+hm(dc.d.dep),dc.d.name,'',dc.d.sig)}
   if(dc.e){sub('Section E: representative review');await sgn('Reviewed by',dc.e.name,dhm(dc.e.t),dc.e.sig)}}
  const f=j.fk;if(f){head('Forklift check');const out=[];
