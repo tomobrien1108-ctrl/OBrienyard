@@ -40,7 +40,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [emailAny, setEmailAny] = useState(false);
   // The server offered the names screen here, so the email form can go back to it.
   const [pinBack, setPinBack] = useState(false);
-  // Yard tablets: forklift operators type their Packer ID (e.g. APE) instead of tapping their name.
+  // Yard tablets: forklift operators type their user code (e.g. APE) instead of tapping their name.
   const [packer, setPacker] = useState('');
 
   useEffect(() => {
@@ -156,16 +156,16 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
                   onSubmit={(e) => {
                     e.preventDefault();
                     const c = packer.trim().toUpperCase();
-                    if (!c) return setErr('Type your Packer ID.');
+                    if (!c) return setErr('Type your user code.');
                     const m = (staff ?? []).filter((p) => p.code === c);
-                    if (m.length === 0) return setErr(`No forklift operator has Packer ID ${c}.`);
+                    if (m.length === 0) return setErr(`No forklift operator has user code ${c}.`);
                     if (m.length > 1) return setErr(`Two people use ${c}. Ask a supervisor to change one of them.`);
                     setWho(m[0]); setHi(greeting(m[0].name)); setPin(''); setErr(''); setPacker('');
                   }}
                 >
-                  <p className="lp">Type your Packer ID</p>
+                  <p className="lp">Type your user code</p>
                   <input
-                    aria-label="Packer ID"
+                    aria-label="User code"
                     placeholder="e.g. APE"
                     autoFocus
                     autoCapitalize="characters"

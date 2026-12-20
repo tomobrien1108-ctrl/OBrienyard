@@ -67,12 +67,12 @@ export async function POST(req: Request) {
     isAdmin = b.dockRole === 'super';
     if (b.dockRole !== 'super') login.dockRole = b.dockRole;
   }
-  // Packer ID for the yard tablets: undefined = leave as is, empty = use the initials rule.
+  // User code for the yard tablets: undefined = leave as is, empty = use the initials rule.
   if (b && 'packerId' in b) {
     const code = cleanPackerId(b.packerId);
-    if (code && code.length < 2) return NextResponse.json({ error: 'The Packer ID needs at least 2 letters.' }, { status: 400 });
+    if (code && code.length < 2) return NextResponse.json({ error: 'The user code needs at least 2 letters.' }, { status: 400 });
     const clash = (await store.listStaff()).find((s) => s.name !== name && dockRoleOf(s) === 'forklift' && packerIdOf(s) === code);
-    if (code && clash) return NextResponse.json({ error: `${clash.name} already uses Packer ID ${code}.` }, { status: 400 });
+    if (code && clash) return NextResponse.json({ error: `${clash.name} already uses user code ${code}.` }, { status: 400 });
     login.packerId = code || null;
   }
   if (typeof b?.yardAccess === 'boolean') login.yardAccess = b.yardAccess;
