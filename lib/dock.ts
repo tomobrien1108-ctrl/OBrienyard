@@ -300,13 +300,20 @@ export async function autoArchive(settings: Settings, force = false) {
 
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
-  // No licence numbers, and no signature image: a phone only ever needs to know it was signed.
-  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'status', 'steps', 'delayed'];
+  // No licence numbers, and no signature images: a phone only ever needs to know it was signed.
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'trailer', 'status', 'steps', 'delayed'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
   if (a.pod && typeof a.pod === 'object') {
     const { sig: _sig, ...pod } = a.pod as Record<string, unknown>;
     out.pod = pod;
+  }
+  // The driver declaration, without the office's own sign-off (section E).
+  if (a.decl && typeof a.decl === 'object') {
+    const { e: _office, ...rest } = a.decl as Record<string, unknown>;
+    // The driver's own signature stays on the server too; phones only need to know it was signed.
+    const d = rest.d as Record<string, unknown> | undefined;
+    out.decl = d && d.sig ? { ...rest, d: { ...d, sig: undefined, signed: true } } : rest;
   }
   return out as Doc;
 }
@@ -340,6 +347,7 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     const newSig = typeof sig === 'string' && sig.startsWith('data:image/') && sig.length < 400000 ? sig : had.sig;
     next.pod = { ...had, ...rest, ...(newSig ? { sig: newSig } : {}) };
   }
+  if (sent.decl && typeof sent.decl === 'object') next.decl = mergeDriverDecl(cur.decl, sent.decl as Record<string, unknown>);
   // History: keep the office's list and add what the phone appended (at most a few lines a save).
   const had = Array.isArray(cur.history) ? cur.history : [];
   const got = Array.isArray(sent.history) ? sent.history : [];
@@ -351,13 +359,64 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
   return next;
 }
 
+// The driver declaration: the driver fills in sections A to D. Section E is the office's sign-off, so it is never taken from a phone.
+function mergeDriverDecl(cur: unknown, sent: Record<string, unknown>) {
+  const out: Record<string, unknown> = { ...(cur && typeof cur === 'object' ? (cur as Record<string, unknown>) : {}) };
+  const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+  const clean = (o: Record<string, unknown>, max: number) => {
+    const r: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(o).slice(0, 20)) {
+      if (typeof v === 'string') r[k.slice(0, 20)] = v.slice(0, max);
+      else if (typeof v === 'number' && Number.isFinite(v)) r[k.slice(0, 20)] = v;
+    }
+    return r;
+  };
+  const a = obj(sent.a), b = obj(sent.b), c = obj(sent.c), d = obj(sent.d);
+  if (a) out.a = clean(a, 120);
+  if (b) out.b = clean(b, 10);
+  if (typeof sent.at === 'number' && Number.isFinite(sent.at)) out.at = sent.at;
+  if (c) out.c = clean(c, 10);
+  if (d) {
+    const had = (out.d as Record<string, unknown> | undefined)?.sig;
+    const sig = typeof d.sig === 'string' && d.sig.startsWith('data:image/') && d.sig.length < 400000 ? d.sig : typeof had === 'string' ? had : undefined;
+    out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
+  }
+  return out;
+}
+
 // A driver finishing the site induction: add (or replace) only their own driver record.
 export function addInductedDriver(lists: Record<string, unknown> | null, rec: Record<string, unknown>) {
   const lic = str(rec.lic, 30);
   const name = str(rec.name, 80);
   if (!lic || !name) return null;
-  const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: str(rec.carrier, 80) ?? '', inducted: Date.now(), site: str(rec.site, 120) ?? '' };
   const base = lists ?? { carriers: [], suppliers: [] };
-  const drivers = Array.isArray(base.drivers) ? (base.drivers as { lic?: string }[]) : [];
-  return { ...base, drivers: [...drivers.filter((d) => d.lic !== lic), clean] };
+  const drivers = Array.isArray(base.drivers) ? (base.drivers as { lic?: string; ind?: string }[]) : [];
+  const had = drivers.find((d) => d.lic === lic);
+  // A driver doing the induction again keeps their induction number.
+  const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: str(rec.carrier, 80) ?? '', inducted: Date.now(), site: str(rec.site, 120) ?? '', ...(had?.ind ? { ind: had.ind } : {}) };
+  return { ...base, drivers: numberInductions([...drivers.filter((d) => d.lic !== lic), clean]).drivers };
+}
+
+// Every inducted driver gets an induction number (IND-0001, IND-0002, ...), in the order they were inducted.
+// Numbers are never reused or changed once given.
+export function numberInductions<T extends Record<string, unknown>>(drivers: T[]) {
+  let top = 0;
+  for (const d of drivers) {
+    const m = /^IND-(\d+)$/.exec(String(d.ind ?? ''));
+    if (m) top = Math.max(top, Number(m[1]));
+  }
+  const missing = drivers.filter((d) => !d.ind).sort((a, b) => Number(a.inducted ?? 0) - Number(b.inducted ?? 0));
+  if (!missing.length) return { drivers, changed: false };
+  const give = new Map(missing.map((d) => [d, 'IND-' + String(++top).padStart(4, '0')]));
+  return { drivers: drivers.map((d) => (give.has(d) ? { ...d, ind: give.get(d) } : d)), changed: true };
+}
+
+// Give numbers to drivers inducted before induction numbers existed. Saves only when something changed.
+export async function ensureInductionNumbers(store: Store, lists: Record<string, unknown> | null) {
+  if (!lists || !Array.isArray(lists.drivers)) return lists;
+  const r = numberInductions(lists.drivers as Record<string, unknown>[]);
+  if (!r.changed) return lists;
+  const next = { ...lists, drivers: r.drivers };
+  await store.put('settings', 'docklists', { ...next, id: 'docklists' });
+  return next;
 }

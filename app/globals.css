@@ -205,6 +205,10 @@ a.hbtn { flex-shrink: 0; display: inline-flex; align-items: center; text-decorat
 .dots { display: flex; justify-content: center; gap: 16px; margin: 8px 0; }
 .dots i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--accent); }
 .dots i.on { background: var(--accent); }
+.packer { display: grid; gap: 12px; max-width: 360px; margin: 0 auto; }
+.packer input { height: 84px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); color: inherit; font-size: 44px; font-weight: 900; letter-spacing: 0.2em; text-align: center; text-transform: uppercase; }
+.packer button { height: 72px; border-radius: 14px; border: 2px solid var(--accent); background: var(--accent); color: var(--accent-ink); font-size: 22px; font-weight: 900; }
+.packer .err { min-height: 1.2em; margin: 0; }
 .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 360px; margin: 0 auto; }
 .pad button { height: 76px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); font-size: 28px; font-weight: 900; }
 .pad .ok { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 18px; }

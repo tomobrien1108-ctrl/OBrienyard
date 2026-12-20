@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { addInductedDriver, dockStore, driverMatch, driverVisible, driverWindow, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
+import { addInductedDriver, dockStore, driverMatch, driverVisible, driverWindow, ensureInductionNumbers, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +14,7 @@ export async function GET(req: Request) {
     const store = dockStore();
     const w = driverWindow();
     const d = await store.window(w.from, w.to);
+    d.lists = await ensureInductionNumbers(store, d.lists);
     const open = d.appts.filter((a) => driverVisible(a) && !['Cancelled', 'No-show'].includes(String(a.status)));
     const ids = new Set((u.get('ids') ?? '').split(',').filter(isDocId).slice(0, 10));
     const out = open.filter((a) => ids.has(a.id));

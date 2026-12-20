@@ -88,14 +88,14 @@ class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
 
   async listStaff() {
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret').eq('active', true).order('name');
+    const { data, error } = await this.db.from('staff').select('id,name,packer_id,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret').eq('active', true).order('name');
     if (error) throw error;
     return (data ?? []).map(noHash);
   }
 
   async getStaff(id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const { data, error } = await this.db.from('staff').select('id,name,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret').eq('id', id).eq('active', true).maybeSingle();
+    const { data, error } = await this.db.from('staff').select('id,name,packer_id,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret').eq('id', id).eq('active', true).maybeSingle();
     if (error) throw error;
     return data ? noHash(data) : null;
   }
@@ -114,6 +114,7 @@ class SupabaseStore implements Store {
       if (!login.email) row.password_hash = null;
     }
     if (login?.password) row.password_hash = await bcrypt.hash(login.password, 10);
+    if (login && 'packerId' in login) row.packer_id = login.packerId || null;
     if (login?.dockRole) row.dock_role = login.dockRole;
     if (login?.yardAccess !== undefined) row.yard_access = login.yardAccess;
     if (login?.portalAccess !== undefined) row.portal_access = login.portalAccess;
@@ -299,7 +300,7 @@ class MemoryStore implements Store {
   }
 
   async listStaff() {
-    return demoStaff.filter((s) => s.active !== false).map(({ id, name, can_move, is_admin, email, password, dock_role, yard_access, portal_access }) => ({ id, name, can_move, is_admin, email: email ?? null, has_password: !!(email && password), has_totp: !!this.totp.get(id)?.secret, dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
+    return demoStaff.filter((s) => s.active !== false).map(({ id, name, packer_id, can_move, is_admin, email, password, dock_role, yard_access, portal_access }) => ({ id, name, packer_id: packer_id ?? null, can_move, is_admin, email: email ?? null, has_password: !!(email && password), has_totp: !!this.totp.get(id)?.secret, dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
   }
 
   async getStaff(id: string) {
@@ -317,6 +318,7 @@ class MemoryStore implements Store {
       if (!login.email) s.password = null;
     }
     if (login?.password) s.password = login.password;
+    if (login && 'packerId' in login) s.packer_id = login.packerId || null;
     if (login?.dockRole) s.dock_role = login.dockRole;
     if (login?.yardAccess !== undefined) s.yard_access = login.yardAccess;
     if (login?.portalAccess !== undefined) s.portal_access = login.portalAccess;
