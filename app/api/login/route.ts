@@ -1,8 +1,10 @@
 import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
-import { createSession, isRegisteredDevice, registerDevice } from '@/lib/session';
-import { dockRoleOf, yardOK } from '@/lib/roles';
+import { clearSession, createSession, isRegisteredDevice, registerDevice } from '@/lib/session';
+import { dockRoleOf, pinAllowed, yardOK } from '@/lib/roles';
+import { checkCode, newSecret, otpauthUrl } from '@/lib/totp';
+import QRCode from 'qrcode';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +13,7 @@ export const dynamic = 'force-dynamic';
 // - name + PIN, only on a registered yard tablet (or anywhere until the first email sign in is set up)
 export async function POST(req: Request) {
   try {
-    const body = (await req.json().catch(() => null)) as { staffId?: string; pin?: string; email?: string; password?: string; tablet?: boolean } | null;
+    const body = (await req.json().catch(() => null)) as { staffId?: string; pin?: string; email?: string; password?: string; tablet?: boolean; code?: string } | null;
     const store = getStore();
 
     if (body?.email !== undefined) {
@@ -23,20 +25,53 @@ export async function POST(req: Request) {
         const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong email or password.';
         return NextResponse.json({ error: msg }, { status: 401 });
       }
-      if (body.tablet && !r.staff.is_admin) return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
+      // Super users also need the 6-digit code from their authenticator app. The first time, they get a QR code to scan.
+      if (r.staff.is_admin) {
+        const t = await store.getTotp(r.staff.id);
+        const code = String(body.code ?? '').replace(/\s/g, '');
+        const secret = t.secret ?? t.pending;
+        if (!code || !secret) {
+          if (t.secret) return NextResponse.json({ needCode: true });
+          const pending = t.pending ?? newSecret();
+          if (!t.pending) await store.setTotp(r.staff.id, { pending });
+          const url = otpauthUrl(pending, email);
+          return NextResponse.json({ needCode: true, setup: { qr: await QRCode.toDataURL(url, { margin: 1, width: 220 }), key: pending.replace(/(.{4})/g, '$1 ').trim() } });
+        }
+        if (!checkCode(secret, code)) {
+          const f = await store.noteFail(r.staff.id);
+          return NextResponse.json({ error: f === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'That code is wrong or has expired. Try the newest code.', needCode: true }, { status: 401 });
+        }
+        await store.codeOk(r.staff.id);
+        if (!t.secret) await store.setTotp(r.staff.id, { secret: t.pending, pending: null });
+      }
+      // A Forklift view account with a password is a yard tablet login: signing in with it sets this device up as a
+      // yard tablet, so forklift operators then sign in here with their name and PIN.
+      const tabletLogin = dockRoleOf(r.staff) === 'forklift';
+      if (body.tablet && !r.staff.is_admin && !tabletLogin) return NextResponse.json({ error: 'Only a manager or the yard tablet login can set up a yard tablet.' }, { status: 403 });
+      // Setting up a yard tablet doesn't leave anyone signed in on it: the tablet goes straight to the name + PIN screen.
+      if (body.tablet || tabletLogin) {
+        await registerDevice(r.staff.name);
+        await clearSession();
+        return NextResponse.json({ tablet: true });
+      }
       await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
-      if (body.tablet) await registerDevice(r.staff.name);
       return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
     }
 
     if (!body?.staffId || !/^\d{4}$/.test(body.pin ?? '')) return NextResponse.json({ error: 'Enter your 4-digit PIN' }, { status: 400 });
     if (!(await isRegisteredDevice()) && (await store.hasEmailLogins()))
       return NextResponse.json({ error: 'This device is not a yard tablet. Sign in with your email and password.' }, { status: 403 });
+    // Name + PIN is only for Forklift view users (once email sign in is set up). Everyone else uses email and password.
+    const who = await store.getStaff(body.staffId);
+    if (who && !pinAllowed(who, await store.hasEmailLogins())) return NextResponse.json({ error: 'Sign in with your email and password.' }, { status: 403 });
     const r = await store.checkPin(body.staffId, body.pin!);
     if (!r.ok) {
       const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong PIN. Try again.';
       return NextResponse.json({ error: msg }, { status: 401 });
     }
+    // Yard tablets are for forklift operators only once email sign in is on; office staff use their email there.
+    if (dockRoleOf(r.staff) !== 'forklift' && (await isRegisteredDevice()) && ((await store.hasEmailLogins()) || (await store.listStaff()).some((p) => !!p.email)))
+      return NextResponse.json({ error: 'This tablet is for forklift operators. Use Office sign in with your email and password.' }, { status: 403 });
     await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
     return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
   } catch (e) {
