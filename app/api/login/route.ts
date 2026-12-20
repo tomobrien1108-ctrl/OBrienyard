@@ -1,7 +1,7 @@
 import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
-import { createSession, isRegisteredDevice, registerDevice } from '@/lib/session';
+import { clearSession, createSession, isRegisteredDevice, registerDevice } from '@/lib/session';
 import { dockRoleOf, yardOK } from '@/lib/roles';
 import { track } from '@/lib/security';
 
@@ -30,10 +30,15 @@ export async function POST(req: Request) {
         await track({ kind: 'access-refused', staffId: r.staff.id, name: r.staff.name, role: dockRoleOf(r.staff), detail: 'Tried to set up a yard tablet' });
         return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
       }
+      // Setting up a yard tablet doesn't leave the manager signed in on it: the tablet goes straight to the name + PIN screen.
+      if (body.tablet) {
+        await registerDevice(r.staff.name);
+        await clearSession();
+        await track({ kind: 'tablet-registered', staffId: r.staff.id, name: r.staff.name, tablet: true, detail: `${r.staff.name} signed in with email + password and set up a new yard tablet` });
+        return NextResponse.json({ tablet: true });
+      }
       await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
-      if (body.tablet) await registerDevice(r.staff.name);
-      await track({ kind: 'login-ok', staffId: r.staff.id, name: r.staff.name, admin: r.staff.is_admin, tablet: !!body.tablet, detail: body.tablet ? 'Email + password, and set up this device as a yard tablet' : 'Email + password' });
-      if (body.tablet) await track({ kind: 'tablet-registered', staffId: r.staff.id, name: r.staff.name, detail: `${r.staff.name} set up a new yard tablet` });
+      await track({ kind: 'login-ok', staffId: r.staff.id, name: r.staff.name, admin: r.staff.is_admin, detail: 'Email + password' });
       return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
     }
 

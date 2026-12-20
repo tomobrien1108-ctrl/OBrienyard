@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { forgetDevice, getSession, isRegisteredDevice, registerDevice } from '@/lib/session';
+import { clearSession, forgetDevice, getSession, isRegisteredDevice, registerDevice } from '@/lib/session';
 import { track } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,9 @@ export async function POST() {
   }
   await registerDevice(s.name);
   await track({ kind: 'tablet-registered', staffId: s.sub, name: s.name, detail: `${s.name} set up a new yard tablet` });
-  return NextResponse.json({ tablet: true });
+  // Sign the manager out so the tablet isn't left signed in as them; staff then pick their own name.
+  await clearSession();
+  return NextResponse.json({ tablet: true, signedOut: true });
 }
 
 // A manager stops this device being a yard tablet (it will need email + password again).
