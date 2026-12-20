@@ -69,7 +69,8 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
       } else if (!r.ok) {
         setErr(d.error || `Could not sign in (code ${r.status})`);
         setPassword('');
-      } else onIn(d);
+      } else if (d.tablet) window.location.reload();
+      else onIn(d);
     } catch {
       setErr("Couldn't reach the server. Check the signal or wifi and try again.");
     } finally {
@@ -225,7 +226,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
             {!needCode && !onTablet && (
               <label className="wl-check">
                 <input type="checkbox" checked={tablet} onChange={(e) => setTablet(e.target.checked)} />
-                Keep this as a yard tablet (Super users). After this, forklift operators sign in here with their name and PIN.
+                Make this a yard tablet (Super users). You won't stay signed in: forklift operators then sign in here with their name and PIN.
               </label>
             )}
             {onTablet && !needCode && (

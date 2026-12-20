@@ -1,7 +1,7 @@
 import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
-import { createSession, isRegisteredDevice, registerDevice } from '@/lib/session';
+import { clearSession, createSession, isRegisteredDevice, registerDevice } from '@/lib/session';
 import { dockRoleOf, pinAllowed, yardOK } from '@/lib/roles';
 import { checkCode, newSecret, otpauthUrl } from '@/lib/totp';
 import QRCode from 'qrcode';
@@ -45,8 +45,13 @@ export async function POST(req: Request) {
         if (!t.secret) await store.setTotp(r.staff.id, { secret: t.pending, pending: null });
       }
       if (body.tablet && !r.staff.is_admin) return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
+      // Setting up a yard tablet doesn't leave the manager signed in on it: the tablet goes straight to the name + PIN screen.
+      if (body.tablet) {
+        await registerDevice(r.staff.name);
+        await clearSession();
+        return NextResponse.json({ tablet: true });
+      }
       await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
-      if (body.tablet) await registerDevice(r.staff.name);
       return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
     }
 
