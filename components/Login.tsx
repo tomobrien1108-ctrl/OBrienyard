@@ -31,6 +31,8 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [tablet, setTablet] = useState(false);
+  // On a yard tablet only forklift operators are listed; office staff tap "Office sign in" for email + password.
+  const [forkliftOnly, setForkliftOnly] = useState(false);
 
   useEffect(() => {
     fetch('/api/staff', { cache: 'no-store' })
@@ -41,6 +43,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
         setDemo(d.demo);
         setNeedsSetup(!!d.needsSetup);
         setMode(d.mode === 'email' ? 'email' : 'pin');
+        setForkliftOnly(!!d.forkliftOnly);
       })
       .catch(() => setOffline(true));
     // (a server error comes back as JSON with an error message, shown above the names)
@@ -138,7 +141,12 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
                   </button>
                 ))}
               </div>
-              {staff && staff.length === 0 && <p className="lp">No staff set up yet.</p>}
+              {staff && staff.length === 0 && <p className="lp">{forkliftOnly ? 'No forklift operators set up yet.' : 'No staff set up yet.'}</p>}
+              {forkliftOnly && (
+                <button className="linkbtn" onClick={() => { setMode('email'); setErr(''); }}>
+                  Office sign in
+                </button>
+              )}
             </>
           ) : (
             <>
@@ -183,10 +191,15 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
             <input className="wl-in" aria-label="Password" placeholder="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setErr(''); }} />
             <button className="wl-btn" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign In'}</button>
             {err && <p className="err" role="alert">{err}</p>}
-            <label className="wl-check">
+            {forkliftOnly && (
+              <button type="button" className="linkbtn" onClick={() => { setMode('pin'); setErr(''); }}>
+                Back to forklift sign in
+              </button>
+            )}
+            {!forkliftOnly && <label className="wl-check">
               <input type="checkbox" checked={tablet} onChange={(e) => setTablet(e.target.checked)} />
               Make this a yard tablet (managers). You won't stay signed in: staff then sign in here with their name and PIN.
-            </label>
+            </label>}
           </form>
         ) : (
           <form
