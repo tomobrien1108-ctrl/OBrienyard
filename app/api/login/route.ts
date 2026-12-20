@@ -1,7 +1,7 @@
 import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
-import { createSession, isRegisteredDevice, registerDevice } from '@/lib/session';
+import { createSession, currentDevice, registerDevice, tabletUsed } from '@/lib/session';
 import { dockRoleOf, yardOK } from '@/lib/roles';
 
 export const dynamic = 'force-dynamic';
@@ -25,19 +25,22 @@ export async function POST(req: Request) {
       }
       if (body.tablet && !r.staff.is_admin) return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
       await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
-      if (body.tablet) await registerDevice(r.staff.name);
+      if (body.tablet) await registerDevice(r.staff.name, req.headers.get('user-agent') ?? '');
       return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
     }
 
     if (!body?.staffId || !/^\d{4}$/.test(body.pin ?? '')) return NextResponse.json({ error: 'Enter your 4-digit PIN' }, { status: 400 });
-    if (!(await isRegisteredDevice()) && (await store.hasEmailLogins()))
+    const dev = await currentDevice();
+    if (!dev && (await store.hasEmailLogins()))
       return NextResponse.json({ error: 'This device is not a yard tablet. Sign in with your email and password.' }, { status: 403 });
     const r = await store.checkPin(body.staffId, body.pin!);
     if (!r.ok) {
       const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong PIN. Try again.';
       return NextResponse.json({ error: msg }, { status: 401 });
     }
-    await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
+    // Tied to this tablet: unregistering it signs this person out too.
+    await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin }, dev);
+    if (dev) await tabletUsed(dev, r.staff.name).catch(() => {});
     return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
   } catch (e) {
     return serverError('sign-in', e);

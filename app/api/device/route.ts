@@ -1,25 +1,50 @@
 import { NextResponse } from 'next/server';
-import { forgetDevice, getSession, isRegisteredDevice, registerDevice } from '@/lib/session';
+import { serverError } from '@/lib/api-error';
+import { currentDevice, forgetDevice, getSession, registerDevice, tablets, unregisterTablet } from '@/lib/session';
+import { getStore } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
 
-// Is this device a registered yard tablet (name + PIN sign in)?
-export async function GET() {
-  return NextResponse.json({ tablet: await isRegisteredDevice() });
+// Super users / managers only, read fresh.
+async function isSuper() {
+  const s = await getSession();
+  return s && (await getStore().getStaff(s.sub))?.is_admin ? s : null;
+}
+
+// Is this device a registered yard tablet (name + PIN sign in)? ?list=1 (Super users): every registered tablet.
+export async function GET(req: Request) {
+  try {
+    const me = await currentDevice();
+    if (!new URL(req.url).searchParams.get('list')) return NextResponse.json({ tablet: !!me });
+    if (!(await isSuper())) return NextResponse.json({ error: 'Only a Super user can see the tablets.' }, { status: 403 });
+    const v = await tablets(true);
+    return NextResponse.json({ tablet: !!me, tablets: v.list.map((t) => ({ ...t, current: t.id === me })), legacyOff: !!v.legacyOff }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (e) {
+    return serverError('tablets', e);
+  }
 }
 
 // A manager makes this device a yard tablet.
-export async function POST() {
-  const s = await getSession();
-  if (!s?.isAdmin) return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
-  await registerDevice(s.name);
+export async function POST(req: Request) {
+  const s = await isSuper();
+  if (!s) return NextResponse.json({ error: 'Only a manager can set up a yard tablet.' }, { status: 403 });
+  await registerDevice(s.name, req.headers.get('user-agent') ?? '');
   return NextResponse.json({ tablet: true });
 }
 
-// A manager stops this device being a yard tablet (it will need email + password again).
-export async function DELETE() {
-  const s = await getSession();
-  if (!s?.isAdmin) return NextResponse.json({ error: 'Only a manager can change this.' }, { status: 403 });
-  await forgetDevice();
-  return NextResponse.json({ tablet: false });
+// Stop a device being a yard tablet. No id: this device. ?id=<tablet>: a lost or stolen one, from any computer.
+// ?all=1: every tablet (each then needs a manager's email sign in again to be set up).
+// Its PINs stop working and anyone signed in on it is signed out within a few seconds.
+export async function DELETE(req: Request) {
+  if (!(await isSuper())) return NextResponse.json({ error: 'Only a manager can change this.' }, { status: 403 });
+  try {
+    const u = new URL(req.url).searchParams;
+    const id = u.get('id');
+    if (u.get('all') === '1') await unregisterTablet('all');
+    else if (id) await unregisterTablet(id);
+    else await forgetDevice();
+    return NextResponse.json({ tablet: !!(await currentDevice()) });
+  } catch (e) {
+    return serverError('tablets', e);
+  }
 }
