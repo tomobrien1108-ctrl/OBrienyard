@@ -18,6 +18,8 @@ alter table staff add column if not exists is_admin boolean not null default fal
 alter table staff add column if not exists email text;
 alter table staff add column if not exists password_hash text;
 create unique index if not exists staff_email_idx on staff (lower(email)) where email is not null and active;
+-- Packer ID: the code forklift operators type on the yard tablets (matches dotwms). Empty = initials rule.
+alter table staff add column if not exists packer_id text;
 -- Dock bookings app access: 'view', 'booker', 'forklift' (Forklift view) or 'supervisor'. Managers (is_admin) are Super users. Empty = supervisor.
 alter table staff add column if not exists dock_role text;
 -- Which other apps they can open. People added from the dock app's Users page (dock_role set) start with neither;
