@@ -25,8 +25,8 @@ export async function POST(req: Request) {
         const msg = r.error === 'locked' ? 'Too many tries. Wait 5 minutes and try again.' : 'Wrong email or password.';
         return NextResponse.json({ error: msg }, { status: 401 });
       }
-      // Super users also need the 6-digit code from their authenticator app. The first time, they get a QR code to scan.
-      if (r.staff.is_admin) {
+      // Authenticator-app codes for super users are off unless LOGIN_APP_CODE=on is set in Vercel.
+      if (r.staff.is_admin && process.env.LOGIN_APP_CODE === 'on') {
         const t = await store.getTotp(r.staff.id);
         const code = String(body.code ?? '').replace(/\s/g, '');
         const secret = t.secret ?? t.pending;
