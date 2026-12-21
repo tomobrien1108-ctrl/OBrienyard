@@ -1,8 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  // The Gmail inbox reader (IMAP) runs as plain Node packages, not bundled.
-  serverExternalPackages: ['imapflow', 'mailparser'],
+  // The Gmail inbox reader (IMAP) and sender (SMTP) run as plain Node packages, not bundled.
+  serverExternalPackages: ['imapflow', 'mailparser', 'nodemailer'],
   // The Dock bookings app is one static page (public/dock/app.html). /checkin is the drivers' phone page.
   async rewrites() {
     return [

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { dockStore, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
-import { gmailMessages, hasGmail, isGmail } from './gmail';
+import { gmailMessages, gmailSender, hasGmail, isGmail } from './gmail';
 import { todayISO } from './days';
 import type { Store } from './store';
 
@@ -13,7 +13,7 @@ import type { Store } from './store';
 // A Gmail address is read over IMAP with an app password (lib/gmail.ts). Any other address is read through
 // Microsoft Graph: IT grants the board's Microsoft app Mail.Read, limited to that one mailbox.
 
-export type MailSettings = { mailbox: string; subject?: string; from?: string; on: boolean };
+export type MailSettings = { mailbox: string; subject?: string; from?: string; on: boolean; sendTo?: string }; // sendTo: who emailed PDFs go to unless changed
 export type MailStatus = {
   lastTry?: string;
   lastOk?: string;
@@ -410,6 +410,16 @@ async function readSheets(mailbox: string, id: string) {
   const r = (await graphGet(`users/${encodeURIComponent(mailbox)}/messages/${encodeURIComponent(id)}/attachments`)) as { value?: { name?: string; contentBytes?: string; size?: number }[] };
   return (r.value ?? []).filter((a) => a.contentBytes && /\.(xls|xlsx|csv)$/i.test(a.name ?? '') && (a.size ?? 0) < 5e6).map((a) => Buffer.from(a.contentBytes!, 'base64'));
 }
+
+// "a@x.com, b@y.com; c@z.com" -> list, or null if any doesn't look like an address. At most 10.
+export function addresses(s: string): string[] | null {
+  const list = [...new Set(s.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+  if (list.length > 10 || list.some((x) => !/^[^@\s<>"]+@[^@\s<>"]+\.[a-z]{2,}$/.test(x))) return null;
+  return list;
+}
+
+// The Gmail address PDFs are emailed from, or '' if sending isn't set up.
+export const canSend = (mailbox: string) => (hasGmail() ? gmailSender(mailbox) : '');
 
 // How this mailbox is read, and whether that's set up.
 export const mailReader = (mailbox: string) => (isGmail(mailbox) ? { kind: 'gmail' as const, ready: hasGmail() } : { kind: 'microsoft' as const, ready: hasGraph() });
