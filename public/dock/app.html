@@ -1495,6 +1495,17 @@ setInterval(()=>{const r=route();if(['timeline','forklift','bookings'].includes(
  addEventListener('keydown',e=>{if(e.key==='Escape'&&!m.hidden){shut();b.focus()}});
  addEventListener('resize',shut);addEventListener('scroll',()=>{if(!m.hidden)place()},true);
 })();
+/* ---------- stay on the latest version: a tablet or office PC left open keeps running the old app until reloaded ---------- */
+(()=>{const files=['/dock/app.html','/dock/shim.js'];let base=null,last=Date.now(),ready=false;
+ const sig=async()=>{const r=await Promise.all(files.map(f=>fetch(f,{cache:'no-store'}).then(x=>x.ok?x.text():'')));return r.map(t=>t.length+':'+[...t].reduce((h,c)=>(h*31+c.charCodeAt(0))|0,0)).join('|')};
+ ['pointerdown','keydown','input'].forEach(e=>addEventListener(e,()=>{last=Date.now()},true));
+ // Safe to reload: nobody has touched the screen for 2 minutes, no dialog is open and no signature is half drawn.
+ const busy=()=>{const id=S.fk&&S.fk.job;if(id){const D=(S.fd||{})[id];if(D&&(Object.keys(D).some(k=>k!=='items')||Object.keys(D.items||{}).length))return true;if(Object.entries(S.sigs||{}).some(([k,v])=>v&&k.endsWith(id)))return true}return !!(S.edit||(S.dv&&S.dv.f))};
+ const idle=()=>Date.now()-last>120000&&!(document.getElementById('dlg')&&document.getElementById('dlg').open)&&!busy();
+ const bar=()=>{if(document.getElementById('updbar'))return;const b=document.createElement('button');b.id='updbar';b.textContent='A new version is ready. Tap to update.';b.style.cssText='position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:99;background:#2a7de1;color:#fff;border:0;border-radius:999px;padding:10px 18px;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.25)';b.onclick=()=>location.reload();document.body.appendChild(b)};
+ const check=async()=>{try{const v=await sig();if(base===null){base=v;return}if(v!==base)ready=true}catch(e){}if(ready){if(idle())location.reload();else bar()}};
+ setTimeout(check,5000);setInterval(check,60000)})();
+
 }
 
 </script>
