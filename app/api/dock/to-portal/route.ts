@@ -25,6 +25,7 @@ export async function POST(req: Request) {
   try {
     // Same roles as changing a booking: not View only, and not Forklift view (it only works its own trucks).
     const p = await getStore().getStaff(s.sub);
+    if (p) s.name = p.name;
     const role = p ? dockRoleOf(p) : null;
     if (!role) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
     if (role === 'view' || role === 'forklift' || !portalOK(p!)) return bad("Your sign in can't send bookings to the driver portal.", 403);
