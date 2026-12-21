@@ -806,7 +806,7 @@ function shrink(file,max){return new Promise((ok,no)=>{const im=new Image();im.o
 
 /* ---------- forklift job flow ---------- */
 const CHK={in:[['seal','Seal intact on arrival'],['secure','Load secure, no shifting in transit'],['damage','No visible damage to product or pallets'],['match','Product and quantity match the PO'],['pallets','Pallets in good condition and the right type'],['labels','Labels and barcodes readable'],['temp','Temperature OK (chilled or frozen only)'],['trailer','Trailer clean, dry and pest free']],
- out:[['pick','Product and quantity match the pick slip'],['v8','8. No damaged stock has been loaded into the vehicle?','yn'],['restrain','Load restrained (straps, gates or bars)'],['weight','Weight spread evenly, within axle limits'],['v9','9. Have security seals been applied to the truck or trailer? If yes, list the seal numbers below','yn'],['paperwork','Paperwork handed to the driver']]};
+ out:[['pick','Product and quantity match the pick slip'],['v8','No damaged stock has been loaded into the vehicle?','yn'],['restrain','Load restrained (straps, gates or bars)'],['weight','Weight spread evenly, within axle limits'],['v9','Have security seals been applied to the truck or trailer? If yes, list the seal numbers below','yn'],['paperwork','Paperwork handed to the driver']]};
 const kind=j=>j.task==='Load'?'out':'in';
 const fd=id=>S.fd[id]||(S.fd[id]={items:{}});
 const fkDone=j=>{const s=j.steps||{};return !!(s.loaded&&(!j.fk||j.fk.sheetAt))};
@@ -871,7 +871,7 @@ const needSeal=j=>/martin\s*brower/i.test([j.supplier,j.carrier,j.ref,j.notes].j
 function vciForm(j){const D=fd(j.id);const T=D.tc||(D.tc={items:{},c:{},act:[]});const v=(k,dflt)=>esc(T[k]??dflt??'');
  const inp=(k,label,dflt,extra='')=>`<label>${label}<input data-tc="${k}" value="${v(k,dflt)}" ${extra}></label>`;
  const nos=VCIPRE.filter(n=>T.items[n]==='No');
- return`<div class="panel" style="display:grid;gap:14px"><div><h3>Vehicle &amp; container inspection checklist</h3><p class="note" style="margin:4px 0 0">Check the truck or trailer before loading, with the driver present. <b>Truck / trailers must not be loaded until all requirements are met.</b> Questions 8 and 9 (damaged stock and seals) and the driver's signature are on the check sheet after loading.</p></div>
+ return`<div class="panel" style="display:grid;gap:14px"><div><h3>Vehicle &amp; container inspection checklist</h3><p class="note" style="margin:4px 0 0">Check the truck or trailer before loading, with the driver present. <b>Truck / trailers must not be loaded until all requirements are met.</b> The damaged stock and seal questions and the driver's signature are on the check sheet after loading.</p></div>
  <h3 class="tch">Vehicle inspection</h3>
  <div class="fs" style="margin:0">${inp('site','DC / manufacturing site / brewery',SITE())}${inp('dt','Date',nowDT(),'type="datetime-local"')}${inp('ref','Shipment number',j.ref||String(j.no))}${inp('carrier','Transport company',j.carrier)}${inp('trailerNo','Truck / trailer no.',j.trailer||j.rego)}${inp('driver','Transport driver',j.driver)}</div>
  <h3 class="tch">Answer Yes or No</h3>
