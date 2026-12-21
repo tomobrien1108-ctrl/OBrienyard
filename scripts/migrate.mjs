@@ -20,6 +20,30 @@ await client.connect();
 try {
   await client.query(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
   console.log('migrate: database is up to date');
+  await scheduleMailCheck();
 } finally {
   await client.end();
+}
+
+// Production only: a Supabase timer (pg_cron + pg_net) calls /api/dock/mail/cron every 5 minutes, so warehouse
+// emails are booked even when nobody has the dock app open. The secret it sends lives in the settings table.
+// Any failure here is logged and the build carries on (the app still checks while it's open).
+async function scheduleMailCheck() {
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  if (process.env.VERCEL_ENV !== 'production' || !host) return;
+  try {
+    const { randomBytes } = await import('node:crypto');
+    await client.query("insert into settings (key, value) values ('cron_secret', to_jsonb($1::text)) on conflict (key) do nothing", [randomBytes(24).toString('hex')]);
+    const secret = (await client.query("select value #>> '{}' as s from settings where key = 'cron_secret'")).rows[0].s;
+    await client.query('create extension if not exists pg_cron with schema pg_catalog');
+    await client.query('create extension if not exists pg_net with schema extensions');
+    const call = `select net.http_get(url := ${lit(`https://${host}/api/dock/mail/cron`)}, headers := jsonb_build_object('Authorization', ${lit('Bearer ' + secret)}), timeout_milliseconds := 60000)`;
+    await client.query("select cron.schedule('dock-mail-check', '*/5 * * * *', $1)", [call]);
+    console.log(`migrate: inbox check every 5 minutes -> https://${host}/api/dock/mail/cron`);
+  } catch (e) {
+    console.log('migrate: could not set up the 5-minute inbox check:', e instanceof Error ? e.message : e);
+  }
+}
+function lit(s) {
+  return "'" + String(s).replace(/'/g, "''") + "'";
 }
