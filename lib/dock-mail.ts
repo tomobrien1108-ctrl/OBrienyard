@@ -20,7 +20,7 @@ export type MailStatus = {
   ok?: boolean;
   error?: string;
   seenUpTo?: string; // received time of the newest email already read
-  recent?: { t: string; subject: string; result: string; booking?: number }[];
+  recent?: { t: string; subject: string; result: string; booking?: number; k?: string }[];
   done?: string[]; // emails already read (so the one at the boundary isn't read twice)
 };
 
@@ -318,7 +318,8 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
   const subject = m.subject ?? '';
   const store = dockStore();
   const id = idFor((m.internetMessageId || m.id) + (many ? '|' + p.ref : ''));
-  if (await store.get('appts', id)) return { result: 'already booked' };
+  const had = await store.get('appts', id);
+  if (had) return { result: 'already booked', booking: Number(had.no) || undefined };
   const { appts, docks, lists } = await store.all();
   const now = Date.now();
   const from = m.from?.emailAddress?.address ?? '';
@@ -396,13 +397,12 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
 
 // ---------------- Reading the mailbox ----------------
 
-function wanted(m: Mail, s: MailSettings) {
-  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject))) return false;
-  if (s.from) {
-    const f = (m.from?.emailAddress?.address ?? '').toLowerCase();
-    if (!s.from.toLowerCase().split(/[,;\s]+/).filter(Boolean).some((x) => f === x || f.endsWith(x.startsWith('@') ? x : '@' + x))) return false;
-  }
-  return true;
+// Why an email is left alone ('' = book it).
+function skipReason(m: Mail, s: MailSettings) {
+  const f = (m.from?.emailAddress?.address ?? '').toLowerCase();
+  if (s.from && !s.from.toLowerCase().split(/[,;\s]+/).filter(Boolean).some((x) => f === x || f.endsWith(x.startsWith('@') ? x : '@' + x))) return `skipped: sent by ${f || 'unknown'}, not ${s.from} (clear "Only emails from" to read it)`;
+  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject))) return `skipped: subject doesn't contain "${s.subject}"`;
+  return '';
 }
 
 // The spreadsheet attachments of one email, as text.
@@ -437,6 +437,13 @@ async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?:
   return r.value ?? [];
 }
 
+// Read the last `days` days of the inbox again on the next check (emails already booked are left alone).
+export async function rereadMailbox(store: Store, days = 3) {
+  const status = await getMailStatus(store);
+  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: new Date(Date.now() - days * 864e5).toISOString(), recent: (status.recent ?? []).filter((r) => !/^skipped/.test(r.result)) });
+  return checkMailbox(store, true);
+}
+
 export async function checkMailbox(store: Store, force = false): Promise<MailStatus | null> {
   const s = await getMailSettings(store);
   if (!s.on || !s.mailbox || !mailReader(s.mailbox).ready) return null;
@@ -453,14 +460,21 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
     for (const m of await inbox(s.mailbox, since)) {
       if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
       const key = m.internetMessageId || m.id;
-      if (done.has(key) || !wanted(m, s)) continue;
+      if (done.has(key)) continue;
+      const skip = skipReason(m, s);
+      if (skip) {
+        // Shown once, so the office can see why an email in the inbox didn't become a booking.
+        if (!recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: skip, k: key });
+        continue;
+      }
       done.add(key);
       try {
         const sheets = m.sheets ?? (m.hasAttachments ? await readSheets(s.mailbox, m.id) : []);
         m.sheetText = sheets.map((b) => safeText(b)).join('\n');
         if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
         for (const out of await bookFromEmail(m))
-          if (out.result !== 'already booked') recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result, booking: out.booking });
+          // "already booked" happens when two checks run at once (two screens open): still list it, once.
+          if (out.result !== 'already booked' || !recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result === 'already booked' ? 'booked' : out.result, booking: out.booking, k: key });
       } catch (e) {
         recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
       }
