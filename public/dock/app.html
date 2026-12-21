@@ -948,7 +948,8 @@ async function tcdPdf(j){const t=j.tcd;if(!t)throw new Error('No declaration on 
   ph.forEach(([lab,p],i)=>{const im=ims[i];if(!im)return;if(k&&k%2===0&&y+gh+40>PH-90)head();const bx=M+(k%2)*(gw+30);const s2=Math.min(gw/im.width,gh/im.height);x.drawImage(im,bx,y,im.width*s2,im.height*s2);font(16);x.fillText(lab+' · '+new Date(p.t).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}),bx,y+gh+8);k++;if(k%2===0)y+=gh+50})}
  const jp=[];for(const pg of pages)jp.push(await canvasJpeg(pg));return pdfFromJpegs(jp)}
 // ---- Inbound Load Declaration (O'Brien form, version 1.1) as a PDF, drawn to match the paper sheet ----
-async function ildPdf(j){const t=j.tcd;const PW=1241,PH=1754,M=70,R=PW-M;const c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle='#000';x.strokeStyle='#000';x.textBaseline='middle';
+async function ildPdf(j){const pages=await ildPages(j);const jp=[];for(const pg of pages)jp.push(await canvasJpeg(pg));return pdfFromJpegs(jp)}
+async function ildPages(j){const t=j.tcd;const PW=1241,PH=1754,M=70,R=PW-M;const c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle='#000';x.strokeStyle='#000';x.textBaseline='middle';
  const font=(s,b,i)=>x.font=`${i?'italic ':''}${b?'bold ':''}${s}px Arial, "Liberation Sans", Helvetica, sans-serif`;
  const box=(x0,y0,x1,y1,fill)=>{if(fill){x.fillStyle=fill;x.fillRect(x0,y0,x1-x0,y1-y0);x.fillStyle='#000'}x.lineWidth=1.3;x.strokeRect(x0,y0,x1-x0,y1-y0)};
  const lines=(txt,w,sz,b)=>{font(sz,b);const out=[];String(txt??'').split('\n').forEach(p=>{let cur='';p.split(' ').forEach(wd=>{const tr=cur?cur+' '+wd:wd;if(x.measureText(tr).width>w&&cur){out.push(cur);cur=wd}else cur=tr});out.push(cur)});return out};
@@ -964,8 +965,8 @@ async function ildPdf(j){const t=j.tcd;const PW=1241,PH=1754,M=70,R=PW-M;const c
  // 1. details
  let y=190;box(M,y,R,y+32,GREY);text('1. Vehicle and consignment details',M,R,y,y+32,18,true);y+=32;
  const C=[M,M+230,M+560,M+790,R];const dts=when(t.dt);
- const D1=[['Date & Time',dts,'Site / Depot',t.site],['Customer',t.customer,'Carrier',t.carrier],['Driver name',t.driver,'Trailer / Container no.',t.trailerNo],['Trailer type',t.trailerType,'Seal No. (in / out)',t.seal],['Connote / PO / Job No.',t.ref,'Movement',(t.movement==='LOAD'?'Outbound load':'Inbound unload')]];
- D1.forEach(r=>{const h=40;box(C[0],y,C[1],y+h,'#f2f2f2');box(C[1],y,C[2],y+h);box(C[2],y,C[3],y+h,'#f2f2f2');box(C[3],y,C[4],y+h);text(r[0],C[0],C[1],y,y+h,17,true);text(r[1],C[1],C[2],y,y+h,19);text(r[2],C[2],C[3],y,y+h,17,true);text(r[3],C[3],C[4],y,y+h,19);y+=h});
+ const D1=[['Date & Time',dts,'Site / Depot',t.site],['Customer',t.customer,'Carrier',t.carrier],['Driver name',t.driver,'Trailer / Container no.',t.trailerNo],['Trailer type',t.trailerType,'Seal No. (in / out)',t.seal],['Connote / PO / Job No.',t.ref,'Movement','']];
+ D1.forEach(r=>{const h=40;box(C[0],y,C[1],y+h,'#f2f2f2');box(C[1],y,C[2],y+h);box(C[2],y,C[3],y+h,'#f2f2f2');box(C[3],y,C[4],y+h);text(r[0],C[0],C[1],y,y+h,17,true);text(r[1],C[1],C[2],y,y+h,19);text(r[2],C[2],C[3],y,y+h,17,true);text(r[3],C[3],C[4],y,y+h,19);if(r[2]==='Movement'){font(18);const a='Outbound load',b='Inbound unload',xa=C[3]+14,xb=xa+x.measureText(a).width+40;x.fillText(a,xa,y+h/2);x.fillText(b,xb,y+h/2);const on=t.movement==='LOAD'?[xa,a]:[xb,b];const w=x.measureText(on[1]).width;x.save();x.lineWidth=2.2;x.beginPath();x.ellipse(on[0]+w/2,y+h/2,w/2+10,h/2-7,0,0,Math.PI*2);x.stroke();x.restore()}y+=h});
  // 2. inspection points
  y+=14;const Q=[M,M+40,M+760,M+820,M+880,R];
  box(Q[0],y,Q[1],y+34,GREY);box(Q[1],y,Q[2],y+34,GREY);box(Q[2],y,Q[3],y+34,GREY);box(Q[3],y,Q[4],y+34,GREY);box(Q[4],y,Q[5],y+34,GREY);
@@ -995,7 +996,7 @@ async function ildPdf(j){const t=j.tcd;const PW=1241,PH=1754,M=70,R=PW-M;const c
  if(ph.length){const ims=await Promise.all(ph.map(([,p])=>ld(p.url)));const gw=(PW-2*M-30)/2,gh=600;let k=0,yy=0,pc,px;
   const head=()=>{pc=document.createElement('canvas');pc.width=PW;pc.height=PH;px=pc.getContext('2d');px.fillStyle='#fff';px.fillRect(0,0,PW,PH);px.fillStyle='#000';px.textBaseline='top';px.font='bold 34px Arial, sans-serif';px.fillText('INBOUND LOAD DECLARATION - PHOTOS',M,75);px.font='18px Arial, sans-serif';px.fillText(`Booking #${j.no} · ${t.ref||''} · ${t.carrier||''} · ${t.trailerNo||''}`,M,122);yy=170;pages.push(pc)};head();
   ph.forEach(([lab,p],i)=>{const im=ims[i];if(!im)return;if(k&&k%2===0&&yy+gh+40>PH-90)head();const bx=M+(k%2)*(gw+30);const s2=Math.min(gw/im.width,gh/im.height);px.drawImage(im,bx,yy,im.width*s2,im.height*s2);px.font='16px Arial, sans-serif';px.fillText(lab+' · '+new Date(p.t).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}),bx,yy+gh+8);k++;if(k%2===0)yy+=gh+50})}
- const jp=[];for(const pg of pages)jp.push(await canvasJpeg(pg));return pdfFromJpegs(jp)}
+ return pages}
 const tcdName=j=>`${isVci(j.tcd)?'Vehicle and container inspection':j.tcd&&j.tcd.v===2?'Inbound load declaration':'Trailer condition declaration'} - booking ${j.no} - ${String((j.tcd&&j.tcd.dt)||j.date||'').slice(0,10)}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
 async function tcdKeep(j,blob){if(!assets||S.mode!=='db')return null;try{const r=await assets.upload(blob);const cur=appt(j.id)||j;await put('appts',{...cur,tcd:{...cur.tcd,pdf:{url:r.url,t:tnow()}}});return r.url}catch(e){return null}}
 /* ---------- one booking as a PDF (Export as PDF on the booking form) ---------- */
@@ -1037,6 +1038,7 @@ async function bookingPdf(j){const PW=1241,PH=1754,M=80,pages=[];let c,x,y;
  const H=[...(j.history||[])].sort((a,b)=>a.t-b.t);if(H.length){head('History');
   H.forEach(h=>{const L=lines(h.what,PW-2*M-420,22);room(L.length*30+12);font(20);x.fillStyle='#555';x.fillText(dhm(h.t),M,y);x.fillStyle='#000';L.forEach((l,i)=>{font(22,i===0);x.fillText(l,M+190,y+i*30)});font(18);x.fillStyle='#666';x.textAlign='right';x.fillText(String(h.by||''),PW-M,y+2);x.textAlign='left';x.fillStyle='#000';y+=L.length*30+12})}
  foot();
+ if(j.tcd&&j.tcd.v===2&&!isVci(j.tcd))pages.push(...await ildPages(j));
  const jp=[];for(const p of pages)jp.push(await canvasJpeg(p));return pdfFromJpegs(jp)}
 const bookingName=j=>`Dock booking ${j.no}${j.date?' - '+j.date:''}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
 async function bookingDownload(j,btn){const old=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='Making PDF…'}const w=$('#fw');
