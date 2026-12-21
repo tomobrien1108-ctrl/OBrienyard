@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
-import { hasGraph } from '@/lib/graph';
-import { sheetToText, sheetsToOrders, bookFromEmail, checkMailbox, getMailSettings, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
+import { sheetToText, sheetsToOrders, bookFromEmail, checkMailbox, getMailSettings, mailReader, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -24,7 +23,8 @@ export async function GET() {
     const store = getStore();
     const [settings, status] = await Promise.all([getMailSettings(store), getMailStatus(store)]);
     const { done: _done, ...st } = status;
-    return NextResponse.json({ settings, status: st, graph: hasGraph(), isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
+    const reader = mailReader(settings.mailbox);
+    return NextResponse.json({ settings, status: st, graph: reader.ready, reader: reader.kind, isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('dock mail', e);
   }
@@ -48,7 +48,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
     if (b.op === 'check') {
-      if (!hasGraph()) return NextResponse.json({ error: 'The board\'s Microsoft app isn\'t set up yet (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).' }, { status: 400 });
+      const reader = mailReader((await getMailSettings(store)).mailbox);
+      if (!reader.ready) return NextResponse.json({ error: reader.kind === 'gmail' ? 'The Gmail app password isn\'t set yet (GMAIL_APP_PASSWORD in Vercel).' : 'The board\'s Microsoft app isn\'t set up yet (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).' }, { status: 400 });
       const r = await checkMailbox(store, true);
       if (!r) return NextResponse.json({ error: 'Add the mailbox and turn it on first.' }, { status: 400 });
       const { done: _done, ...st } = r;

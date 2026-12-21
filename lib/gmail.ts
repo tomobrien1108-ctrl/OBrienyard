@@ -1,0 +1,73 @@
+import 'server-only';
+import { ImapFlow } from 'imapflow';
+import { simpleParser } from 'mailparser';
+import type { Mail } from './dock-mail';
+
+// Reads a Gmail inbox (a free @gmail.com account, or Google Workspace) over IMAP with an app password.
+// Set GMAIL_APP_PASSWORD in Vercel (and GMAIL_USER if the address isn't an @gmail.com one).
+// The inbox is opened read-only: nothing is marked read, moved or deleted.
+
+export const gmailUser = () => (process.env.GMAIL_USER || '').trim().toLowerCase();
+
+// This mailbox is read through Gmail (not Microsoft).
+export const isGmail = (mailbox: string) => {
+  const m = mailbox.trim().toLowerCase();
+  return !!m && (/@(gmail|googlemail)\.com$/.test(m) || m === gmailUser());
+};
+
+export const hasGmail = () => !!(process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '');
+
+export type GmailMail = Mail & { sheets: Buffer[] };
+
+const SHEET = /\.(xls|xlsx|csv)$/i;
+
+// Emails that arrived at or after `since` (oldest first, at most `max`), with their spreadsheet attachments.
+export async function gmailMessages(mailbox: string, since: string, max = 50): Promise<GmailMail[]> {
+  const client = new ImapFlow({
+    host: 'imap.gmail.com',
+    port: 993,
+    secure: true,
+    auth: { user: mailbox.trim(), pass: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '') },
+    logger: false,
+    socketTimeout: 30e3,
+  });
+  try {
+    await client.connect();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    const auth = /auth|credential|password|login/i.test(msg) || (e as { authenticationFailed?: boolean }).authenticationFailed;
+    throw new Error(auth ? 'Gmail said no to signing in. Check the address and the app password (GMAIL_APP_PASSWORD), and that 2-Step Verification is on for that Google account.' : `Couldn't reach Gmail: ${msg.slice(0, 120)}`);
+  }
+  try {
+    const lock = await client.getMailboxLock('INBOX', { readOnly: true });
+    try {
+      const sinceMs = Date.parse(since) || Date.now() - 864e5;
+      // IMAP "since" is by day, so search from the day before and filter by the exact time below.
+      const uids = ((await client.search({ since: new Date(sinceMs - 864e5) }, { uid: true })) || []) as number[];
+      const pickUids = uids.sort((a, b) => a - b).slice(-max * 2);
+      if (!pickUids.length) return [];
+      const out: GmailMail[] = [];
+      for await (const msg of client.fetch(pickUids, { uid: true, internalDate: true, size: true, source: true }, { uid: true })) {
+        const got = msg.internalDate ? new Date(msg.internalDate).getTime() : 0;
+        if (got < sinceMs || !msg.source || (msg.size ?? 0) > 15e6) continue;
+        const p = await simpleParser(msg.source);
+        const from = p.from?.value?.[0];
+        out.push({
+          id: 'gmail-' + msg.uid,
+          internetMessageId: p.messageId || undefined,
+          subject: p.subject ?? '',
+          receivedDateTime: new Date(got).toISOString(),
+          hasAttachments: p.attachments.length > 0,
+          from: { emailAddress: { address: from?.address ?? '', name: from?.name ?? '' } },
+          body: p.html ? { contentType: 'html', content: p.html } : { contentType: 'text', content: p.text ?? '' },
+          sheets: p.attachments.filter((a) => SHEET.test(a.filename ?? '') && a.size < 5e6).map((a) => a.content),
+        });
+      }
+      return out.sort((a, b) => a.receivedDateTime.localeCompare(b.receivedDateTime)).slice(0, max);
+    } finally {
+      lock.release();
+    }
+  } finally {
+    await client.logout().catch(() => client.close());
+  }
+}

@@ -25,7 +25,7 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
 
 ## Warehouse booking emails (Dock bookings)
 
-The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads that mailbox through Microsoft Graph (same Microsoft app as the sheets) and:
+The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads those emails from a Gmail inbox (simplest, free) or a Microsoft 365 mailbox, and:
 
 - **"Pack Job details" email** (attachment `Pack Job details.XLS`: Tenant, Order Slip #, Order Date, items, Delivery Address, Carrier): makes one **Load** booking per Order Slip #. Order Date is the booking date; the time is left blank for the office to set, and the booking notes say so. Delivery address and items go in the notes.
 - **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked, ready to load** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
@@ -33,7 +33,18 @@ The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and
 
 It checks every 2 minutes while the dock app or yard board is open (or whenever a scheduler calls `/api/dock/mail/cron`). Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
 
-**Mailbox access (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
+**Gmail inbox (no IT needed):** the app reads a Gmail address over IMAP with an app password. It only reads: nothing is marked read, moved or deleted.
+
+1. Make a new Google account for the dock app, e.g. `obrien.dock.bookings@gmail.com`.
+2. Turn on **2-Step Verification** for it (myaccount.google.com > Security). Google only allows app passwords once it's on.
+3. Go to myaccount.google.com/apppasswords, make one called "Dock app" and copy the 16 letters.
+4. In Vercel > Settings > Environment Variables add `GMAIL_APP_PASSWORD` (the 16 letters, spaces don't matter), then redeploy. For a Google Workspace address (not @gmail.com) also add `GMAIL_USER` with the address.
+5. In the dock app, **Bays & carriers > Warehouse booking emails**: Mailbox to read = the Gmail address, Only emails from = `dotwms.com`, Subject contains = `Pack`, tick **Book new emails automatically**, Save, then **Check now**.
+6. Get the .wms emails there: add the Gmail address to the .wms notification recipients, or in Outlook make a rule that **Redirects** them to it (Redirect keeps `no-reply@dotwms.com` as the sender; Forward makes it look like they came from you, so clear "Only emails from"). Microsoft 365 may block automatic sending to outside addresses until IT allows it.
+
+The first check only looks at the last day of email, so turning it on doesn't book an old backlog.
+
+**Microsoft 365 mailbox (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
 
 ```powershell
 New-ServicePrincipal -AppId <MS_CLIENT_ID> -ObjectId <Enterprise app Object ID> -DisplayName "O'Brien Yard Board"
