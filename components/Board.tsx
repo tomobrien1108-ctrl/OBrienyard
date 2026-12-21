@@ -584,13 +584,14 @@ function TabletSetting() {
     const r = await fetch('/api/device', { method: on ? 'POST' : 'DELETE' }).catch(() => null);
     const d = await r?.json().catch(() => null);
     if (!r?.ok) return setErr(d?.error || 'Could not change it. Check the signal.');
+    if (d.signedOut) return window.location.reload();
     setTablet(!!d.tablet);
   }
   if (tablet == null) return null;
   return (
     <>
       <label>This device</label>
-      <p className="sub" style={{ marginTop: 0 }}>{tablet ? 'Yard tablet: staff sign in with their name and PIN.' : 'Not a yard tablet: sign in needs an email and password (once a manager has one).'}</p>
+      <p className="sub" style={{ marginTop: 0 }}>{tablet ? 'Yard tablet: staff sign in with their name and PIN.' : 'Not a yard tablet: sign in needs an email and password (once a manager has one). Tapping Yard tablet signs you out here.'}</p>
       <div className="seg" style={{ marginBottom: 14 }}>
         <button aria-pressed={tablet} onClick={() => !tablet && set(true)}>Yard tablet</button>
         <button aria-pressed={!tablet} onClick={() => tablet && set(false)}>Computer</button>

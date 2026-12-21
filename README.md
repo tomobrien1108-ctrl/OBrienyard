@@ -25,7 +25,7 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
 
 ## Warehouse booking emails (Dock bookings)
 
-The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads that mailbox through Microsoft Graph (same Microsoft app as the sheets) and:
+The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads those emails from a Gmail inbox (simplest, free) or a Microsoft 365 mailbox, and:
 
 - **"Pack Job details" email** (attachment `Pack Job details.XLS`: Tenant, Order Slip #, Order Date, items, Delivery Address, Carrier): makes one **Load** booking per Order Slip #. Order Date is the booking date; the time is left blank for the office to set, and the booking notes say so. Delivery address and items go in the notes.
 - **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked, ready to load** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
@@ -33,7 +33,20 @@ The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and
 
 It checks every 2 minutes while the dock app or yard board is open (or whenever a scheduler calls `/api/dock/mail/cron`). Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
 
-**Mailbox access (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
+**Gmail inbox (no IT needed):** the app reads a Gmail address over IMAP with an app password. It only reads: nothing is marked read, moved or deleted.
+
+1. Make a new Google account for the dock app, e.g. `barnwartha.dock.bookings@gmail.com`.
+2. Turn on **2-Step Verification** for it (myaccount.google.com > Security). Google only allows app passwords once it's on.
+3. Go to myaccount.google.com/apppasswords, make one called "Dock app" and copy the 16 letters.
+4. In Vercel > Settings > Environment Variables add `GMAIL_APP_PASSWORD` (the 16 letters, spaces don't matter), then redeploy. For a Google Workspace address (not @gmail.com) also add `GMAIL_USER` with the address.
+5. In the dock app, **Bays & carriers > Warehouse booking emails**: Mailbox to read = the Gmail address, Only emails from = `dotwms.com`, Subject contains = `Pack`, tick **Book new emails automatically**, Save, then **Check now**.
+6. Get the .wms emails there: add the Gmail address to the .wms notification recipients, or in Outlook make a rule that **Redirects** them to it (Redirect keeps `no-reply@dotwms.com` as the sender; Forward makes it look like they came from you, so clear "Only emails from"). Microsoft 365 may block automatic sending to outside addresses until IT allows it.
+
+The first check only looks at the last day of email, so turning it on doesn't book an old backlog.
+
+**Emailing PDFs from the same Gmail:** once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
+
+**Microsoft 365 mailbox (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
 
 ```powershell
 New-ServicePrincipal -AppId <MS_CLIENT_ID> -ObjectId <Enterprise app Object ID> -DisplayName "O'Brien Yard Board"
@@ -49,6 +62,12 @@ curl -H "Authorization: Bearer <DOCK_IMPORT_TOKEN>" -F "file=@Pack Job details.X
 ```
 
 Sending the same file twice changes nothing.
+
+## Driver check-in tablet
+
+For the check-in office, open `/checkin/tablet` on the tablet and use **Add to Home Screen**. It's the drivers' check-in page, bigger, with no menu and no sign in. It keeps the screen on, and it forgets each driver when they tap **Done** or leave it alone for a couple of minutes, so the next driver starts fresh.
+
+Drivers fill in the **driver declaration** as part of checking in (sections A and B: their details and seven fitness questions) and again before they leave (section C: three load questions, section D: departure time and signature). Every inducted driver gets an induction number (IND-0001, IND-0002, …, in the order they were inducted; drivers inducted before this got theirs the first time the check-in page loads), and it fills in on the declaration by itself. Any "No" is shown in red to the driver and on the booking. The office signs section E on the booking, and the whole declaration goes into the booking's PDF.
 
 ## Archive of old dock bookings
 
@@ -71,7 +90,9 @@ With no database settings it runs in **demo mode**: sample containers from the m
    - `SESSION_SECRET` (optional): any long random string. If it's missing, one is derived from the service key.
 
    `vercel.json` already pins the server to Sydney (`syd1`).
-3. **Staff:** the first time the site opens with an empty database, it asks the first person (the manager) for their name and PIN. Managers then add, change and remove staff with the **Staff** button on the board, or in the dock app under **Bays, carriers & users > Users and sign in**, where each person also gets a dock role (everyone lands in the dock app after signing in): **View only** (bookings and timeline, read only), **Booker** (makes and changes bookings), **Forklift view** (Forklift screen only), **Supervisor** (bookings, dock timeline and Forklift screen) or **Super user** (everything, and a Manager on the yard board). (`node scripts/set-pin.mjs "Name" 1234` also works from a computer.)
+3. **Staff:** the first time the site opens with an empty database, it asks the first person (the manager) for their name and PIN. Managers then add, change and remove staff with the **Staff** button on the board, or in the dock app under **Bays, carriers & users > Users and sign in**, where each person also gets a dock role (everyone lands in the dock app after signing in): **View only** (bookings and timeline, read only), **Booker** (makes and changes bookings; time changes go to a Supervisor), **Requester** (can't see bookings or the timeline; only sends booking requests with a preferred time for a Supervisor to approve), **Forklift view** (Forklift screen only), **Supervisor** (bookings, dock timeline and Forklift screen) or **Super user** (everything, and a Manager on the yard board). (`node scripts/set-pin.mjs "Name" 1234` also works from a computer.)
+
+   **Signing in:** once a Super user has an email and password, only **Forklift view** users appear on the yard tablets' name + PIN screen. Everyone else signs in with their email and password. Authenticator-app codes are switched off. To turn them back on, set `LOGIN_APP_CODE=on` in Vercel; Super users then enter a 6-digit code from an authenticator app on their phone (the first time, they scan a QR code shown after their password). Another Super user can reset a lost phone with **Reset phone code** in the users list, or run `node scripts/reset-code.mjs "Name"`.
 4. **Containers:** sign in and use **Update from containers sheet**, or from a computer: `node scripts/import-workbook.mjs "CONTAINERS 2026 SOMERTON.xlsx"` shows a preview (`import-output/preview.csv`). Add `--apply` to load them. Containers reused or dehired more than 2 weeks ago are left out. Containers already in the yard land in "To place" because the workbook doesn't say which bay; drag them into place on day one.
 5. On the tablet, open the web address and use **Add to Home Screen** so it opens full screen.
 

@@ -205,6 +205,10 @@ a.hbtn { flex-shrink: 0; display: inline-flex; align-items: center; text-decorat
 .dots { display: flex; justify-content: center; gap: 16px; margin: 8px 0; }
 .dots i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--accent); }
 .dots i.on { background: var(--accent); }
+.packer { display: grid; gap: 12px; max-width: 360px; margin: 0 auto; }
+.packer input { height: 84px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); color: inherit; font-size: 44px; font-weight: 900; letter-spacing: 0.2em; text-align: center; text-transform: uppercase; }
+.packer button { height: 72px; border-radius: 14px; border: 2px solid var(--accent); background: var(--accent); color: var(--accent-ink); font-size: 22px; font-weight: 900; }
+.packer .err { min-height: 1.2em; margin: 0; }
 .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-width: 360px; margin: 0 auto; }
 .pad button { height: 76px; border-radius: 14px; border: 2px solid var(--line); background: var(--panel); font-size: 28px; font-weight: 900; }
 .pad .ok { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 18px; }
@@ -342,3 +346,6 @@ html:not([data-theme='sun']):not([data-look='split']) .c { border: 3px solid #e8
 /* Tablet sign in greeting: big, light serif, a little warmer than the rest */
 .login h1.greet { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; font-size: clamp(30px, 5vw, 42px); letter-spacing: -0.01em; margin: 26px 0 14px; color: #e8e4da; }
 [data-theme='sun'] .login h1.greet { color: inherit; }
+.wl-setup { display: grid; gap: 8px; justify-items: center; text-align: center; }
+.wl-setup img { width: 220px !important; height: 220px !important; max-width: none; object-fit: contain; background: #fff; border-radius: 8px; padding: 6px; border: 1px solid #ddd; box-sizing: content-box; }
+.wl .wl-setup .lp, .wl-form > .lp { color: #444; margin: 0; }
