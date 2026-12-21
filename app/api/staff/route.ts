@@ -26,7 +26,7 @@ export async function GET() {
     const forkliftOnly = tablet && (emailOn || staff.some((p) => !!p.email));
     // A Forklift view account with an email is the yard tablet's own login, not a person, so it isn't listed.
     const names = forkliftOnly ? staff.filter((p) => dockRoleOf(p) === 'forklift' && !p.email) : staff;
-    return NextResponse.json({
+    return NextResponse.json({ appCode: process.env.LOGIN_APP_CODE === 'on',
       staff: full ? staff.map((p) => ({ id: p.id, name: p.name, packer_id: p.packer_id ?? null, packer: packerIdOf(p), can_move: p.can_move, is_admin: p.is_admin, email: p.email ?? null, mobile: p.mobile ?? null, pin_ok: pinAllowed(p, emailOn), login: !!p.has_password, totp: !!p.has_totp, dock_role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) })) : mode === 'pin' ? names.map((p) => ({ id: p.id, name: p.name, ...(forkliftOnly ? { code: packerIdOf(p) } : {}) })) : [],
       demo: store.demo,
       needsSetup: !store.demo && staff.length === 0,

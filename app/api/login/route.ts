@@ -30,7 +30,8 @@ export async function POST(req: Request) {
       }
       // Every office sign in also needs a 6-digit code. Only the yard tablet login (a Forklift view account) skips it:
       // it just sets the tablet up. The code is texted to their mobile; anyone without a mobile on file (or before
-      // text messages are set up) uses the authenticator app instead, so nobody is locked out.
+      // text messages are set up) signs in with email and password only, unless LOGIN_APP_CODE=on turns the
+      // authenticator app on as the fallback.
       if (dockRoleOf(r.staff) !== 'forklift') {
         const code = String(body.code ?? '').replace(/\s/g, '');
         const mobile = r.staff.mobile;
@@ -59,7 +60,7 @@ export async function POST(req: Request) {
           }
           await store.setSmsCode(r.staff.id, null);
           await store.codeOk(r.staff.id);
-        } else {
+        } else if (process.env.LOGIN_APP_CODE === 'on') {
           const t = await store.getTotp(r.staff.id);
           const secret = t.secret ?? t.pending;
           if (!code || !secret) {
