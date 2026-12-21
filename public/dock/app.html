@@ -824,7 +824,7 @@ function tcdForm(j){if(kind(j)==='out')return vciForm(j);const D=fd(j.id);const 
  <div><span class="note">Photos taken?</span><div class="photos" style="margin-top:6px">${(j.tcdPhotos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Non-conformance photo">`).join('')}<label aria-label="Add photo">+<input type="file" id="tcph" accept="image/*" capture="environment" hidden></label></div></div></div>`:''}
  <h3 class="tch">4. Declaration</h3><p style="margin:0">I confirm the inbound trailer and visible condition of the product have been inspected prior to unloading and any food safety, contamination, pest or product-integrity concerns have been reported and controlled.</p>
  <div class="tsig"><b>Operator completing section B, C &amp; D</b>${inp('opName','Name (print)',S.me)}<div class="bar" style="margin:0"><span class="note">Signature</span><button class="btn sm ghost" data-a="fksigclr2" data-k="tcop" style="color:var(--or)">Clear</button></div><canvas class="sig" id="tcop"></canvas></div>
- ${nos.length?`<div class="tsig"><b>Supervisor (required: a point is marked NO)</b>${inp('supName','Name (print)','')}<div class="bar" style="margin:0"><span class="note">Signature</span><button class="btn sm ghost" data-a="fksigclr2" data-k="tcsup" style="color:var(--or)">Clear</button></div><canvas class="sig" id="tcsup"></canvas></div>`:''}
+ ${nos.length?`<p class="note" style="margin:0">A point is marked NO, so the supervisors get a notice on their computer to sign this off.</p>`:''}
  <p class="err" id="fkerr"></p><button class="btn o big" data-a="fktcd">${nos.length&&T.act.includes('Unload rejected')?'Sign and reject this '+(j.task==='Load'?'load':'unload'):'Sign declaration and start '+verb(j).toLowerCase()}</button></div>`}
 async function tcdSubmit(j){if(kind(j)==='out')return vciSubmit(j);const D=fd(j.id);const T=D.tc||{items:{},c:{},act:[]};const err=$('#fkerr');
  const all=TCD2.flatMap(([,r])=>r.map(x=>x[0]));const miss=all.filter(n=>!T.items[n]);if(miss.length){err.textContent='Mark every point Yes or No ('+miss.length+' left: '+miss.join(', ')+').';return}
@@ -834,8 +834,7 @@ async function tcdSubmit(j){if(kind(j)==='out')return vciSubmit(j);const D=fd(j.
  const nos=all.filter(n=>T.items[n]==='No');const op=S.sigs['tcop'+j.id],opName=g('opName',S.me);
  if(!opName||!op){err.textContent='Operator name and signature are needed.';return}
  let sup=null;if(nos.length){if(!g('fault')){err.textContent='Describe the fault for each point marked NO.';return}if(!T.act.length){err.textContent='Pick the action taken.';return}
-  const sg=S.sigs['tcsup'+j.id],sn=g('supName');if(!sn||!sg){err.textContent='A point is marked NO, so the supervisor must print their name and sign.';return}
-  if(!T.act.includes('Unload rejected')&&!T.act.includes('Rectified')&&!T.act.includes('Supervisor authorised')){err.textContent="Can't start: the fault must be rectified or supervisor authorised, or the unload rejected.";return}sup={name:sn,sig:sg,t:tnow()}}
+  if(!T.act.includes('Unload rejected')&&!T.act.includes('Rectified')&&!T.act.includes('Supervisor authorised')){err.textContent="Can't start: the fault must be rectified or supervisor authorised, or the unload rejected.";return}}
  const rec={v:2,dt:g('dt',nowDT()),site:g('site',TCSITE),customer:g('customer',j.supplier),carrier:g('carrier',j.carrier),driver:g('driver',j.driver),trailerNo:g('trailerNo',j.trailer||j.rego),trailerType:g('trailerType',j.ttype),seal:g('seal')||(T.items[12]==='N/A'?'N/A':''),ref:g('ref',String(j.jobref||'').trim()||((j.ref||'')+' / '+j.no)),movement:'UNLOAD',items:{...T.items},comments:{...T.c},
   nc:nos.length?{fault:g('fault'),actions:[...T.act],details:g('details'),photosTaken:(j.tcdPhotos||[]).length?'Yes':'No'}:null,op:{name:opName,sig:op,t:tnow()},opA:{name:opAName,sig:opA,t:tnow()},sup,at:tnow()};
  const sum=nos.length?nos.length+' point(s) NO ('+nos.join(', ')+'), '+T.act.join(', '):'all points OK';
@@ -1065,7 +1064,7 @@ function tcdPanel(j){const t=j.tcd;if(!t)return'';if(isVci(t))return vciPanel(j)
  return`<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)"><b>${t.v===2?'Inbound load declaration':'Trailer condition declaration'}</b> ${nos.length?`<span class="badge s-Delayed">${nos.length} NO</span>`:'<span class="badge s-Completed">All OK</span>'}<div class="note">${esc(t.trailerType)} · ${esc(t.trailerNo)}${t.seal?' · seal '+esc(t.seal):''} · ${esc(t.movement)} · ${esc(String(t.dt).replace('T',' '))}</div>
  ${nos.map(n=>{const it=tcdSet(t).flatMap(([,r])=>r).find(x=>String(x[0])===String(n));return`<div class="err">✗ ${esc(n)}. ${esc(it?it[1]:'')}${t.comments&&t.comments[n]?' ('+esc(t.comments[n])+')':''}</div>`}).join('')}
  ${t.nc?`<div class="note">Fault: ${esc(t.nc.fault)} · Action: ${esc(t.nc.actions.join(', '))}${t.nc.details?' · '+esc(t.nc.details):''}</div>`:''}<div class="photos" style="margin-top:6px">${(j.loadPhotos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Load on the trailer" title="Load on the trailer">`).join('')}${(j.tcdPhotos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Non-conformance photo">`).join('')}</div>
- <div class="note">Operator: ${esc(t.op&&t.op.name)}${t.sup?' · Supervisor: '+esc(t.sup.name):''}</div><div class="acts" style="margin-top:8px"><button class="btn o sm" data-tcdpdf="${esc(j.id)}">Download declaration (PDF)</button>${t.pdf&&okUrl(t.pdf.url)?` <a class="btn sm" href="${esc(t.pdf.url)}" target="_blank" rel="noopener">Open saved copy</a>`:''}</div>${[t.op,t.sup].filter(x=>x&&String(x.sig).startsWith('data:image/')).map(x=>`<img src="${esc(x.sig)}" alt="Signature of ${esc(x.name)}" style="width:48%;max-height:70px;object-fit:contain;background:#202020;border-radius:6px;margin:6px 2% 0 0">`).join('')}</div>`}
+ <div class="note">Operator: ${esc(t.op&&t.op.name)}${t.sup?' · Supervisor: '+esc(t.sup.name):''}</div>${t.nc&&!t.sup?`<div style="margin-top:6px"><span class="badge s-Delayed">Waiting for supervisor sign-off</span>${canApprove()?` <button class="btn sm" data-a="ncone" data-id="${esc(j.id)}">Sign off</button>`:''}</div>`:''}<div class="acts" style="margin-top:8px"><button class="btn o sm" data-tcdpdf="${esc(j.id)}">Download declaration (PDF)</button>${t.pdf&&okUrl(t.pdf.url)?` <a class="btn sm" href="${esc(t.pdf.url)}" target="_blank" rel="noopener">Open saved copy</a>`:''}</div>${[t.op,t.sup].filter(x=>x&&String(x.sig).startsWith('data:image/')).map(x=>`<img src="${esc(x.sig)}" alt="Signature of ${esc(x.name)}" style="width:48%;max-height:70px;object-fit:contain;background:#202020;border-radius:6px;margin:6px 2% 0 0">`).join('')}</div>`}
 function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.includes(j.door))){S.fk.job=null;return vFork()}
  const st=j.steps||{},f=j.fk||{},D=fd(j.id),v=verb(j),bay=dock(j.door);
  const stage=!st.loading?(!f.checks?'check':'tcd'):!st.loaded?(S.fk.stage==='count'?'count':'work'):(j.fk&&!f.sheetAt)?'sheet':'done';
@@ -1217,6 +1216,37 @@ function reqCheck(){const R=canApprove()?reqs():[];let b=$('#reqb');
  b.style.display=R.length?'':'none';b.textContent=R.length+' booking request'+(R.length===1?'':'s')+' to approve';
  const dl=$('#dlg');if(dl.open&&dl.dataset.req){if(R.length)openReqs();else dl.close();return}
  const fresh=R.filter(j=>!RQ.seen.has(j.id));R.forEach(j=>RQ.seen.add(j.id));if(fresh.length&&!dl.open)openReqs()}
+/* ---------- non-conformance sign-off: a point marked NO on the inbound load declaration goes to the supervisors' computers ---------- */
+const ncs=()=>S.appts.filter(j=>j.tcd&&j.tcd.v===2&&j.tcd.nc&&!j.tcd.sup).sort((a,b)=>(a.tcd.at||0)-(b.tcd.at||0));
+const NC={seen:null};
+$('#dlg').addEventListener('close',()=>{delete $('#dlg').dataset.nc});
+function ncCheck(){const on=canApprove()&&route()!=='forklift';const R=on?ncs():[];let b=$('#ncb');
+ if(!b){b=document.createElement('button');b.id='ncb';b.className='btn';b.dataset.a='ncs';b.style.cssText='position:fixed;right:18px;z-index:50;box-shadow:0 6px 20px rgba(0,0,0,.25);min-height:48px;font-size:16px;background:#d2403a;color:#fff;border-color:#d2403a';document.body.appendChild(b)}
+ const rb=$('#reqb');b.style.bottom=(rb&&rb.style.display!=='none'?78:18)+'px';
+ b.style.display=R.length?'':'none';b.textContent=R.length+' non-conformance'+(R.length===1?'':'s')+' to sign off';
+ const dl=$('#dlg');if(dl.open&&dl.dataset.nc){const left=new Set(R.map(j=>j.id));if(!left.has(dl.dataset.nc))dl.close();return}
+ const first=NC.seen===null;if(first)NC.seen=new Set();const fresh=R.filter(j=>!NC.seen.has(j.id));R.forEach(j=>NC.seen.add(j.id));
+ if(!fresh.length)return;
+ // a desktop notice, so a supervisor working in another window still sees it
+ if(!first&&'Notification' in window&&Notification.permission==='granted')fresh.forEach(j=>{try{const n=new Notification('Non-conformance to sign off',{body:'#'+j.no+' '+(j.carrier||'')+': '+String(j.tcd.nc.fault||'').slice(0,120),tag:'nc-'+j.id,requireInteraction:true});n.onclick=()=>{focus();openNc(j.id);n.close()}}catch(e){}});
+ if(!dl.open)openNc(fresh[0].id)}
+// The browser only shows desktop notices once allowed: ask on the supervisor's first click.
+document.addEventListener('click',()=>{try{if(canApprove()&&route()!=='forklift'&&'Notification' in window&&Notification.permission==='default')Notification.requestPermission()}catch(e){}},{once:true});
+function openNc(id){const dl=$('#dlg'),j=appt(id);if(!j||!j.tcd||!j.tcd.nc)return;const t=j.tcd;
+ const nos=Object.entries(t.items||{}).filter(([,x])=>x==='No').map(([k])=>k);const img=x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Photo" style="width:110px;height:110px;object-fit:cover;border-radius:8px">`;
+ delete dl.dataset.req;dl.dataset.nc=id;dl.style.maxWidth='720px';dl.style.width='calc(100vw - 32px)';
+ dl.innerHTML=`<h3 style="color:#d2403a">Non-conformance: supervisor sign-off</h3><p class="note" style="margin:4px 0 12px">#${esc(j.no)} · ${esc(j.carrier||'')} · ${esc(j.supplier||'')} · bay ${esc(dock(j.door)?dock(j.door).name:'')} · operator ${esc(t.op&&t.op.name)} · ${esc(new Date(t.at).toLocaleString('en-AU',{dateStyle:'short',timeStyle:'short'}))}</p>
+ <div style="display:grid;gap:8px;max-height:60vh;overflow:auto">
+ ${nos.map(n=>{const it=tcdSet(t).flatMap(([,r])=>r).find(x=>String(x[0])===String(n));return`<div class="err">✗ ${esc(n)}. ${esc(it?it[1]:'')}${t.comments&&t.comments[n]?' ('+esc(t.comments[n])+')':''}</div>`}).join('')}
+ <div><b>Fault found:</b> ${esc(t.nc.fault)}</div><div><b>Action taken:</b> ${esc((t.nc.actions||[]).join(', '))}</div>${t.nc.details?`<div><b>Details:</b> ${esc(t.nc.details)}</div>`:''}
+ <div class="photos">${(j.loadPhotos||[]).map(img).join('')}${(j.tcdPhotos||[]).map(img).join('')}</div>
+ <div class="tsig"><b>Supervisor</b><label>Name (print)<input id="ncname" value="${esc(S.me||'')}"></label><div class="bar" style="margin:0"><span class="note">Signature</span><button class="btn sm ghost" data-a="ncclr" style="color:var(--or)">Clear</button></div><canvas class="sig" id="ncsig"></canvas></div>
+ <p class="err" id="ncerr" role="alert"></p></div>
+ <div class="acts" style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-a="nclater">Later</button><button class="btn o" data-ncok="${esc(id)}">Sign off</button></div>`;
+ if(!dl.open)dl.showModal();S.sigs['nc'+id]=S.sigs['nc'+id]||'';setTimeout(()=>sigSetup('ncsig','nc'+id),30)}
+async function ncSign(id,btn){const j=appt(id),err=$('#ncerr');if(!j||!j.tcd)return;const name=($('#ncname').value||'').trim(),sig=S.sigs['nc'+id];
+ if(!name||!sig){err.textContent='Print your name and sign.';return}btn.disabled=true;
+ try{await upd(j,{tcd:{...j.tcd,sup:{name,sig,t:tnow()}}},'Supervisor signed off the non-conformance on the inbound load declaration',name);delete S.sigs['nc'+id];$('#dlg').close();render()}catch(e){err.textContent='Could not save. Try again.';btn.disabled=false}}
 function openReqs(){const dl=$('#dlg'),R=reqs();if(!R.length){if(dl.open)dl.close();return}
  const keep={};if(dl.open&&dl.dataset.req)dl.querySelectorAll('[data-rq]').forEach(r=>{keep[r.dataset.rq]={date:r.querySelector('[data-rf=date]').value,start:r.querySelector('[data-rf=start]').value,door:r.querySelector('[data-rf=door]').value}});
  const times=[];for(let m=0;m<1440;m+=15)times.push(toT(m));
@@ -1319,7 +1349,7 @@ function render0(){if(S.mode==='loading')return;const r0=route();
  if(lock){const a0=document.activeElement;if(a0&&(a0.id==='pinin'))return;$('#main').innerHTML=vSignin();const pi=$('#pinin');if(pi)pi.focus();return}
  if(r==='request'&&$('#rqf')&&!S.rqForce)return;const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&a.closest&&a.closest('#rf')&&r==='recur'&&a.tagName!=='BUTTON')return;if(a&&(['podname','fkme','lc','ls','lsite','pinin','dvlic','lind','fkpin','decen'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.flf||a.dataset.uf||a.dataset.dvf||a.dataset.dcf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
- $('#main').innerHTML=views[r]();fleetDL();roLock();reqCheck();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)));{const sb=$('#setbtn');if(sb)sb.classList.toggle('on',bk(r)==='docks'||bk(r)==='dash')}
+ $('#main').innerHTML=views[r]();fleetDL();roLock();reqCheck();ncCheck();document.querySelectorAll('aside a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)));{const sb=$('#setbtn');if(sb)sb.classList.toggle('on',bk(r)==='docks'||bk(r)==='dash')}
  if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=dock(jj.door)?.name||'Not set'}}}
  if(r==='recur'){const f=$('#rf');if(f){f.onsubmit=e=>e.preventDefault();f.oninput=f.onchange=()=>readRec();if(!canApprove())f.querySelectorAll('input,select,textarea,[data-rday]').forEach(x=>x.disabled=true)}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();if(r==='driver'&&S.dv.screen==='dec2')sigSetup('dvsig','dv'+S.dv.id);if(r==='booking'&&S.edit&&$('#decsig'))sigSetup('decsig','dec'+S.edit.id);
@@ -1351,7 +1381,7 @@ const tnow=()=>Date.now();
 document.addEventListener('click',e=>{if(e.target.closest('button,a,input,select,label,textarea'))return;const tr=e.target.closest('#main tr[data-row]');const b=tr&&tr.querySelector('button[data-open]');if(b)b.click()});
 document.addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
  if(d.app){S.app=d.app;keepApp();render();return}
- if(d.a==='reqs'){openReqs();return}if(d.rqok){reqAct('ok',d.rqok,t);return}if(d.rqopen){reqAct('open',d.rqopen,t);return}if(d.rqno){reqAct('no',d.rqno,t);return}
+ if(d.a==='reqs'){openReqs();return}if(d.a==='ncs'){const R=ncs();if(R.length)openNc(R[0].id);return}if(d.ncok){ncSign(d.ncok,t);return}if(d.a==='ncone'){openNc(d.id);return}if(d.a==='nclater'){$('#dlg').close();return}if(d.a==='ncclr'){const c=$('#ncsig');c.getContext('2d').clearRect(0,0,c.width,c.height);S.sigs['nc'+$('#dlg').dataset.nc]='';return}if(d.rqok){reqAct('ok',d.rqok,t);return}if(d.rqopen){reqAct('open',d.rqopen,t);return}if(d.rqno){reqAct('no',d.rqno,t);return}
  if(d.sucode){const p=SU.list.find(x=>x.id===d.sucode);if(p&&confirm('Reset '+p.name+"'s phone code? They'll scan a new QR code at their next sign in.")){fetch('/api/staff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({name:p.name,resetCode:p.id})}).then(r=>r.json()).then(j=>{SU.msg=j.error?'':'Reset '+p.name+"'s phone code.";SU.err=j.error||'';suLoad()})}return}if(d.susave){if(!SU.busy)suSave(d.susave);return}if(d.surm){suRemove(d.surm,t);return}
  if(d.a==='srvout'){try{localStorage.removeItem('yard-cache-v1')}catch(e){}fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{}).finally(()=>{location.replace('/?next=%2Fdock')});return}
  if(d.a==='apps'){S.app='';keepApp();render();return}
