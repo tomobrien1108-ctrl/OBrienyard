@@ -3,15 +3,17 @@ import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { dockStore, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
+import { gmailMessages, gmailSender, hasGmail, isGmail } from './gmail';
 import { todayISO } from './days';
 import type { Store } from './store';
 
 // Warehouse booking emails -> Load bookings in the Dock bookings app.
 // The warehouse system emails a mailbox when a pick is booked. While the dock app (or yard board) is open,
-// the server reads that mailbox through Microsoft Graph every couple of minutes and adds a booking per new email.
-// IT grants the board's Microsoft app Mail.Read, limited to that one mailbox (an application access policy).
+// the server reads that mailbox every couple of minutes and adds a booking per new email.
+// A Gmail address is read over IMAP with an app password (lib/gmail.ts). Any other address is read through
+// Microsoft Graph: IT grants the board's Microsoft app Mail.Read, limited to that one mailbox.
 
-export type MailSettings = { mailbox: string; subject?: string; from?: string; on: boolean };
+export type MailSettings = { mailbox: string; subject?: string; from?: string; on: boolean; sendTo?: string }; // sendTo: who emailed PDFs go to unless changed
 export type MailStatus = {
   lastTry?: string;
   lastOk?: string;
@@ -409,9 +411,35 @@ async function readSheets(mailbox: string, id: string) {
   return (r.value ?? []).filter((a) => a.contentBytes && /\.(xls|xlsx|csv)$/i.test(a.name ?? '') && (a.size ?? 0) < 5e6).map((a) => Buffer.from(a.contentBytes!, 'base64'));
 }
 
+// "a@x.com, b@y.com; c@z.com" -> list, or null if any doesn't look like an address. At most 10.
+export function addresses(s: string): string[] | null {
+  const list = [...new Set(s.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+  if (list.length > 10 || list.some((x) => !/^[^@\s<>"]+@[^@\s<>"]+\.[a-z]{2,}$/.test(x))) return null;
+  return list;
+}
+
+// The Gmail address PDFs are emailed from, or '' if sending isn't set up.
+export const canSend = (mailbox: string) => (hasGmail() ? gmailSender(mailbox) : '');
+
+// How this mailbox is read, and whether that's set up.
+export const mailReader = (mailbox: string) => (isGmail(mailbox) ? { kind: 'gmail' as const, ready: hasGmail() } : { kind: 'microsoft' as const, ready: hasGraph() });
+
+// New emails in the inbox since `since`, oldest first, each with its spreadsheet attachments.
+async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?: Buffer[] })[]> {
+  if (isGmail(mailbox)) return gmailMessages(mailbox, since);
+  const q = new URLSearchParams({
+    $filter: `receivedDateTime ge ${since}`,
+    $orderby: 'receivedDateTime asc',
+    $select: 'id,internetMessageId,subject,from,receivedDateTime,body,hasAttachments',
+    $top: '50',
+  });
+  const r = (await graphGet(`users/${encodeURIComponent(mailbox)}/mailFolders/inbox/messages?${q}`)) as { value?: Mail[] };
+  return r.value ?? [];
+}
+
 export async function checkMailbox(store: Store, force = false): Promise<MailStatus | null> {
   const s = await getMailSettings(store);
-  if (!s.on || !s.mailbox || !hasGraph()) return null;
+  if (!s.on || !s.mailbox || !mailReader(s.mailbox).ready) return null;
   const status = await getMailStatus(store);
   if (!force && status.lastTry && Date.now() - Date.parse(status.lastTry) < EVERY_MS) return null;
   const now = new Date().toISOString();
@@ -422,20 +450,13 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
   const done = new Set(status.done ?? []);
   let seenUpTo = since;
   try {
-    const q = new URLSearchParams({
-      $filter: `receivedDateTime ge ${since}`,
-      $orderby: 'receivedDateTime asc',
-      $select: 'id,internetMessageId,subject,from,receivedDateTime,body,hasAttachments',
-      $top: '50',
-    });
-    const r = (await graphGet(`users/${encodeURIComponent(s.mailbox)}/mailFolders/inbox/messages?${q}`)) as { value?: Mail[] };
-    for (const m of r.value ?? []) {
+    for (const m of await inbox(s.mailbox, since)) {
       if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
       const key = m.internetMessageId || m.id;
       if (done.has(key) || !wanted(m, s)) continue;
       done.add(key);
       try {
-        const sheets = m.hasAttachments ? await readSheets(s.mailbox, m.id) : [];
+        const sheets = m.sheets ?? (m.hasAttachments ? await readSheets(s.mailbox, m.id) : []);
         m.sheetText = sheets.map((b) => safeText(b)).join('\n');
         if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
         for (const out of await bookFromEmail(m))
