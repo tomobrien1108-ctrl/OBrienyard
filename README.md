@@ -50,6 +50,12 @@ curl -H "Authorization: Bearer <DOCK_IMPORT_TOKEN>" -F "file=@Pack Job details.X
 
 Sending the same file twice changes nothing.
 
+## Driver check-in tablet
+
+For the check-in office, open `/checkin/tablet` on the tablet and use **Add to Home Screen**. It's the drivers' check-in page, bigger, with no menu and no sign in. It keeps the screen on, and it forgets each driver when they tap **Done** or leave it alone for a couple of minutes, so the next driver starts fresh.
+
+Drivers fill in the **driver declaration** as part of checking in (sections A and B: their details and seven fitness questions) and again before they leave (section C: three load questions, section D: departure time and signature). Every inducted driver gets an induction number (IND-0001, IND-0002, …, in the order they were inducted; drivers inducted before this got theirs the first time the check-in page loads), and it fills in on the declaration by itself. Any "No" is shown in red to the driver and on the booking. The office signs section E on the booking, and the whole declaration goes into the booking's PDF.
+
 ## Archive of old dock bookings
 
 Once a day (when the dock app is open, or when `/api/dock/mail/cron` runs), bookings dated more than 90 days ago move from the live list to the `dock_archive` table, so the dock app and the driver check-in pages stay quick as the years go by. Nothing is deleted. In Bookings, picking an old date, or searching with **All dates** on, shows archived bookings too, and they can still be opened, printed and changed. The cut-off is `ARCHIVE_DAYS` in `lib/dock.ts`.
@@ -75,7 +81,9 @@ With no database settings it runs in **demo mode**: sample containers from the m
    - `SESSION_SECRET` (optional): any long random string. If it's missing, one is derived from the service key.
 
    `vercel.json` already pins the server to Sydney (`syd1`).
-3. **Staff:** the first time the site opens with an empty database, it asks the first person (the manager) for their name and PIN. Managers then add, change and remove staff with the **Staff** button on the board, or in the dock app under **Bays, carriers & users > Users and sign in**, where each person also gets a dock role (everyone lands in the dock app after signing in): **View only** (bookings and timeline, read only), **Booker** (makes and changes bookings), **Forklift view** (Forklift screen only), **Supervisor** (bookings, dock timeline and Forklift screen) or **Super user** (everything, and a Manager on the yard board). (`node scripts/set-pin.mjs "Name" 1234` also works from a computer.)
+3. **Staff:** the first time the site opens with an empty database, it asks the first person (the manager) for their name and PIN. Managers then add, change and remove staff with the **Staff** button on the board, or in the dock app under **Bays, carriers & users > Users and sign in**, where each person also gets a dock role (everyone lands in the dock app after signing in): **View only** (bookings and timeline, read only), **Booker** (makes and changes bookings; time changes go to a Supervisor), **Requester** (can't see bookings or the timeline; only sends booking requests with a preferred time for a Supervisor to approve), **Forklift view** (Forklift screen only), **Supervisor** (bookings, dock timeline and Forklift screen) or **Super user** (everything, and a Manager on the yard board). (`node scripts/set-pin.mjs "Name" 1234` also works from a computer.)
+
+   **Signing in:** once a Super user has an email and password, only **Forklift view** users appear on the yard tablets' name + PIN screen. Everyone else signs in with their email and password. Authenticator-app codes are switched off. To turn them back on, set `LOGIN_APP_CODE=on` in Vercel; Super users then enter a 6-digit code from an authenticator app on their phone (the first time, they scan a QR code shown after their password). Another Super user can reset a lost phone with **Reset phone code** in the users list, or run `node scripts/reset-code.mjs "Name"`.
 4. **Containers:** sign in and use **Update from containers sheet**, or from a computer: `node scripts/import-workbook.mjs "CONTAINERS 2026 SOMERTON.xlsx"` shows a preview (`import-output/preview.csv`). Add `--apply` to load them. Containers reused or dehired more than 2 weeks ago are left out. Containers already in the yard land in "To place" because the workbook doesn't say which bay; drag them into place on day one.
 5. On the tablet, open the web address and use **Add to Home Screen** so it opens full screen.
 

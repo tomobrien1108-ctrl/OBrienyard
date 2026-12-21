@@ -6,6 +6,8 @@ const nextConfig = {
     return [
       { source: '/dock', destination: '/dock/app.html' },
       { source: '/checkin', destination: '/dock/app.html' },
+      // The check-in office tablet: the same page, bigger, and it forgets each driver when they're done.
+      { source: '/checkin/tablet', destination: '/dock/app.html' },
       // Driver portal: /portal is the office (bookings, timeline, drivers & trucks); /driver is the drivers' phone app.
       { source: '/portal', destination: '/portal/app.html' },
       { source: '/driver', destination: '/portal/app.html' },
