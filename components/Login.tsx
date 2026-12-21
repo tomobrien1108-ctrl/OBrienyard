@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 
-type Person = { id: string; name: string };
+type Person = { id: string; name: string; code?: string };
 
 // A different greeting each time the sign in screen opens, to suit the time of day (Melbourne time on the tablet).
 function pick<T>(a: T[]): T {
@@ -40,6 +40,8 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [emailAny, setEmailAny] = useState(false);
   // The server offered the names screen here, so the email form can go back to it.
   const [pinBack, setPinBack] = useState(false);
+  // Yard tablets: forklift operators type their user code (e.g. APE) instead of tapping their name.
+  const [packer, setPacker] = useState('');
 
   useEffect(() => {
     fetch('/api/staff', { cache: 'no-store' })
@@ -148,14 +150,47 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
           {loadErr && <p className="err">{loadErr} Try again in a minute.</p>}
           {!who ? (
             <>
-              <p className="lp">Who are you?</p>
-              <div className="names">
-                {(staff ?? []).map((p) => (
-                  <button key={p.id} onClick={() => { setWho(p); setHi(greeting(p.name)); setPin(''); setErr(''); }}>
-                    {p.name}
-                  </button>
-                ))}
-              </div>
+              {forkliftOnly ? (
+                <form
+                  className="packer"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const c = packer.trim().toUpperCase();
+                    if (!c) return setErr('Type your user code.');
+                    const m = (staff ?? []).filter((p) => p.code === c);
+                    if (m.length === 0) return setErr(`No forklift operator has user code ${c}.`);
+                    if (m.length > 1) return setErr(`Two people use ${c}. Ask a supervisor to change one of them.`);
+                    setWho(m[0]); setHi(greeting(m[0].name)); setPin(''); setErr(''); setPacker('');
+                  }}
+                >
+                  <p className="lp">Type your user code</p>
+                  <input
+                    aria-label="User code"
+                    placeholder="e.g. APE"
+                    autoFocus
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    maxLength={6}
+                    value={packer}
+                    onChange={(e) => { setPacker(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')); setErr(''); }}
+                  />
+                  <button type="submit">Next</button>
+                  <p className="err" role="alert">{err}</p>
+                </form>
+              ) : (
+                <>
+                  <p className="lp">Who are you?</p>
+                  <div className="names">
+                    {(staff ?? []).map((p) => (
+                      <button key={p.id} onClick={() => { setWho(p); setHi(greeting(p.name)); setPin(''); setErr(''); }}>
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               {staff && staff.length === 0 && <p className="lp">{forkliftOnly ? 'No forklift operators set up yet.' : 'No staff set up yet.'}</p>}
               {(forkliftOnly || emailAny) && (
                 <button className="linkbtn" onClick={() => { setMode('email'); setErr(''); }}>
