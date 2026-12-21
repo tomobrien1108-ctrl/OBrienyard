@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
-import { archiveBefore, autoArchive, dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
+import { archiveBefore, autoArchive, bayOps, dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
@@ -46,11 +46,11 @@ export async function GET(req: Request) {
       const appts = data.appts.filter((a) => a.reqBy === s.name).map((a) => ({ id: a.id, no: a.no, date: a.date, start: a.start, duration: a.duration, carrier: a.carrier, supplier: a.supplier, task: a.task, pallets: a.pallets, ref: a.ref, status: a.status, reqBy: a.reqBy, created: a.created }));
       return NextResponse.json({ appts, docks: [], lists: data.lists, at: now, me, staff: undefined }, { headers });
     }
-    // Forklift view only ever gets the bays they're the operator on, and those bays' bookings.
+    // Forklift view only ever gets the bays they're an operator on, and those bays' bookings.
     // They always get the full (filtered) list, so a bay given to them later shows its bookings at once.
     if (acc.role === 'forklift') {
       const data = await dockStore().all();
-      const docks = data.docks.filter((d) => d.op === s.name);
+      const docks = data.docks.filter((d) => bayOps(d).includes(s.name));
       const mine = new Set(docks.map((d) => d.id));
       const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
       return NextResponse.json({ ...data, docks, appts, at: now, me, staff }, { headers });
@@ -78,10 +78,10 @@ export async function POST(req: Request) {
     // Forklift view can work its trucks (update bookings) but not add or remove anything else.
     if (role === 'forklift' && (body.col !== 'appts' || body.op !== 'put')) return NextResponse.json({ error: 'Forklift view can only update bookings.' }, { status: 403 });
     if (role === 'forklift') {
-      // Only bookings on a bay they're the operator on, and they can't move a booking to another bay.
+      // Only bookings on a bay they're an operator on, and they can't move a booking to another bay.
       const old = await dockStore().get('appts', body.id);
       const bay = old && typeof old.door === 'string' && old.door ? await dockStore().get('docks', old.door) : null;
-      if (!old || !bay || bay.op !== s.name) return NextResponse.json({ error: 'Forklift view can only update bookings on their own bay.' }, { status: 403 });
+      if (!old || !bay || !bayOps(bay).includes(s.name)) return NextResponse.json({ error: 'Forklift view can only update bookings on their own bay.' }, { status: 403 });
       if (body.data && typeof body.data === 'object') (body.data as Doc).door = old.door;
     }
     // Requesters can only send a new booking request. The server sets the number, status and bay.

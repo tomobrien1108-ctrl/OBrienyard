@@ -15,6 +15,9 @@ export type DockData = { appts: Doc[]; docks: Doc[]; lists: Record<string, unkno
 export type DockDelta = DockData & { listsChanged: boolean; ids: { appts: string[]; docks: string[] } };
 
 export const isCol = (c: unknown): c is DockCol => typeof c === 'string' && (DOCK_COLS as readonly string[]).includes(c);
+// The forklift operators on a bay. A bay can have several (ops); older bays only have one name in op.
+export const bayOps = (d: Doc | null | undefined): string[] =>
+  !d ? [] : Array.isArray(d.ops) ? d.ops.filter((n): n is string => typeof n === 'string' && !!n) : typeof d.op === 'string' && d.op ? [d.op] : [];
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
