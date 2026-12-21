@@ -35,7 +35,7 @@ It checks every 2 minutes while the dock app or yard board is open (or whenever 
 
 **Gmail inbox (no IT needed):** the app reads a Gmail address over IMAP with an app password. It only reads: nothing is marked read, moved or deleted.
 
-1. Make a new Google account for the dock app, e.g. `obrien.dock.bookings@gmail.com`.
+1. Make a new Google account for the dock app, e.g. `barnwartha.dock.bookings@gmail.com`.
 2. Turn on **2-Step Verification** for it (myaccount.google.com > Security). Google only allows app passwords once it's on.
 3. Go to myaccount.google.com/apppasswords, make one called "Dock app" and copy the 16 letters.
 4. In Vercel > Settings > Environment Variables add `GMAIL_APP_PASSWORD` (the 16 letters, spaces don't matter), then redeploy. For a Google Workspace address (not @gmail.com) also add `GMAIL_USER` with the address.
