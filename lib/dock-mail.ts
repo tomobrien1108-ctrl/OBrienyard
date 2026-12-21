@@ -318,7 +318,8 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
   const subject = m.subject ?? '';
   const store = dockStore();
   const id = idFor((m.internetMessageId || m.id) + (many ? '|' + p.ref : ''));
-  if (await store.get('appts', id)) return { result: 'already booked' };
+  const had = await store.get('appts', id);
+  if (had) return { result: 'already booked', booking: Number(had.no) || undefined };
   const { appts, docks, lists } = await store.all();
   const now = Date.now();
   const from = m.from?.emailAddress?.address ?? '';
@@ -472,7 +473,8 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
         m.sheetText = sheets.map((b) => safeText(b)).join('\n');
         if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
         for (const out of await bookFromEmail(m))
-          if (out.result !== 'already booked') recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result, booking: out.booking });
+          // "already booked" happens when two checks run at once (two screens open): still list it, once.
+          if (out.result !== 'already booked' || !recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result === 'already booked' ? 'booked' : out.result, booking: out.booking, k: key });
       } catch (e) {
         recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
       }
