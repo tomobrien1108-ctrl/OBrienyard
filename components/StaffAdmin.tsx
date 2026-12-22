@@ -44,7 +44,7 @@ export default function StaffAdmin({ me, onClose }: { me: string; onClose: () =>
     if (pin && !/^\d{4}$/.test(pin)) return setErr('The PIN must be 4 numbers.');
     if (password && password.length < 8) return setErr('The password needs at least 8 characters.');
     if (password && !email.trim()) return setErr('Add an email for the password.');
-    const r = await fetch('/api/staff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim(), pin: pin || null, canMove, isAdmin, email: email.trim() || null, password: password || null }) }).catch(() => null);
+    const r = await fetch('/api/staff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editing?.id, name: name.trim(), pin: pin || null, canMove, isAdmin, email: email.trim() || null, password: password || null }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     if (!r?.ok) return setErr(d?.error || 'Could not save.');
     setMsg(`Saved ${name.trim()}.${pin ? ' Tell them their PIN.' : ''}${password ? ' Tell them their password.' : ''}`);
@@ -82,12 +82,8 @@ export default function StaffAdmin({ me, onClose }: { me: string; onClose: () =>
         </table>
 
         <h2 style={{ marginTop: 18, fontSize: 18 }}>{editing ? `Change ${editing.name}` : 'Add a person'}</h2>
-        {!editing && (
-          <>
-            <label htmlFor="st-name">Name</label>
-            <input id="st-name" className="inp" style={{ textTransform: 'none' }} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
-          </>
-        )}
+        <label htmlFor="st-name">Name</label>
+        <input id="st-name" className="inp" style={{ textTransform: 'none' }} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
         <label htmlFor="st-pin">{editing ? 'New PIN (leave empty to keep it)' : 'PIN (4 numbers)'}</label>
         <input id="st-pin" className="inp" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} autoComplete="off" />
         <label htmlFor="st-email">Email (for signing in on a computer)</label>

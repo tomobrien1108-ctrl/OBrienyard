@@ -23,6 +23,8 @@ export interface Store {
   getStaff(id: string): Promise<Staff | null>;
   // Add someone, or change their PIN/permissions if the name already exists.
   saveStaff(name: string, pin: string | null, canMove: boolean, isAdmin: boolean, login?: StaffLogin): Promise<void>;
+  // Change someone's name. Everything else about their sign-in stays the same.
+  renameStaff(id: string, name: string): Promise<void>;
   removeStaff(id: string): Promise<void>;
   checkPin(staffId: string, pin: string): Promise<{ ok: true; staff: Staff } | { ok: false; error: 'locked' | 'wrong' }>;
   checkPassword(email: string, password: string): Promise<{ ok: true; staff: Staff } | { ok: false; error: 'locked' | 'wrong' }>;
@@ -123,6 +125,18 @@ class SupabaseStore implements Store {
     if (login?.yardAccess !== undefined) row.yard_access = login.yardAccess;
     if (login?.portalAccess !== undefined) row.portal_access = login.portalAccess;
     const { error } = existing ? await this.db.from('staff').update(row).eq('id', existing.id) : await this.db.from('staff').insert(row);
+    if (error) throw error;
+  }
+
+  async renameStaff(id: string, name: string) {
+    // Names are unique, removed people included. If someone removed still holds this name, free it up first.
+    const { data: old, error: e1 } = await this.db.from('staff').select('id').eq('name', name).eq('active', false).neq('id', id).maybeSingle();
+    if (e1) throw e1;
+    if (old) {
+      const { error: e2 } = await this.db.from('staff').update({ name: `${name} (removed ${String(old.id).slice(0, 8)})` }).eq('id', old.id).eq('active', false);
+      if (e2) throw e2;
+    }
+    const { error } = await this.db.from('staff').update({ name }).eq('id', id);
     if (error) throw error;
   }
 
@@ -392,6 +406,13 @@ class MemoryStore implements Store {
     }
     this.fails.delete(s.id);
     return { ok: true as const, staff: { id: s.id, name: s.name, mobile: s.mobile ?? null, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
+  }
+
+  async renameStaff(id: string, name: string) {
+    const old = demoStaff.find((x) => x.name === name && x.id !== id && x.active === false);
+    if (old) old.name = `${name} (removed ${old.id})`;
+    const s = demoStaff.find((x) => x.id === id);
+    if (s) s.name = name;
   }
 
   async removeStaff(id: string) {

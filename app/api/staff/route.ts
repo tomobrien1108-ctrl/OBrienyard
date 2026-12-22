@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import type { StaffLogin } from '@/lib/types';
 import { createSession, getSession, isRegisteredDevice } from '@/lib/session';
+import { renameInDock } from '@/lib/dock';
 import { packerIdOf, cleanPackerId } from '@/lib/packer';
 import { cleanMobile } from '@/lib/sms';
 import { dockRoleOf, isDockRole, pinAllowed, portalOK, yardOK } from '@/lib/roles';
@@ -45,11 +46,17 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
   const store = getStore();
-  const b = (await req.json().catch(() => null)) as { name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean; email?: string | null; password?: string | null; dockRole?: string; yardAccess?: boolean; portalAccess?: boolean; resetCode?: string; packerId?: string | null; mobile?: string | null } | null;
+  const b = (await req.json().catch(() => null)) as { id?: string; name?: string; pin?: string; canMove?: boolean; isAdmin?: boolean; email?: string | null; password?: string | null; dockRole?: string; yardAccess?: boolean; portalAccess?: boolean; resetCode?: string; packerId?: string | null; mobile?: string | null } | null;
   const name = String(b?.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
   const pin = b?.pin ? String(b.pin) : null;
   if (!name) return NextResponse.json({ error: 'Enter a name.' }, { status: 400 });
   if (pin !== null && !/^\d{4}$/.test(pin)) return NextResponse.json({ error: 'The PIN must be 4 numbers.' }, { status: 400 });
+  // id: change this person, whose name may be new. Without it, the name says who.
+  const everyone = await store.listStaff();
+  const target = b?.id ? everyone.find((s) => s.id === b.id) : everyone.find((s) => s.name === name);
+  if (b?.id && !target) return NextResponse.json({ error: 'That person is no longer a user. Reload the page.' }, { status: 400 });
+  const oldName = target?.name ?? name;
+  const renamed = !!target && oldName !== name;
   // Email sign in: email undefined = leave as is, '' or null = remove it.
   const login: StaffLogin = {};
   if (b && 'email' in b) {
@@ -72,7 +79,7 @@ export async function POST(req: Request) {
   if (b && 'packerId' in b) {
     const code = cleanPackerId(b.packerId);
     if (code && code.length < 2) return NextResponse.json({ error: 'The user code needs at least 2 letters.' }, { status: 400 });
-    const clash = (await store.listStaff()).find((s) => s.name !== name && dockRoleOf(s) === 'forklift' && packerIdOf(s) === code);
+    const clash = (await store.listStaff()).find((s) => s.id !== target?.id && dockRoleOf(s) === 'forklift' && packerIdOf(s) === code);
     if (code && clash) return NextResponse.json({ error: `${clash.name} already uses user code ${code}.` }, { status: 400 });
     login.packerId = code || null;
   }
@@ -85,13 +92,22 @@ export async function POST(req: Request) {
   if (typeof b?.yardAccess === 'boolean') login.yardAccess = b.yardAccess;
   if (typeof b?.portalAccess === 'boolean') login.portalAccess = b.portalAccess;
   const session = await getSession();
-  const first = (await store.listStaff()).length === 0;
+  const first = everyone.length === 0;
   if (!first && !(session && (await store.getStaff(session.sub))?.is_admin)) return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
   // Another Super user can clear someone's authenticator app (lost phone). They set it up again at their next sign in.
   if (b?.resetCode) {
     if (b.resetCode === session!.sub) return NextResponse.json({ error: 'Ask another Super user to reset your sign-in code app.' }, { status: 400 });
     await store.setTotp(b.resetCode, { secret: null, pending: null });
     return NextResponse.json({ ok: true });
+  }
+  if (renamed) {
+    const taken = everyone.find((s) => s.id !== target.id && s.name.toLowerCase() === name.toLowerCase());
+    if (taken) return NextResponse.json({ error: `${taken.name} is already a user. Remove that one first, or use a different name.` }, { status: 400 });
+    // Without a user code of their own, their code comes from their name, so it can change with it.
+    const own = 'packerId' in login ? login.packerId : target.packer_id;
+    const code = packerIdOf({ name, packer_id: own });
+    const clash = !own && code !== packerIdOf(target) && (login.dockRole ?? dockRoleOf(target)) === 'forklift' && everyone.find((s) => s.id !== target.id && dockRoleOf(s) === 'forklift' && packerIdOf(s) === code);
+    if (clash) return NextResponse.json({ error: `With that name their user code would be ${code}, which ${clash.name} already uses. Type a different user code for them first.` }, { status: 400 });
   }
   if (first) {
     if (!pin) return NextResponse.json({ error: 'Choose a PIN.' }, { status: 400 });
@@ -101,9 +117,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, signedIn: true });
   }
   try {
-    if (login.password && !login.email && !(await store.listStaff()).find((s) => s.name === name)?.email) throw new Error('Add an email before setting a password.');
-    if (!isAdmin && name === session!.name) throw new Error("You can't take your own Super user / Manager access away. Ask another Super user.");
-    await store.saveStaff(name, pin, b?.canMove !== false, isAdmin, login);
+    if (login.password && !login.email && !target?.email) throw new Error('Add an email before setting a password.');
+    if (!isAdmin && target?.id === session!.sub) throw new Error("You can't take your own Super user / Manager access away. Ask another Super user.");
+    await store.saveStaff(oldName, pin, b?.canMove !== false, isAdmin, login);
+    if (renamed) {
+      await store.renameStaff(target.id, name);
+      try {
+        await renameInDock(oldName, name);
+      } catch (e) {
+        // Put the old name back, so pressing Save again does the whole change.
+        await store.renameStaff(target.id, oldName);
+        throw e;
+      }
+    }
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save.' }, { status: 400 });
   }
