@@ -437,10 +437,11 @@ async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?:
   return r.value ?? [];
 }
 
-// Read the last `days` days of the inbox again on the next check (emails already booked are left alone).
+// Read the last `days` days of the inbox again (emails already booked are listed with their booking, not booked twice).
 export async function rereadMailbox(store: Store, days = 3) {
   const status = await getMailStatus(store);
-  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: new Date(Date.now() - days * 864e5).toISOString(), recent: (status.recent ?? []).filter((r) => !/^skipped/.test(r.result)) });
+  // Forget which emails were read, so each one is listed again: an email already booked shows its booking and isn't booked twice.
+  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: new Date(Date.now() - days * 864e5).toISOString(), done: [], recent: [] });
   return checkMailbox(store, true);
 }
 
@@ -474,7 +475,7 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
         if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
         for (const out of await bookFromEmail(m))
           // "already booked" happens when two checks run at once (two screens open): still list it, once.
-          if (out.result !== 'already booked' || !recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result === 'already booked' ? 'booked' : out.result, booking: out.booking, k: key });
+          if (out.result !== 'already booked' || !recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result, booking: out.booking, k: key });
       } catch (e) {
         recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
       }

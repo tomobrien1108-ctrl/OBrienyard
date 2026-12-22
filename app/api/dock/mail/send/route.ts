@@ -19,6 +19,7 @@ async function allowed() {
   const s = await getSession();
   if (!s) return { s: null, res: NextResponse.json({ error: 'Please sign in.' }, { status: 401 }) };
   const me = await getStore().getStaff(s.sub);
+  if (me) s.name = me.name;
   const role = me ? dockRoleOf(me) : null;
   if (role !== 'super' && role !== 'supervisor') return { s: null, res: NextResponse.json({ error: 'Only a Supervisor or Super user can email PDFs.' }, { status: 403 }) };
   return { s, res: null };

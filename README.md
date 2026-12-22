@@ -31,7 +31,7 @@ The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and
 - **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked, ready to load** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
 - A second Pack Job email for an order already booked updates that booking (date, carrier…) and says what changed in its history.
 
-It checks every 2 minutes while the dock app or yard board is open (or whenever a scheduler calls `/api/dock/mail/cron`). Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
+It checks every 2 minutes while the dock app or yard board is open, and every 5 minutes around the clock from a Supabase timer: each production build sets up a `pg_cron` job (`dock-mail-check`) that calls `/api/dock/mail/cron` through `pg_net`, with a secret kept in the `settings` table (`cron_secret`). The build log says `migrate: inbox check every 5 minutes` when it's in place. To stop it, run `select cron.unschedule('dock-mail-check');` in the Supabase SQL editor. Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
 
 **Gmail inbox (no IT needed):** the app reads a Gmail address over IMAP with an app password. It only reads: nothing is marked read, moved or deleted.
 
