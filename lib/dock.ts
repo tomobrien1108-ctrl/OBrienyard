@@ -404,6 +404,31 @@ export async function ensureInductionNumbers(store: Store, lists: Record<string,
   return next;
 }
 
+// ---- Booking requests (Requesters, and carriers using a booking link) ----
+
+export async function nextBookingNo() {
+  const { appts } = await dockStore().all();
+  return Math.max(300, ...appts.map((a) => Number(a.no) || 0)) + 1;
+}
+
+// A new request, built only from the fields a requester may fill in. The server sets the number, status and bay.
+export function bookingRequest(id: string, d: Record<string, unknown>, by: string): { error: string } | { booking: Doc } {
+  const str = (v: unknown, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+  if (!str(d.carrier).trim() || !/^\d{4}-\d{2}-\d{2}$/.test(str(d.date)) || !/^\d{2}:\d{2}$/.test(str(d.start))) return { error: 'Add the carrier, date and preferred time.' };
+  const t = Date.now();
+  const task = ['Unload', 'Load', 'Cross-dock'].includes(str(d.task)) ? str(d.task) : 'Unload';
+  const dur = [30, 45, 60, 90, 120, 150, 180, 240].includes(Number(d.duration)) ? Number(d.duration) : 60;
+  const pallets = d.pallets === '' || d.pallets == null ? '' : Math.max(0, Math.min(999, Number(d.pallets) || 0));
+  return {
+    booking: {
+      id, created: t, task, carrier: str(d.carrier).trim(), supplier: str(d.supplier).trim(), dest: task === 'Load' ? str(d.dest).trim() : '', ref: str(d.ref), jobref: str(d.jobref), pallets, ptype: str(d.ptype, 40) || 'CHEP',
+      date: str(d.date), start: str(d.start), duration: dur, door: '', driver: str(d.driver), phone: str(d.phone, 40), rego: str(d.rego, 20).toUpperCase(), ttype: str(d.ttype, 40), trailer: '', notes: str(d.notes, 2000),
+      status: 'Requested', reqBy: by, req: { by, t }, steps: {}, docs: [], pod: null,
+      history: [{ t, what: 'Booking requested', by }, { t, what: `Time requested: ${str(d.date)} ${str(d.start)} for ${dur} mins`, by }],
+    },
+  };
+}
+
 // ---- When someone's name changes ----
 
 // A booking the forklift operator has finished. It keeps the name it was signed with.

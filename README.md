@@ -47,6 +47,8 @@ The first check only looks at the last day of email, so turning it on doesn't bo
 
 **Emailing PDFs from the same Gmail:** with a Gmail inbox, once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
 
+**Carrier booking links:** under **Bays, carriers & users > Carrier booking links**, a Super user makes a link (`/book/<code>`) to send to carriers. It opens a booking request form with no sign in. Requests come in as **Requested** and go through the same supervisor approval as any other. One link can be shared with every carrier (they type their company name), or a carrier can have their own (name filled in, and it lists the requests made with it). The page never gets anyone else's bookings, the bays or the customer list. Each link takes at most 20 requests an hour, and turning one off stops it straight away. The code is `lib/carrier-links.ts` and `app/api/dock/book`.
+
 **Microsoft 365 mailbox (IT, once):** the app reads the mailbox and, if allowed, emails PDFs from it, using an Entra app registration (`MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` in Vercel). Don't add Mail.Read or Mail.Send to the app in Entra (that opens every mailbox in the company). Instead, in Exchange Online PowerShell, give the app read (and send) on just the one mailbox (RBAC for Applications):
 
 ```powershell
@@ -78,6 +80,8 @@ Drivers fill in the **driver declaration** as part of checking in (sections A an
 ## Archive of old dock bookings
 
 Once a day (when the dock app is open, or when `/api/dock/mail/cron` runs), bookings dated more than 90 days ago move from the live list to the `dock_archive` table, so the dock app and the driver check-in pages stay quick as the years go by. Nothing is deleted. In Bookings, picking an old date, or searching with **All dates** on, shows archived bookings too, and they can still be opened, printed and changed. The cut-off is `ARCHIVE_DAYS` in `lib/dock.ts`.
+
+- **Live chat** (dock app): forklift operators get a **Chat to supervisor** button on every tablet screen. Every Supervisor and Super user sees the messages under **Forklift chat** and can answer. Messages typed with no signal wait on the tablet and send later. The box shows the last 14 days.
 
 ## Running it
 
