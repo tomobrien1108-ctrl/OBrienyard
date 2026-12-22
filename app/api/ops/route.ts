@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     // Device clocks can be off; never accept a time in the future.
     const at = new Date(op.at);
     const safeAt = isNaN(+at) || +at > Date.now() + 60e3 ? new Date() : at;
-    results.push(await store.apply({ ...op, at: safeAt.toISOString() } as Op, session.name));
+    results.push(await store.apply({ ...op, at: safeAt.toISOString() } as Op, p.name));
   }
   return NextResponse.json({ results });
   } catch (e) {
