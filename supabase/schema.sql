@@ -271,3 +271,25 @@ create index if not exists dock_archive_date_idx on dock_archive (date);
 alter table dock_archive enable row level security;
 -- The driver check-in pages read only bookings in a date window.
 create index if not exists dock_docs_appt_date_idx on dock_docs ((data->>'date')) where col = 'appts';
+
+-- Notification emails (Settings > Notifications in the dock app): what's waiting to go out, and the log of what was sent.
+-- The unique key means a rule emails each thing about a booking once, however many times the booking is saved.
+create table if not exists dock_notify (
+  id uuid primary key,
+  rule_id text not null,
+  appt_id text not null,
+  event text not null,
+  dedupe text not null,
+  no integer,
+  status text not null default 'pending',
+  sent_to text,
+  error text,
+  tries integer not null default 0,
+  next_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  sent_at timestamptz,
+  unique (rule_id, appt_id, dedupe)
+);
+create index if not exists dock_notify_due_idx on dock_notify (next_at) where status in ('pending', 'sending');
+create index if not exists dock_notify_created_idx on dock_notify (created_at desc);
+alter table dock_notify enable row level security;

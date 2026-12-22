@@ -4,6 +4,7 @@ import { getSession } from '@/lib/session';
 import { archiveBefore, autoArchive, bayOps, dockStore, isCol, isDocId, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
+import { sendDue } from '@/lib/dock-notify';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
 
@@ -40,6 +41,8 @@ export async function GET(req: Request) {
     const headers = { 'Cache-Control': 'no-store' };
     // While the dock app is open, book any new warehouse emails (every 2 minutes at most), after answering.
     after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
+    // Send any notification emails that are due.
+    after(() => sendDue().catch((e) => console.error('[dock notify]', e)));
     // Once a day, move bookings older than the archive cut-off out of the live list.
     after(() => autoArchive(getStore()).catch((e) => console.error('[dock archive]', e)));
     // Bookings dated before this are in the archive: the page asks for them when someone looks at an old day or searches.

@@ -46,6 +46,8 @@ The first check only looks at the last day of email, so turning it on doesn't bo
 
 **Emailing PDFs from the same Gmail:** once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
 
+**Notification rules:** under **Settings > Notifications** (Super users), each rule says which bookings (carrier, customer, type), when (booked, confirmed, picked, arrived, started, finished, date/time/bay changed, cancelled…) and who to email. Emails come from the same Gmail account about a minute after the change, so quick edits go out as one email, and bookings for the same rule are sent together. Each thing is emailed once per booking. The log under the rules shows what was sent, what's waiting and what failed (a failed email is tried 5 times). Waiting emails go out while the dock app is open, and from the 5-minute timer above when it isn't. The code is `lib/dock-notify.ts`; the queue and log are the `dock_notify` table.
+
 **Microsoft 365 mailbox (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
 
 ```powershell
