@@ -7,5 +7,6 @@ import type { Session } from './types';
 export async function canChangeYard(s: Session | null) {
   if (!s?.canMove) return false;
   const p = await getStore().getStaff(s.sub);
+  if (p) s.name = p.name; // their name may have changed since they signed in
   return !!p && p.can_move !== false && yardOK(p);
 }
