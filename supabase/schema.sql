@@ -272,6 +272,34 @@ alter table dock_archive enable row level security;
 -- The driver check-in pages read only bookings in a date window.
 create index if not exists dock_docs_appt_date_idx on dock_docs ((data->>'date')) where col = 'appts';
 
+-- Live chat between the forklift tablets and the supervisors. One conversation per forklift operator (op_id = staff.id).
+-- id comes from the device, so a message resent after a signal drop is only saved once.
+create table if not exists dock_chat (
+  id uuid primary key,
+  seq bigint generated always as identity unique,
+  op_id text not null,
+  op_name text not null,
+  from_op boolean not null,            -- true: the operator wrote it. false: a supervisor did
+  by_id text not null,
+  by_name text not null,
+  text text not null,
+  about text,                          -- the bay and booking open on the tablet, e.g. "Dock 2 · #325"
+  written_at timestamptz not null,     -- when it was typed (it may have waited for signal)
+  at timestamptz not null default now()
+);
+create index if not exists dock_chat_op_idx on dock_chat (op_id, seq);
+create index if not exists dock_chat_at_idx on dock_chat (at);
+alter table dock_chat enable row level security;
+-- How far each side has read. Supervisors share one marker per operator.
+create table if not exists dock_chat_read (
+  op_id text not null,
+  side text not null check (side in ('op', 'sup')),
+  seq bigint not null,
+  by_name text,
+  at timestamptz not null default now(),
+  primary key (op_id, side)
+);
+alter table dock_chat_read enable row level security;
 -- Security log: sign-ins (good and bad), refused actions, deletes and staff changes, with where they came from.
 -- level: 'info' (normal), 'watch' (worth a look) or 'alert' (looks wrong). flag says why, in plain words.
 -- Super users see it at /security and mark alerts as checked. Rows older than 90 days are cleared out.
