@@ -29,6 +29,7 @@ The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and
 
 - **"Pack Job details" email** (attachment `Pack Job details.XLS`: Tenant, Order Slip #, Order Date, items, Delivery Address, Carrier): makes one **Load** booking per Order Slip #. Order Date is the booking date; the time is left blank for the office to set, and the booking notes say so. Delivery address and items go in the notes.
 - **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked, ready to load** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
+- **".wms Pick Started" email** (no attachment; subject `.wms Pick Started 13791771 23-12-26`, body `… this packjob has started picking by <name>`): finds the open booking for that pack job number and marks **Pick started** in its history, with who is picking. The booking shows a **Picking** badge until the Pack Manifest marks it picked. It never makes a new booking. These emails are always read from the warehouse sender, whatever "Subject contains" says.
 - A second Pack Job email for an order already booked updates that booking (date, carrier…) and says what changed in its history.
 
 It checks every 2 minutes while the dock app or yard board is open, and every 5 minutes around the clock from a Supabase timer: each production build sets up a `pg_cron` job (`dock-mail-check`) that calls `/api/dock/mail/cron` through `pg_net`, with a secret kept in the `settings` table (`cron_secret`). The build log says `migrate: inbox check every 5 minutes` when it's in place. To stop it, run `select cron.unschedule('dock-mail-check');` in the Supabase SQL editor. Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
@@ -44,16 +45,21 @@ It checks every 2 minutes while the dock app or yard board is open, and every 5 
 
 The first check only looks at the last day of email, so turning it on doesn't book an old backlog.
 
-**Emailing PDFs from the same Gmail:** once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
+**Emailing PDFs from the same Gmail:** with a Gmail inbox, once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
 
-**Microsoft 365 mailbox (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
+**Microsoft 365 mailbox (IT, once):** the app reads the mailbox and, if allowed, emails PDFs from it, using an Entra app registration (`MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` in Vercel). Don't add Mail.Read or Mail.Send to the app in Entra (that opens every mailbox in the company). Instead, in Exchange Online PowerShell, give the app read (and send) on just the one mailbox (RBAC for Applications):
 
 ```powershell
 New-ServicePrincipal -AppId <MS_CLIENT_ID> -ObjectId <Enterprise app Object ID> -DisplayName "O'Brien Yard Board"
-New-ManagementScope -Name "Dock bookings mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'bookings@obrientransport.com.au'"
+New-ManagementScope -Name "Dock bookings mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '<mailbox address>'"
 New-ManagementRoleAssignment -App <MS_CLIENT_ID> -Role "Application Mail.Read" -CustomResourceScope "Dock bookings mailbox"
-Test-ServicePrincipalAuthorization -Identity <MS_CLIENT_ID> -Resource bookings@obrientransport.com.au
+New-ManagementRoleAssignment -App <MS_CLIENT_ID> -Role "Application Mail.Send" -CustomResourceScope "Dock bookings mailbox"
+Test-ServicePrincipalAuthorization -Identity <MS_CLIENT_ID> -Resource <mailbox address>
 ```
+
+The Object ID is the one on the app's **Enterprise applications** page, not App registrations. The test should say InScope True for this mailbox (and False for anyone else's); it can take up to about 2 hours to start working. If the mailbox is renamed later, update the scope: `Set-ManagementScope "Dock bookings mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '<new address>'"`, and change the address in the dock app.
+
+With a Microsoft 365 mailbox set in the dock app, **Email PDF** sends from that mailbox (a copy goes in its Sent Items). Microsoft takes about 3 MB per send from the app, so a bigger PDF goes by the Gmail account if that's set up too, or the app asks you to download it and email it from Outlook.
 
 **Without IT (a helper on a computer):** set `DOCK_IMPORT_TOKEN` in Vercel (any long random string). Anything on a computer that can read the emails, such as a Claude Desktop scheduled task using Outlook, can then send the attachments in:
 

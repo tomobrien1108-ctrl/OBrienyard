@@ -300,9 +300,44 @@ const matchName = (list: unknown, v: string) => (Array.isArray(list) ? (list as 
 export type Mail = { id: string; internetMessageId?: string; subject?: string; receivedDateTime: string; hasAttachments?: boolean; from?: { emailAddress?: { address?: string; name?: string } }; body?: { contentType?: string; content?: string }; sheetText?: string; orders?: Parsed[] };
 export type Booked = { result: string; booking?: number; ref?: string };
 
+// ---------------- Pick started ----------------
+
+// The .wms "Pick Started" email: no attachment, just a line of text.
+//   Subject: ".wms Pick Started 13791771 23-12-26"
+//   Body:    "13791771 23-12-26 this packjob has started picking by Howard MacKinven"
+// The number is the pack job (the Order Slip # the booking was made with), the date is the job's date.
+export type PickStarted = { ref: string; by: string };
+export function parsePickStarted(subject: string, body: string): PickStarted | null {
+  const text = htmlToText(body).replace(/\s+/g, ' ');
+  const isIt = /pick(ing)?\s*started/i.test(subject) || /has started picking/i.test(text);
+  if (!isIt) return null;
+  const ref = (subject.match(/pick(?:ing)?\s*started\W+([A-Z0-9][A-Z0-9/-]{2,})/i) ?? text.match(/\b([A-Z0-9][A-Z0-9/-]{2,})\b[^.]{0,40}?has started picking/i) ?? [])[1] ?? '';
+  const by = (text.match(/started picking by ([^.\n]{2,60}?)(?:\s+This message\b|[.\n]|$)/i) ?? [])[1]?.trim() ?? '';
+  return { ref: ref.slice(0, 60), by: by.slice(0, 60) };
+}
+
+// Marks "Pick started" on the booking for that pack job. Never makes a booking: the Pack Job email made it already.
+export async function markPickStarted(m: Mail, ps: PickStarted): Promise<Booked> {
+  if (!ps.ref) return { result: 'pick started, but no pack job number found in the email' };
+  const store = dockStore();
+  const { appts } = await store.all();
+  const r = norm(ps.ref);
+  const open = appts.filter((a) => !DONE.includes(String(a.status)));
+  // The booking's reference first; failing that, a booking whose warehouse email mentioned the number.
+  const same = open.find((a) => norm(String(a.ref ?? '')) === r) ?? open.find((a) => new RegExp(`\\b${r}\\b`).test(norm(String((a.source as { subject?: string } | undefined)?.subject ?? ''))));
+  if (!same) return { result: `pick started for ${ps.ref}, but no open booking has that number`, ref: ps.ref };
+  if (same.pickStarted || same.picked) return { result: `booking ${same.no} already had pick started`, booking: Number(same.no), ref: ps.ref };
+  const t = Date.parse(m.receivedDateTime) || Date.now();
+  const what = `Pick started${ps.by ? ' by ' + ps.by : ''} (.wms)`;
+  await store.put('appts', same.id, { ...same, pickStarted: { t, by: ps.by }, history: [...((same.history as unknown[]) ?? []), { t, what, by: WHO }] });
+  return { result: `booking ${same.no} marked pick started${ps.by ? ' by ' + ps.by : ''}`, booking: Number(same.no), ref: ps.ref };
+}
+
 // One email can carry several orders (the .wms attachment has a row per item, maybe across orders).
 export async function bookFromEmail(m: Mail, today = todayISO()): Promise<Booked[]> {
   const subject = m.subject ?? '';
+  const ps = m.orders?.length ? null : parsePickStarted(subject, m.body?.content ?? '');
+  if (ps) return [await markPickStarted(m, ps)];
   let orders = m.orders ?? [];
   if (!orders.length) {
     const html = m.body?.contentType === 'html';
@@ -403,7 +438,9 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
 function skipReason(m: Mail, s: MailSettings) {
   const f = (m.from?.emailAddress?.address ?? '').toLowerCase();
   if (s.from && !s.from.toLowerCase().split(/[,;\s]+/).filter(Boolean).some((x) => f === x || f.endsWith(x.startsWith('@') ? x : '@' + x))) return `skipped: sent by ${f || 'unknown'}, not ${s.from} (clear "Only emails from" to read it)`;
-  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject))) return `skipped: subject doesn't contain "${s.subject}"`;
+  const words = (s.subject ?? '').split(/[,;]/).map(norm).filter(Boolean);
+  // "Pick Started" emails are always read when they come from the warehouse sender.
+  if (words.length && !words.some((w) => norm(m.subject ?? '').includes(w)) && !/pick(ing)? started/i.test(m.subject ?? '')) return `skipped: subject doesn't contain "${s.subject}"`;
   return '';
 }
 
@@ -420,8 +457,15 @@ export function addresses(s: string): string[] | null {
   return list;
 }
 
-// The Gmail address PDFs are emailed from, or '' if sending isn't set up.
-export const canSend = (mailbox: string) => (hasGmail() ? gmailSender(mailbox) : '');
+// Where PDFs are emailed from: a Microsoft 365 mailbox sends from itself (IT gives the app Mail.Send on it),
+// otherwise the dock app's Gmail account. '' if sending isn't set up.
+export function sender(mailbox: string): { from: string; via: 'microsoft' | 'gmail' } | null {
+  const m = mailbox.trim().toLowerCase();
+  if (m && !isGmail(m) && hasGraph()) return { from: m, via: 'microsoft' };
+  const g = hasGmail() ? gmailSender(mailbox) : '';
+  return g ? { from: g, via: 'gmail' } : null;
+}
+export const canSend = (mailbox: string) => sender(mailbox)?.from ?? '';
 
 // How this mailbox is read, and whether that's set up.
 export const mailReader = (mailbox: string) => (isGmail(mailbox) ? { kind: 'gmail' as const, ready: hasGmail() } : { kind: 'microsoft' as const, ready: hasGraph() });
