@@ -293,3 +293,32 @@ create table if not exists dock_notify (
 create index if not exists dock_notify_due_idx on dock_notify (next_at) where status in ('pending', 'sending');
 create index if not exists dock_notify_created_idx on dock_notify (created_at desc);
 alter table dock_notify enable row level security;
+
+-- Live chat between the forklift tablets and the supervisors. One conversation per forklift operator (op_id = staff.id).
+-- id comes from the device, so a message resent after a signal drop is only saved once.
+create table if not exists dock_chat (
+  id uuid primary key,
+  seq bigint generated always as identity unique,
+  op_id text not null,
+  op_name text not null,
+  from_op boolean not null,            -- true: the operator wrote it. false: a supervisor did
+  by_id text not null,
+  by_name text not null,
+  text text not null,
+  about text,                          -- the bay and booking open on the tablet, e.g. "Dock 2 · #325"
+  written_at timestamptz not null,     -- when it was typed (it may have waited for signal)
+  at timestamptz not null default now()
+);
+create index if not exists dock_chat_op_idx on dock_chat (op_id, seq);
+create index if not exists dock_chat_at_idx on dock_chat (at);
+alter table dock_chat enable row level security;
+-- How far each side has read. Supervisors share one marker per operator.
+create table if not exists dock_chat_read (
+  op_id text not null,
+  side text not null check (side in ('op', 'sup')),
+  seq bigint not null,
+  by_name text,
+  at timestamptz not null default now(),
+  primary key (op_id, side)
+);
+alter table dock_chat_read enable row level security;
