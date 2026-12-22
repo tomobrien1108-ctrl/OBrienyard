@@ -22,7 +22,7 @@ export const isDocId = (id: unknown): id is string => typeof id === 'string' && 
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'rego', 'trailer', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'dest', 'rego', 'trailer', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
@@ -422,4 +422,85 @@ export async function ensureInductionNumbers(store: Store, lists: Record<string,
   const next = { ...lists, drivers: r.drivers };
   await store.put('settings', 'docklists', { ...next, id: 'docklists' });
   return next;
+}
+
+// ---- Booking requests (Requesters, and carriers using a booking link) ----
+
+export async function nextBookingNo() {
+  const { appts } = await dockStore().all();
+  return Math.max(300, ...appts.map((a) => Number(a.no) || 0)) + 1;
+}
+
+// A new request, built only from the fields a requester may fill in. The server sets the number, status and bay.
+export function bookingRequest(id: string, d: Record<string, unknown>, by: string): { error: string } | { booking: Doc } {
+  const str = (v: unknown, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+  if (!str(d.carrier).trim() || !/^\d{4}-\d{2}-\d{2}$/.test(str(d.date)) || !/^\d{2}:\d{2}$/.test(str(d.start))) return { error: 'Add the carrier, date and preferred time.' };
+  const t = Date.now();
+  const task = ['Unload', 'Load', 'Cross-dock'].includes(str(d.task)) ? str(d.task) : 'Unload';
+  const dur = [30, 45, 60, 90, 120, 150, 180, 240].includes(Number(d.duration)) ? Number(d.duration) : 60;
+  const pallets = d.pallets === '' || d.pallets == null ? '' : Math.max(0, Math.min(999, Number(d.pallets) || 0));
+  return {
+    booking: {
+      id, created: t, task, carrier: str(d.carrier).trim(), supplier: str(d.supplier).trim(), dest: task === 'Load' ? str(d.dest).trim() : '', ref: str(d.ref), jobref: str(d.jobref), pallets, ptype: str(d.ptype, 40) || 'CHEP',
+      date: str(d.date), start: str(d.start), duration: dur, door: '', driver: str(d.driver), phone: str(d.phone, 40), rego: str(d.rego, 20).toUpperCase(), ttype: str(d.ttype, 40), trailer: '', notes: str(d.notes, 2000),
+      status: 'Requested', reqBy: by, req: { by, t }, steps: {}, docs: [], pod: null,
+      history: [{ t, what: 'Booking requested', by }, { t, what: `Time requested: ${str(d.date)} ${str(d.start)} for ${dur} mins`, by }],
+    },
+  };
+}
+
+// ---- When someone's name changes ----
+
+// A booking the forklift operator has finished. It keeps the name it was signed with.
+const jobDone = (a: Doc) => {
+  const steps = (a.steps ?? {}) as Record<string, unknown>;
+  const fk = a.fk as Record<string, unknown> | undefined;
+  return ['Completed', 'Cancelled', 'No-show'].includes(String(a.status)) || !!steps.signed || !!(steps.loaded && (!fk || fk.sheetAt));
+};
+
+// The booking with this person's new name on whatever says whose job it is, or null if nothing changes.
+// History lines and signed declarations are records of what was signed at the time, so they are left alone.
+export function renameInBooking(a: Doc, from: string, to: string): Doc | null {
+  const next: Doc = { ...a };
+  let changed = false;
+  if (a.reqBy === from) {
+    next.reqBy = to;
+    changed = true;
+  }
+  if (!jobDone(a)) {
+    if (a.forklift === from) {
+      next.forklift = to;
+      changed = true;
+    }
+    for (const [k, f] of [['fk', 'by'], ['fkHand', 'from']] as const) {
+      const v = a[k] as Record<string, unknown> | undefined;
+      if (v && typeof v === 'object' && v[f] === from) {
+        next[k] = { ...v, [f]: to };
+        changed = true;
+      }
+    }
+  }
+  return changed ? next : null;
+}
+
+export function renameOnBay(d: Doc, from: string, to: string): Doc | null {
+  const ops = bayOps(d);
+  if (!ops.includes(from)) return null;
+  const next = [...new Set(ops.map((n) => (n === from ? to : n)))];
+  return { ...d, ops: next, op: next[0] ?? '' };
+}
+
+// Carry a changed name through to the bays, jobs in progress and booking requests.
+export async function renameInDock(from: string, to: string) {
+  const st = dockStore();
+  const data = await st.all();
+  for (const [col, docs, fix] of [['docks', data.docks, renameOnBay], ['appts', data.appts, renameInBooking]] as const) {
+    for (const d of docs) {
+      if (!fix(d, from, to)) continue;
+      // Read it again just before saving, so a change made on a tablet in the meantime isn't lost.
+      const cur = await st.get(col, d.id);
+      const next = cur && fix(cur, from, to);
+      if (next) await st.put(col, d.id, next);
+    }
+  }
 }

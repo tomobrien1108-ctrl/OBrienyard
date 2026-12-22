@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
-import { sheetToText, sheetsToOrders, bookFromEmail, addresses, canSend, checkMailbox, getMailSettings, mailReader, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
+import { sheetToText, sheetsToOrders, bookFromEmail, addresses, canSend, checkMailbox, rereadMailbox, getMailSettings, mailReader, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -30,7 +30,7 @@ export async function GET() {
   }
 }
 
-type Body = { op?: string; sendTo?: unknown; mailbox?: unknown; subject?: unknown; from?: unknown; on?: unknown; email?: { subject?: unknown; body?: unknown; file?: unknown } };
+type Body = { op?: string; days?: unknown; sendTo?: unknown; mailbox?: unknown; subject?: unknown; from?: unknown; on?: unknown; email?: { subject?: unknown; body?: unknown; file?: unknown } };
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export async function POST(req: Request) {
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
     if (b.op === 'check') {
       const reader = mailReader((await getMailSettings(store)).mailbox);
       if (!reader.ready) return NextResponse.json({ error: reader.kind === 'gmail' ? 'The Gmail app password isn\'t set yet (GMAIL_APP_PASSWORD in Vercel).' : 'The board\'s Microsoft app isn\'t set up yet (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).' }, { status: 400 });
-      const r = await checkMailbox(store, true);
+      const r = b.op === 'check' && b.days ? await rereadMailbox(store, Math.min(14, Math.max(1, Number(b.days) || 3))) : await checkMailbox(store, true);
       if (!r) return NextResponse.json({ error: 'Add the mailbox and turn it on first.' }, { status: 400 });
       const { done: _done, ...st } = r;
       return NextResponse.json({ status: st });

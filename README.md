@@ -31,7 +31,7 @@ The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and
 - **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked, ready to load** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
 - A second Pack Job email for an order already booked updates that booking (date, carrier…) and says what changed in its history.
 
-It checks every 2 minutes while the dock app or yard board is open (or whenever a scheduler calls `/api/dock/mail/cron`). Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
+It checks every 2 minutes while the dock app or yard board is open, and every 5 minutes around the clock from a Supabase timer: each production build sets up a `pg_cron` job (`dock-mail-check`) that calls `/api/dock/mail/cron` through `pg_net`, with a secret kept in the `settings` table (`cron_secret`). The build log says `migrate: inbox check every 5 minutes` when it's in place. To stop it, run `select cron.unschedule('dock-mail-check');` in the Supabase SQL editor. Set the mailbox under **Bays & carriers > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
 
 **Gmail inbox (no IT needed):** the app reads a Gmail address over IMAP with an app password. It only reads: nothing is marked read, moved or deleted.
 
@@ -45,6 +45,8 @@ It checks every 2 minutes while the dock app or yard board is open (or whenever 
 The first check only looks at the last day of email, so turning it on doesn't book an old backlog.
 
 **Emailing PDFs from the same Gmail:** once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
+
+**Carrier booking links:** under **Bays, carriers & users > Carrier booking links**, a Super user makes a link (`/book/<code>`) to send to carriers. It opens a booking request form with no sign in. Requests come in as **Requested** and go through the same supervisor approval as any other. One link can be shared with every carrier (they type their company name), or a carrier can have their own (name filled in, and it lists the requests made with it). The page never gets anyone else's bookings, the bays or the customer list. Each link takes at most 20 requests an hour, and turning one off stops it straight away. The code is `lib/carrier-links.ts` and `app/api/dock/book`.
 
 **Microsoft 365 mailbox (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
 
@@ -72,6 +74,8 @@ Drivers fill in the **driver declaration** as part of checking in (sections A an
 ## Archive of old dock bookings
 
 Once a day (when the dock app is open, or when `/api/dock/mail/cron` runs), bookings dated more than 90 days ago move from the live list to the `dock_archive` table, so the dock app and the driver check-in pages stay quick as the years go by. Nothing is deleted. In Bookings, picking an old date, or searching with **All dates** on, shows archived bookings too, and they can still be opened, printed and changed. The cut-off is `ARCHIVE_DAYS` in `lib/dock.ts`.
+
+- **Live chat** (dock app): forklift operators get a **Chat to supervisor** button on every tablet screen. Every Supervisor and Super user sees the messages under **Forklift chat** and can answer. Messages typed with no signal wait on the tablet and send later. The box shows the last 14 days.
 
 ## Running it
 
