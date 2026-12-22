@@ -907,8 +907,6 @@ async function tcdSubmit(j){if(kind(j)==='out')return vciSubmit(j);const D=fd(j.
 const VCI=[[1,'Has the truck / trailer been cleaned prior to loading? (visual inspection)'],[2,'Is the truck / trailer visually free of any signs of pests (birds, insects or rodents) or pest activity (pest droppings), free of debris, broken wood pieces, metal, glass, hard or brittle plastics?'],[3,'Is the truck / trailer free of any foreign odour or off smell?'],[4,'Is the truck / trailer structurally in good condition, no holes, rips or leaks, and no spills noticed during inspection? (walls / curtains / ceiling in good condition; no holes exposing outside air; no cracks or panel separation and door seals are intact)'],[5,'Is the truck / trailer free from chemicals and pesticides? No chemicals or pesticides are permitted to be carried with Asahi products.'],[6,'Do the truck / trailer doors close effectively? Outbound loads shall be either locked or secured before leaving the site.'],[7,'Finished products MUST be inspected prior to loading: clean and free of any contamination such as pallet / wooden pieces, overhanging stretch wrap, pest droppings, rubbish or debris'],[8,'No damaged stock has been loaded into the vehicle?'],[9,'Have security seals been applied to the truck or trailer? If YES, list the seal numbers']];
 const VCIPRE=[1,2,3,4,5,6,7];
 const isVci=t=>!!(t&&t.form==='vci');
-// Load jobs: the driver doesn't sign. The check sheet offers their name (optional) unless an older inspection already has it signed.
-const askDrv=j=>isVci(j.tcd)&&!j.tcd.drv;
 const needSeal=j=>/martin\s*brower/i.test([j.supplier,j.carrier,j.ref,j.notes].join(' '));
 function vciForm(j){const D=fd(j.id);const T=D.tc||(D.tc={items:{},c:{},act:[]});const v=(k,dflt)=>esc(T[k]??dflt??'');
  const inp=(k,label,dflt,extra='')=>`<label>${label}<input data-tc="${k}" value="${v(k,dflt)}" ${extra}></label>`;
@@ -1227,7 +1225,6 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
   ${inb?photos:''}
   <div class="bar" style="margin:0"><h3>Your signature</h3><button class="btn sm ghost" data-a="fksigclr" style="color:var(--or)">Clear</button></div><canvas class="sig" id="fksig"></canvas>
   <label style="max-width:320px">Name<input data-fd="name" value="${esc(D.name??S.me)}"></label>
-  ${askDrv(j)?`<label style="max-width:320px">Transport driver's name (optional)<input data-fd="drvName" list="fl-drv" value="${esc(D.drvName??(j.tcd.driver||j.driver||''))}" autocomplete="off"></label>`:''}
   ${inb?'':photos}
   <p class="err" id="fkerr" role="alert"></p><button class="btn g big"${inb?'':' style="min-height:76px;font-size:24px"'} data-a="fksheet">${inb?'Sign and complete job':'✓ Finish loading'}</button>${!inb&&!st.loaded?'<button class="btn ghost" data-a="fkuncount">Back to loading</button>':''}</div>`}
  else{const items=CHK[kind(j)];const no=items.filter(([k])=>(f.sheet||{})[k]==='No');
@@ -1260,10 +1257,9 @@ async function fkAct(a){const j=appt(S.fk.job);if(!j)return;const D=fd(j.id),f=j
   const no=items.filter(([k])=>D.items[k]==='No');if(no.length&&!String(D.comments||'').trim()){err.textContent='Add a comment for each No.';return}
   if(kind(j)==='out'){/* seal numbers are optional, except Martin Brower loads (note 2 on the Asahi checklist) */if(needSeal(j)&&(D.items.v9!=='Yes'||!String(D.seal||'').trim())){err.textContent='Martin Brower loads must be sealed with numbered security seals. Fit the seals and record the numbers.';return}}
   if(!(f.photos||[]).length){err.textContent=kind(j)==='in'?'Take a photo of the load in the staging bay.':'Take at least one photo of the load.';return}const sig=S.sigs['fk'+j.id];if(!sig){err.textContent='Sign the sheet.';return}const who=String(D.name??S.me).trim();if(!who){err.textContent='Add your name.';return}
-  const drvName=askDrv(j)?String(D.drvName??(j.tcd.driver||j.driver||'')).trim():'';
   /* a load finishes here: the count and the sheet save together, with a history line each (not again if an older version already saved the count) */
   const was=j.steps&&j.steps.loaded,recount=out&&(!was||Object.keys(p.fk).some(k=>String(p.fk[k]??'')!==String(f[k]??'')));
-  await upd(recount?{...j,history:hist(j,palLog(j,p.fk)+palNc(p.fk),who)}:j,{...(out&&!was?{steps:{...j.steps,loaded:tnow()}}:{}),fk:{...f,...p.fk,...(out&&!was?{end:toT(nowM())}:{}),sheet:{...D.items},seal:D.seal||'',comments:D.comments||'',sig,by:who,sheetAt:tnow()},...(isVci(j.tcd)?{tcd:{...j.tcd,...(askDrv(j)?{driver:drvName}:{}),pdf:null}}:{})},(kind(j)==='in'?'Inbound':'Outbound')+' load check sheet signed by '+who+(no.length?': '+no.length+' issue(s)':': all OK'),who);S.fk.stage='';if(isVci(j.tcd)){if(S.kept)S.kept[j.id]=0;setTimeout(()=>tcdAutoKeep(j.id),1500)}}
+  await upd(recount?{...j,history:hist(j,palLog(j,p.fk)+palNc(p.fk),who)}:j,{...(out&&!was?{steps:{...j.steps,loaded:tnow()}}:{}),fk:{...f,...p.fk,...(out&&!was?{end:toT(nowM())}:{}),sheet:{...D.items},seal:D.seal||'',comments:D.comments||'',sig,by:who,sheetAt:tnow()},...(isVci(j.tcd)?{tcd:{...j.tcd,driver:j.tcd.driver||j.driver||'',pdf:null}}:{})},(kind(j)==='in'?'Inbound':'Outbound')+' load check sheet signed by '+who+(no.length?': '+no.length+' issue(s)':': all OK'),who);S.fk.stage='';if(isVci(j.tcd)){if(S.kept)S.kept[j.id]=0;setTimeout(()=>tcdAutoKeep(j.id),1500)}}
  else if(a==='fksigclr'){const c=$('#fksig');c.getContext('2d').clearRect(0,0,c.width,c.height);S.sigs['fk'+j.id]=''}
  else if(a==='fkback'){S.fk.job=null;S.fk.stage='';render()}
  else if(a==='fkend'){const stp={check:'Check details',tcd:kind(j)==='out'?'Vehicle inspection':'Trailer condition',work:verb(j),count:'Count pallets',sheet:'Check sheet'}[fkStage(j)]||'';const who=S.me||'Forklift';
