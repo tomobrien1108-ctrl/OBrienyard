@@ -10,6 +10,8 @@ const nextConfig = {
       { source: '/checkin', destination: '/dock/app.html' },
       // The check-in office tablet: the same page, bigger, and it forgets each driver when they're done.
       { source: '/checkin/tablet', destination: '/dock/app.html' },
+      // Carriers' booking request page, opened from a link made in Settings (no sign in; the code in the link is the key).
+      { source: '/book/:code', destination: '/book/app.html' },
       // Driver portal: /portal is the office (bookings, timeline, drivers & trucks); /driver is the drivers' phone app.
       { source: '/portal', destination: '/portal/app.html' },
       { source: '/driver', destination: '/portal/app.html' },
@@ -31,6 +33,15 @@ const nextConfig = {
       },
       { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
       { source: '/dock/:file*', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+      // The code is in the address: keep it out of search engines and out of the address sent to other sites.
+      {
+        source: '/book/:code*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+        ],
+      },
       { source: '/portal/:file*', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
     ];
   },
