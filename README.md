@@ -73,6 +73,8 @@ Drivers fill in the **driver declaration** as part of checking in (sections A an
 
 Once a day (when the dock app is open, or when `/api/dock/mail/cron` runs), bookings dated more than 90 days ago move from the live list to the `dock_archive` table, so the dock app and the driver check-in pages stay quick as the years go by. Nothing is deleted. In Bookings, picking an old date, or searching with **All dates** on, shows archived bookings too, and they can still be opened, printed and changed. The cut-off is `ARCHIVE_DAYS` in `lib/dock.ts`.
 
+- **Live chat** (dock app): forklift operators get a **Chat to supervisor** button on every tablet screen. Every Supervisor and Super user sees the messages under **Forklift chat** and can answer. Messages typed with no signal wait on the tablet and send later. The box shows the last 14 days.
+
 ## Roll-over of unfinished bookings
 
 Once a day, just after midnight Sydney time (on the first refresh of the dock app, or when `/api/dock/mail/cron` runs), bookings from earlier days that were never started move to today. That covers Requested, Booked, Confirmed, Delayed, Arrived and At Bay; In Progress, Completed, Cancelled and No-show stay where they are. A rolled booking keeps its number, time and bay, gets a "Rolled from" badge and a history line, and keeps rolling each day until someone works it. If its bay is already taken at that time today, it goes to Unallocated instead. A recurring booking isn't rolled when its series already has a booking today, so the carrier never gets two. The first run only looks at yesterday; after that it covers every day since it last ran, up to 7 days back.
