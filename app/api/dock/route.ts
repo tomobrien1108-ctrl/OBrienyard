@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
-import { archiveBefore, autoArchive, autoRollover, bayOps, dockStore, isCol, isDocId, renameInBooking, type Doc } from '@/lib/dock';
+import { archiveBefore, autoArchive, autoRollover, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
@@ -100,21 +100,10 @@ export async function POST(req: Request) {
     if (role === 'requester') {
       if (body.col !== 'appts' || body.op !== 'put' || !body.data || typeof body.data !== 'object') return NextResponse.json({ error: 'Requesters can only send booking requests.' }, { status: 403 });
       if (await dockStore().get('appts', body.id)) return NextResponse.json({ error: 'Requesters can only send new booking requests.' }, { status: 403 });
-      const d = body.data as Doc;
-      const str = (v: unknown, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
-      if (!str(d.carrier).trim() || !/^\d{4}-\d{2}-\d{2}$/.test(str(d.date)) || !/^\d{2}:\d{2}$/.test(str(d.start))) return NextResponse.json({ error: 'Add the carrier, date and preferred time.' }, { status: 400 });
-      const all = await dockStore().all();
-      const no = Math.max(300, ...all.appts.map((a) => Number(a.no) || 0)) + 1;
-      const t = Date.now();
-      const task = ['Unload', 'Load', 'Cross-dock'].includes(str(d.task)) ? str(d.task) : 'Unload';
-      const dur = [30, 45, 60, 90, 120, 150, 180, 240].includes(Number(d.duration)) ? Number(d.duration) : 60;
-      const pallets = d.pallets === '' || d.pallets == null ? '' : Math.max(0, Math.min(999, Number(d.pallets) || 0));
-      const clean: Doc = {
-        id: body.id, no, created: t, task, carrier: str(d.carrier).trim(), supplier: str(d.supplier).trim(), dest: task === 'Load' ? str(d.dest).trim() : '', ref: str(d.ref), jobref: str(d.jobref), pallets, ptype: str(d.ptype, 40) || 'CHEP',
-        date: str(d.date), start: str(d.start), duration: dur, door: '', driver: str(d.driver), phone: str(d.phone, 40), rego: str(d.rego, 20).toUpperCase(), ttype: str(d.ttype, 40), trailer: '', notes: str(d.notes, 2000),
-        status: 'Requested', reqBy: s.name, req: { by: s.name, t }, steps: {}, docs: [], pod: null,
-        history: [{ t, what: 'Booking requested', by: s.name }, { t, what: `Time requested: ${str(d.date)} ${str(d.start)} for ${dur} mins`, by: s.name }],
-      };
+      const r = bookingRequest(body.id, body.data as Doc, s.name);
+      if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
+      const no = await nextBookingNo();
+      const clean: Doc = { ...r.booking, no };
       await dockStore().put('appts', body.id, clean);
       return NextResponse.json({ ok: true, no });
     }
