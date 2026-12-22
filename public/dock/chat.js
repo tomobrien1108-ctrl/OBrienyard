@@ -32,7 +32,15 @@
 #chf{display:flex;gap:8px;padding:10px;border-top:1px solid #d9dee3;background:#fff}#chf[hidden]{display:none}#chf textarea{flex:1;min-height:52px;max-height:120px;resize:none;font-size:17px;padding:13px 12px;background:#fff;color:#16191d;border:1px solid #b9c1c9;border-radius:10px}
 #chf button{min-height:52px;padding:0 18px;border:0;border-radius:10px;background:#66ccff;color:#0b1f2e;font-weight:700;font-size:17px}
 /* room under the last button on a tablet, so the chat button never has to sit on top of "Finish loading" */
-body.ch-op main{padding-bottom:110px}`;
+body.ch-op main{padding-bottom:110px}
+/* On a phone a floating button always sits on top of a booking, so it becomes a bar along the bottom and the page ends above it. */
+@media(max-width:640px),(max-width:932px) and (max-height:480px){
+#chb{left:0;right:0;bottom:0;width:100%;min-height:52px;border-radius:0;justify-content:center;box-shadow:0 -1px 0 #ffffff33,0 60px 0 60px #0f2a44;clip-path:inset(-1px 0 -120px 0)}
+#chb.new{box-shadow:0 60px 0 60px ${WARN}}
+#cht{bottom:64px}
+body.ch-on main{padding-bottom:76px}
+body.ch-on #reqb,body.ch-on #ncb{margin-bottom:52px}
+}`;
   document.head.appendChild(css);
 
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -79,11 +87,12 @@ body.ch-op main{padding-bottom:110px}`;
     return el('div', { className: 'chm' + (mine ? ' me' : '') + (waiting ? ' wait' : '') }, el('p', { textContent: m.text }), el('small', { textContent: foot }));
   }
   function draw() {
-    if (!C.side) { btn.hidden = panel.hidden = toast.hidden = true; document.body.classList.remove('ch-op'); return; }
+    if (!C.side) { btn.hidden = panel.hidden = toast.hidden = true; document.body.classList.remove('ch-op', 'ch-on'); return; }
     const isOp = C.side === 'op';
     // Supervisors already have "requests to approve" and "to sign off" buttons on the right.
     for (const e of [btn, toast, panel]) { e.classList.toggle('ch-r', isOp); e.classList.toggle('ch-l', !isOp); }
     document.body.classList.toggle('ch-op', isOp);
+    document.body.classList.add('ch-on');
     const n = ops().reduce((t, o) => t + unread(o), 0);
     btn.hidden = C.open; panel.hidden = !C.open;
     btn.classList.toggle('new', n > 0);
