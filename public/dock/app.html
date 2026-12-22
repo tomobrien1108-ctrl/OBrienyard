@@ -97,6 +97,7 @@ form:not(:has(input[name="task"][value="Load"]:checked)) .ld{display:none}.xd,.r
 .photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.photos img,.photos label{aspect-ratio:1;width:100%;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .photos label{display:grid;place-items:center;font-size:30px;color:var(--mute);background:var(--pan);cursor:pointer}
 canvas.sig{width:100%;height:150px;background:#202226;border-radius:8px;border:1px solid var(--line);touch-action:none;display:block}
+/* stays on screen while the operator scrolls; --hdr is the height of the fixed page header, if there is one */.panel.howto{position:sticky;top:var(--hdr,0px);z-index:20;margin-bottom:14px;padding:14px 16px;border-left:6px solid var(--or);background:color-mix(in srgb,var(--or) 18%,var(--pan));font-size:18px;font-weight:600;box-shadow:0 6px 16px rgba(0,0,0,.18)}.panel.howto.no{--or:var(--red)}
 .fk{max-width:720px;margin:0 auto}.fkc{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;padding:16px;border-radius:10px;background:var(--pan);border:1px solid var(--line);margin-bottom:12px}
 .fkc .tr{background:var(--or);color:#111;font:900 22px Lato,sans-serif;padding:8px 12px;border-radius:8px;align-self:start;white-space:nowrap}
 .fkc .acts{grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap}.fkc .acts .btn{flex:1;min-height:54px;font-size:17px;justify-content:center}
@@ -220,7 +221,7 @@ html.light aside::before{content:"";order:1;flex:1 0 12px}
 html.light aside>*{order:2}html.light aside>.logo,html.light aside>a[data-scr]{order:0}
 html.light aside .logo{flex:none;padding:0 18px 0 0;margin:0;width:auto;height:auto;overflow:visible}
 html.light aside .logo img{content:url(/logo.svg);height:30px;width:auto;max-width:none}
-html.light aside a{flex:none;min-height:60px;padding:0 12px;border-radius:0;color:#c3d3e2;white-space:nowrap}
+html.light{--hdr:60px}html.light aside a{flex:none;min-height:60px;padding:0 12px;border-radius:0;color:#c3d3e2;white-space:nowrap}
 html.light aside a:hover{color:#ffffff}
 html.light aside a svg{display:none}
 html.light aside a[aria-current]{background:none;color:#ffffff;box-shadow:inset 0 -3px #66ccff}
@@ -233,7 +234,7 @@ html.light aside #obstat{color:#c3d3e2;margin:0 0 0 12px;font-size:12px}
 aside #setmenu a{display:block;min-height:0;padding:12px 14px;border-radius:7px;color:#16191d;white-space:nowrap;box-shadow:none;background:none;font-size:15px}aside #setmenu a:hover{background:#eef3f7;color:#16191d}aside #setmenu a[aria-current]{background:#e5eef5;color:#0f3f62;box-shadow:none}
 html.light aside #setw{margin:0 0 0 12px}html.light aside #setbtn{background:transparent;color:#ffffff;border-color:#ffffff55;box-shadow:none}html.light aside #setbtn.on{border-color:#66ccff;color:#66ccff}
 html.light aside #srvout{margin:0 0 0 12px!important;background:transparent;color:#ffffff;border-color:#ffffff55;box-shadow:none}
-@media(max-width:900px){html.light aside a{min-height:52px;padding:0 10px}html.light aside .logo img{height:24px}}
+@media(max-width:900px){html.light{--hdr:52px}html.light aside a{min-height:52px;padding:0 10px}html.light aside .logo img{height:24px}}
 html.light .count{border-left:0;padding:2px 10px;margin-left:10px;background:#e5eef5;color:#1f4f72;border-radius:999px;font-size:15px;font-weight:700;vertical-align:middle}
 html.light .badge{--sc:#6b7480;background:color-mix(in srgb,var(--sc) 14%,#fff);color:color-mix(in srgb,var(--sc) 72%,#000);border:0;border-radius:999px;padding:3px 10px 3px 8px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
 html.light .badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sc)}
@@ -1187,6 +1188,7 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
  const details=`<div class="panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 18px">${kv('Bay',esc(bay?bay.name:'-'))}${kv('Task',esc(j.task))}${kv('PO / reference',`<b style="font-size:20px">${esc(j.ref||'-')}</b>`)}${kv('Supplier / customer',esc(j.supplier||'-'))}${destOf(j)?kv('Destination',esc(destOf(j))):''}${kv('Truck rego',`<b style="font-size:20px">${esc(j.rego||'-')}</b>`)}${kv('Truck type',esc(j.ttype||'-'))}${kv('Driver',esc(j.driver||'-'))}${j.task==='Cross-dock'&&j.trailer2?kv('From trailer',esc(j.trailer||'-'))+kv('To trailer',esc(j.trailer2)):kv('Trailer',esc(j.trailer||'-'))}${kv('Booked slot',esc(j.start)+' - '+esc(endT(j)))}${kv('Pallets expected',`<b style="font-size:20px">${esc(j.pallets||0)}</b> ${esc(j.ptype||'')}`)}${j.notes?`<div class="kv" style="grid-column:1/-1"><small>Notes</small><span>${esc(j.notes)}</span></div>`:''}</div>`;
  const live=stage!=='done';const hand=j.fkHand;
  const opbar=live?`<div class="panel" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding:12px 16px"><span class="note">Operator</span><b style="font-size:18px">${esc(S.me||'-')}</b><button class="btn" data-a="fkend" style="margin-left:auto">End my shift</button></div>`:'';
+ const howto=stage==='tcd'&&kind(j)==='out'?(VCIPRE.some(n=>((D.tc||{}).items||{})[n]==='No')?'<div class="panel howto no" role="note">Don\'t load this truck. Fix the problem and change the answer to Yes, or reject the trailer.</div>':'<div class="panel howto" role="note">Answer the questions below, sign, and then select Start loading.</div>'):'';
  const owner=j.forklift&&j.forklift!=='Forklift'?j.forklift:'';
  const needTake=live&&(!S.me||hand||(st.loading&&owner&&owner!==S.me));
  if(needTake){const why=hand?`${esc(hand.from)} ended their shift at ${esc(hm(hand.t))} and handed this job over.`:!S.me?'Enter your name to work on this job.':`${esc(owner)} was working this job.`;
@@ -1232,7 +1234,7 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
   body=`<div class="go" style="background:var(--green);color:#fff;margin-bottom:14px">Job complete<span style="font-size:15px;display:block">${esc(v)} ${esc(f.start||'')} - ${esc(f.end||'')} · signed by ${esc(f.by||'-')}</span></div>
   <div class="panel" style="display:grid;gap:4px">${kv('Pallets',`${esc(f.counted??'-')} counted of ${esc(j.pallets||0)} booked${f.damaged?' · '+esc(f.damaged)+' damaged':''}${f.cnote?' · '+esc(f.cnote):''}`)}${f.chep?kv('CHEP docket',esc(f.chep)):''}${f.staging?kv('Staging bay',esc(f.staging)):''}${kind(j)==='in'&&!Object.keys(f.sheet||{}).length?kv('Staging bay photo','Taken'):kv('Check sheet',no.length?`<span class="err">${no.length} issue${no.length>1?'s':''}: ${esc(no.map(x=>x[1]).join('; '))}</span>`:'All OK')}${f.seal?kv('Seal',esc(f.seal)):''}${f.comments?kv('Comments',esc(f.comments)):''}
   <div class="photos" style="margin-top:8px">${(f.photos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Load photo">`).join('')}</div></div>${j.tcd?`<button class="btn big" data-tcdpdf="${esc(j.id)}" style="margin-top:14px;width:100%">Download ${isVci(j.tcd)?'inspection checklist':j.tcd.v===2?'inbound load declaration':'trailer declaration'} (PDF)</button>`:''}<p class="err" id="fkerr"></p><button class="btn o big" data-a="fkback" style="margin-top:14px">Back to ${esc(bay?bay.name:'my bay')}</button>`}
- return`<div class="fk">${top}${opbar}${body}</div>`}
+ return`<div class="fk">${top}${howto}${opbar}${body}</div>`}
 const st0=j=>j.steps||{};
 /* The pallet fields as typed: {fk} to save, or {err} to show. */
 function palRead(j,D){const f=j.fk||{},c=fkCount(j,D);if(c==='')return{err:'Enter the pallets counted.'};
