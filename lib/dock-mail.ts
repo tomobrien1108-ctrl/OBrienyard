@@ -46,11 +46,12 @@ export type Parsed = {
   driver: string;
   door: string; // bay name as written in the email
   notes: string;
+  dest?: string; // from a pack manifest: where the load is going
   picked?: { pallets: number; items: string }; // from a pack manifest: the order has been picked
 };
 
 // Labels the warehouse system might use, in order of preference. Matched without case or punctuation.
-const LABELS: Record<Exclude<keyof Parsed, 'notes' | 'picked'>, string[]> = {
+const LABELS: Record<Exclude<keyof Parsed, 'notes' | 'dest' | 'picked'>, string[]> = {
   ref: ['booking reference', 'customer order', 'customer order no', 'order no', 'order number', 'pack job no', 'pack job number', 'pack job', 'job no', 'booking ref', 'booking no', 'booking number', 'pick no', 'pick number', 'pick ref', 'order no', 'order number', 'sales order', 'so number', 'so no', 'po number', 'po no', 'customer po', 'consignment', 'connote', 'reference', 'ref', 'order', 'po', 'booking id', 'job no', 'job number'],
   customer: ['customer name', 'customer', 'consignee', 'deliver to', 'ship to', 'client', 'account', 'supplier'],
   carrier: ['carrier name', 'carrier', 'transport company', 'transporter', 'haulier', 'trucking company', 'transport'],
@@ -274,7 +275,7 @@ export function wmsManifest(buf: Buffer): Parsed[] {
       const items = [...qty].map(([k, n]) => `${n ? n + ' x ' : ''}${k}`).join('; ');
       const r0 = rs[0];
       const dest = cell(r0, C.dest);
-      out.push({ ref: slip.slice(0, 60), customer: cell(r0, C.cust).split(' - ')[0].slice(0, 120), carrier: '', date: '', start: '', pallets: String(pallets), rego: '', driver: '', door: '', notes: [dest && 'Deliver to: ' + dest, items && 'Items: ' + items].filter(Boolean).join('\n').slice(0, 1000), picked: { pallets, items: items.slice(0, 500) } });
+      out.push({ ref: slip.slice(0, 60), customer: cell(r0, C.cust).split(' - ')[0].slice(0, 120), carrier: '', date: '', start: '', pallets: String(pallets), rego: '', driver: '', door: '', notes: items ? ('Items: ' + items).slice(0, 1000) : '', dest: dest.slice(0, 200), picked: { pallets, items: items.slice(0, 500) } });
     }
   }
   return out;
@@ -342,7 +343,7 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
     const what = `Picked: ${p.picked.pallets} pallet${p.picked.pallets === 1 ? '' : 's'} ready to load (pack manifest)`;
     if (same) {
       if (same.picked) return { result: `booking ${same.no} was already marked picked`, booking: Number(same.no) };
-      await store.put('appts', same.id, { ...same, pallets: String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
+      await store.put('appts', same.id, { ...same, dest: same.dest || p.dest || '', pallets: String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
       return { result: `booking ${same.no} marked picked, ${p.picked.pallets} pallets`, booking: Number(same.no) };
     }
   }
@@ -366,6 +367,7 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
     task: 'Load',
     carrier: '',
     supplier: '',
+    dest: p.dest ?? '',
     pallets: '',
     ptype: 'CHEP',
     date: today,
