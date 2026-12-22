@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
-import { archiveBefore, autoArchive, bayOps, dockStore, isCol, isDocId, type Doc } from '@/lib/dock';
+import { archiveBefore, autoArchive, bayOps, dockStore, isCol, isDocId, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
@@ -9,12 +9,15 @@ import type { Session } from '@/lib/types';
 import { track } from '@/lib/security';
 
 // What this person can do in the dock app right now (read fresh, so a role change applies within seconds).
+// Their name is read fresh too: the sign-in keeps the name from when they signed in.
 async function roleOf(s: Session) {
   const p = await getStore().getStaff(s.sub);
+  if (p) s.name = p.name;
   return p ? dockRoleOf(p) : null;
 }
 async function accessOf(s: Session) {
   const p = await getStore().getStaff(s.sub);
+  if (p) s.name = p.name;
   return p ? { role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) } : null;
 }
 
@@ -25,6 +28,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const s = await getSession();
   if (!s) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  const signedInAs = s.name;
   try {
     // A few seconds of overlap so a save landing during the last read is never missed.
     const now = new Date(Date.now() - 5000).toISOString();
@@ -51,7 +55,7 @@ export async function GET(req: Request) {
     // They always get the full (filtered) list, so a bay given to them later shows its bookings at once.
     if (acc.role === 'forklift') {
       const data = await dockStore().all();
-      const docks = data.docks.filter((d) => bayOps(d).includes(s.name));
+      const docks = data.docks.filter((d) => bayOps(d).some((n) => n === s.name || n === signedInAs));
       const mine = new Set(docks.map((d) => d.id));
       const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
       return NextResponse.json({ ...data, docks, appts, at: now, me, staff }, { headers });
@@ -73,6 +77,7 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { op?: string; col?: unknown; id?: unknown; data?: unknown } | null;
   if (!body || !isCol(body.col) || !isDocId(body.id)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   if (body.col === 'settings' && body.id !== 'docklists') return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  const signedInAs = s.name;
   try {
     const role = await roleOf(s);
     if (!role) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
@@ -87,8 +92,13 @@ export async function POST(req: Request) {
       // Only bookings on a bay they're an operator on, and they can't move a booking to another bay.
       const old = await dockStore().get('appts', body.id);
       const bay = old && typeof old.door === 'string' && old.door ? await dockStore().get('docks', old.door) : null;
-      if (!old || !bay || !bayOps(bay).includes(s.name)) return refuse('Forklift view can only update bookings on their own bay.');
+      if (!old || !bay || !bayOps(bay).some((n) => n === s.name || n === signedInAs)) return refuse('Forklift view can only update bookings on their own bay.');
       if (body.data && typeof body.data === 'object') (body.data as Doc).door = old.door;
+    }
+    // Their name changed while they were signed in: a save from before the page caught up (or from a tablet that
+    // was offline) still has the old name on the job.
+    if (s.name !== signedInAs && body.col === 'appts' && body.op === 'put' && body.data && typeof body.data === 'object') {
+      body.data = renameInBooking(body.data as Doc, signedInAs, s.name) ?? body.data;
     }
     // Requesters can only send a new booking request. The server sets the number, status and bay.
     if (role === 'requester') {

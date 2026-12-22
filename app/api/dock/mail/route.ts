@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
-import { hasGraph } from '@/lib/graph';
-import { sheetToText, sheetsToOrders, bookFromEmail, checkMailbox, getMailSettings, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
+import { sheetToText, sheetsToOrders, bookFromEmail, addresses, canSend, checkMailbox, rereadMailbox, getMailSettings, mailReader, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -24,13 +23,14 @@ export async function GET() {
     const store = getStore();
     const [settings, status] = await Promise.all([getMailSettings(store), getMailStatus(store)]);
     const { done: _done, ...st } = status;
-    return NextResponse.json({ settings, status: st, graph: hasGraph(), isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
+    const reader = mailReader(settings.mailbox);
+    return NextResponse.json({ settings, status: st, graph: reader.ready, reader: reader.kind, sender: canSend(settings.mailbox), isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('dock mail', e);
   }
 }
 
-type Body = { op?: string; mailbox?: unknown; subject?: unknown; from?: unknown; on?: unknown; email?: { subject?: unknown; body?: unknown; file?: unknown } };
+type Body = { op?: string; days?: unknown; sendTo?: unknown; mailbox?: unknown; subject?: unknown; from?: unknown; on?: unknown; email?: { subject?: unknown; body?: unknown; file?: unknown } };
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export async function POST(req: Request) {
@@ -44,12 +44,15 @@ export async function POST(req: Request) {
       if (!s.isAdmin) return NextResponse.json({ error: 'Only a manager can change this.' }, { status: 403 });
       const mailbox = str(b.mailbox, 120);
       if (mailbox && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mailbox)) return NextResponse.json({ error: 'That mailbox address doesn\'t look right.' }, { status: 400 });
-      await setMailSettings(store, { mailbox, subject: str(b.subject, 80), from: str(b.from, 200), on: !!b.on && !!mailbox });
+      const sendTo = addresses(str(b.sendTo, 500));
+      if (sendTo === null) return NextResponse.json({ error: 'One of the "Send PDFs to" addresses doesn\'t look right.' }, { status: 400 });
+      await setMailSettings(store, { mailbox, subject: str(b.subject, 80), from: str(b.from, 200), on: !!b.on && !!mailbox, sendTo: sendTo.join(', ') });
       return NextResponse.json({ ok: true });
     }
     if (b.op === 'check') {
-      if (!hasGraph()) return NextResponse.json({ error: 'The board\'s Microsoft app isn\'t set up yet (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).' }, { status: 400 });
-      const r = await checkMailbox(store, true);
+      const reader = mailReader((await getMailSettings(store)).mailbox);
+      if (!reader.ready) return NextResponse.json({ error: reader.kind === 'gmail' ? 'The Gmail app password isn\'t set yet (GMAIL_APP_PASSWORD in Vercel).' : 'The board\'s Microsoft app isn\'t set up yet (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).' }, { status: 400 });
+      const r = b.op === 'check' && b.days ? await rereadMailbox(store, Math.min(14, Math.max(1, Number(b.days) || 3))) : await checkMailbox(store, true);
       if (!r) return NextResponse.json({ error: 'Add the mailbox and turn it on first.' }, { status: 400 });
       const { done: _done, ...st } = r;
       return NextResponse.json({ status: st });

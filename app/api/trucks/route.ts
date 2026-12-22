@@ -10,6 +10,7 @@ import type { Session } from '@/lib/types';
 async function noPortal(s: Session) {
   const p = await getStore().getStaff(s.sub);
   if (!p) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+  s.name = p.name; // their name may have changed since they signed in
   if (portalOK(p)) return null;
   if (dockRoleOf(p) === 'forklift') await track({ kind: 'access-refused', staffId: p.id, name: p.name, role: 'forklift', detail: 'Tried to open the Driver portal' });
   return NextResponse.json({ error: 'no-portal' }, { status: 403 });

@@ -35,9 +35,9 @@ export async function POST(req: Request) {
     // Device clocks can be off; never accept a time in the future.
     const at = new Date(op.at);
     const safeAt = isNaN(+at) || +at > Date.now() + 60e3 ? new Date() : at;
-    const r = await store.apply({ ...op, at: safeAt.toISOString() } as Op, session.name);
+    const r = await store.apply({ ...op, at: safeAt.toISOString() } as Op, p.name);
     results.push(r);
-    if (r.ok && op.type === 'gate-out') await track({ kind: 'gate-out', staffId: p.id, name: session.name, detail: `Gated out ${String(op.container).slice(0, 20)}` });
+    if (r.ok && op.type === 'gate-out') await track({ kind: 'gate-out', staffId: p.id, name: p.name, detail: `Gated out ${String(op.container).slice(0, 20)}` });
   }
   return NextResponse.json({ results });
   } catch (e) {

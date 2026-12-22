@@ -27,7 +27,7 @@ export async function GET() {
     // While the board is open, re-read the OneDrive sheet every 10 minutes, after answering.
     after(() => autoSyncAll(store).catch((e) => console.error('[sheet auto]', e)));
     after(() => checkMailbox(store).catch((e) => console.error('[dock mail]', e)));
-    return NextResponse.json({ ...state, me: { name: session.name, canMove: session.canMove, isAdmin: session.isAdmin, portal: portalOK(p) } }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ ...state, me: { name: p.name, canMove: session.canMove, isAdmin: session.isAdmin, portal: portalOK(p) } }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('board', e);
   }

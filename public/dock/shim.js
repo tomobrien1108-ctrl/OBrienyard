@@ -175,7 +175,7 @@
   }
 
   function setMe(m) {
-    var roleChanged = !window.obMe || window.obMe.role !== m.role || window.obMe.isAdmin !== m.isAdmin || window.obMe.yard !== m.yard;
+    var roleChanged = !window.obMe || window.obMe.name !== m.name || window.obMe.role !== m.role || window.obMe.isAdmin !== m.isAdmin || window.obMe.yard !== m.yard;
     window.obMe = m; // { name, isAdmin, role: 'forklift' | 'supervisor' | 'super' }: decides which screens show
     if (roleChanged) setTimeout(function () { dispatchEvent(new Event('obme')); }, 0);
     if (me && me.name === m.name) return;
