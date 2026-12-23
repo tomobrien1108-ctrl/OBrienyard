@@ -23,6 +23,10 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
   - leaves out containers reused or dehired more than 2 weeks ago,
   - lists containers marked COMPLETE in the sheet that are still on the board, so staff can gate them out.
 
+## Dock settings pages
+
+In the dock app, **Settings > Operators, carriers & users** opens out into one page per section. Each has its own address: `/dock#docks/` then `operators`, `lists`, `site`, `fleet`, `links`, `device`, `users`, `mail` or `inducted`. Plain `/dock#docks` lists them all. To add a section, add a line to `SECS` in `public/dock/app.html`.
+
 ## Warehouse booking emails (Dock bookings)
 
 The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads those emails from a Gmail inbox (simplest, free) or a Microsoft 365 mailbox, and:
