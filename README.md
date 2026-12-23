@@ -79,7 +79,7 @@ Once a day (when the dock app is open, or when `/api/dock/mail/cron` runs), book
 
 ## Roll-over of unfinished bookings
 
-Once a day, just after midnight Sydney time (on the first refresh of the dock app, or when `/api/dock/mail/cron` runs), bookings from earlier days that were never started move to today. That covers Requested, Booked, Confirmed, Delayed, Arrived and At Bay; In Progress, Completed, Cancelled and No-show stay where they are. A rolled booking keeps its number, time and bay, gets a "Rolled from" badge and a history line, and keeps rolling each day until someone works it. If its bay is already taken at that time today, it goes to Unallocated instead. A recurring booking isn't rolled when its series already has a booking today, so the carrier never gets two. The first run only looks at yesterday; after that it covers every day since it last ran, up to 7 days back.
+Once a day, just after midnight Sydney time (on the first refresh of the dock app, or when `/api/dock/mail/cron` runs), bookings from earlier days that were never started move to today. That covers Requested, Booked, Confirmed, Delayed, Arrived and At Bay; In Progress, Completed, Cancelled and No-show stay where they are. A rolled booking keeps its number, time and operator, gets a "Rolled from" badge and a history line, and keeps rolling each day until someone works it. If its operator already has a booking at that time today, it goes to Unallocated instead. A recurring booking isn't rolled when its series already has a booking today, so the carrier never gets two. The first run only looks at yesterday; after that it covers every day since it last ran, up to 7 days back.
 
 ## Running it
 
@@ -102,7 +102,7 @@ With no database settings it runs in **demo mode**: sample containers from the m
 
    **Signing in:** once a Super user has an email and password, only **Forklift view** users appear on the yard tablets' name + PIN screen. Everyone else signs in with their email and password. Authenticator-app codes are switched off. To turn them back on, set `LOGIN_APP_CODE=on` in Vercel; Super users then enter a 6-digit code from an authenticator app on their phone (the first time, they scan a QR code shown after their password). Another Super user can reset a lost phone with **Reset phone code** in the users list, or run `node scripts/reset-code.mjs "Name"`.
 4. **Containers:** sign in and use **Update from containers sheet**, or from a computer: `node scripts/import-workbook.mjs "CONTAINERS 2026 SOMERTON.xlsx"` shows a preview (`import-output/preview.csv`). Add `--apply` to load them. Containers reused or dehired more than 2 weeks ago are left out. Containers already in the yard land in "To place" because the workbook doesn't say which bay; drag them into place on day one.
-5. On the tablet, open the web address and use **Add to Home Screen** so it opens full screen.
+5. On each yard tablet, open the web address and use **Add to Home Screen** so it opens full screen. Then, once per tablet, a Super user signs in on it and ticks **This is a yard tablet** under **Settings > Bays, carriers & users > This device**. That signs them out, and forklift operators sign in there with their user code and PIN. The tablet stays set up unless its browser data is cleared, the app is reinstalled, or nobody signs in with a PIN for about 13 months.
 
 ## Changing the layout
 

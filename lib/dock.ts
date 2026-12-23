@@ -18,11 +18,20 @@ export const isCol = (c: unknown): c is DockCol => typeof c === 'string' && (DOC
 // The forklift operators on a bay. A bay can have several (ops); older bays only have one name in op.
 export const bayOps = (d: Doc | null | undefined): string[] =>
   !d ? [] : Array.isArray(d.ops) ? d.ops.filter((n): n is string => typeof n === 'string' && !!n) : typeof d.op === 'string' && d.op ? [d.op] : [];
+// Each bay in use gets a number, in the order of the timeline's rows: the dock app shows it as "Operator 1", "Operator 2"…
+// Same order as doors() in public/dock/app.html, which numbers them itself when it has every bay.
+export const opNumbers = (docks: Doc[]): Map<string, number> =>
+  new Map(
+    docks
+      .filter((d) => d.active !== false)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
+      .map((d, i) => [d.id, i + 1]),
+  );
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'dest', 'rego', 'trailer', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
@@ -265,6 +274,7 @@ const dayOffset = (n: number) => ymd(new Date(Date.now() + n * 86400000));
 // Bookings a driver could be checking in for: yesterday to a week ahead, not finished.
 export const driverWindow = () => ({ from: dayOffset(-1), to: dayOffset(7) });
 export function driverVisible(a: Doc) {
+  if (a.task === 'Task') return false; // a job for the dock team, not a truck
   const date = String(a.date ?? '');
   const w = driverWindow();
   return date >= w.from && date <= w.to;
@@ -347,7 +357,7 @@ export function rollOne(j: Doc, today: string, day: Doc[], now = Date.now()): Do
   if (c) {
     n.door = '';
     if (n.status === 'Confirmed') n.status = 'Booked';
-    what += `. Its bay was taken by #${c.no} at that time, so it is waiting in Unallocated`;
+    what += `. Its operator already has #${c.no} at that time, so it is waiting in Unallocated`;
   }
   n.history = [...((j.history as unknown[]) ?? []), { t: now, what, by: 'Roll-over' }];
   return n;

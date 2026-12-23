@@ -42,8 +42,9 @@ export async function clearSession() {
   (await cookies()).delete(COOKIE);
 }
 
-// A registered yard tablet: set when a manager signs in with email + password and keeps the device as a tablet.
-// It lets the device use the quick name + PIN sign in. Lasts about a year (browsers cap cookies at 400 days).
+// A registered yard tablet: set once by a manager under Settings > This device, or by the yard tablet login.
+// It lets the device use the quick name + PIN sign in. Browsers cap cookies at 400 days, so each PIN sign in
+// starts the time again (renewDevice): a tablet in use never has to be set up twice.
 const DEVICE = 'yard_device';
 const DEVICE_DAYS = 395;
 
@@ -61,6 +62,15 @@ export async function isRegisteredDevice(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function renewDevice() {
+  const token = (await cookies()).get(DEVICE)?.value;
+  if (!token) return;
+  try {
+    const { payload } = await jwtVerify(token, secret());
+    if (payload.typ === 'device') await registerDevice(String(payload.by ?? ''));
+  } catch {}
 }
 
 export async function forgetDevice() {
