@@ -322,3 +322,27 @@ create table if not exists dock_chat_read (
   primary key (op_id, side)
 );
 alter table dock_chat_read enable row level security;
+-- Security log: sign-ins (good and bad), refused actions, deletes and staff changes, with where they came from.
+-- level: 'info' (normal), 'watch' (worth a look) or 'alert' (looks wrong). flag says why, in plain words.
+-- Super users see it at /security and mark alerts as checked. Rows older than 90 days are cleared out.
+create table if not exists security_events (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  kind text not null,
+  level text not null default 'info' check (level in ('info', 'watch', 'alert')),
+  flag text,
+  staff_id text,
+  staff_name text,
+  detail text,
+  ip text,
+  country text,
+  agent text,
+  tablet boolean,
+  reviewed_at timestamptz,
+  reviewed_by text
+);
+create index if not exists security_events_at_idx on security_events (at desc);
+create index if not exists security_events_ip_idx on security_events (ip, kind, at desc);
+create index if not exists security_events_who_idx on security_events (staff_name, kind, at desc);
+create index if not exists security_events_open_idx on security_events (at desc) where level <> 'info' and reviewed_at is null;
+alter table security_events enable row level security;
