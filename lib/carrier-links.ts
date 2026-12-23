@@ -2,6 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { getStore } from './store';
 import type { Doc } from './dock';
+import { mapsLink, siteAddress } from './site';
 
 // Booking links for carriers: anyone with the link can send booking requests, without signing in.
 // The random code in the link is the only key, so the list is kept in the server's settings,
@@ -58,9 +59,32 @@ export function whenProblem(date: unknown, start: unknown): string | null {
   return null;
 }
 
-// Only what the carrier sent, plus where it's up to. No bay, history, staff names or paperwork.
+// What a carrier needs on the day. The address and instructions can be changed by a Super user under Carrier booking links.
+// The fallback name and rules match SITE and INDUCT in public/dock/app.html (what the driver check-in page shows).
+const RULES = [
+  'Hi-vis vest and safety boots must be worn at all times outside the truck cab',
+  'Site speed limit is 10 km/h. Give way to forklifts and pedestrians',
+  'Stay in the driver safe zone while your truck is being loaded or unloaded',
+  'Keys out of the ignition and wheels chocked before any loading or unloading starts',
+  "Do not enter the warehouse unless escorted by O'Brien staff",
+  'No smoking, vaping, drugs or alcohol on site',
+  'Report any incident, near miss, spill or damage to the office straight away',
+  'In an emergency, go to the assembly point at the front gate and wait for instructions',
+];
+export function arrivalInfo(l: Record<string, unknown> | null) {
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const rules = Array.isArray(l?.induct) ? l.induct.map(text).filter(Boolean) : [];
+  const address = siteAddress(l);
+  return { site: text(l?.site) || "O'Brien Logistics Barnawartha", address, map: mapsLink(address), info: text(l?.carrierInfo), rules: rules.length ? rules : RULES };
+}
+
+// The booking as the carrier gave it, plus where it's up to. No operator, history, staff names or paperwork.
+// Notes come from what the carrier wrote (kept in asked), because the office adds its own to the booking's notes.
 export function forCarrier(a: Doc) {
   const s = String(a.status);
   const state = s === 'Requested' ? 'waiting' : ['Cancelled', 'No-show'].includes(s) ? 'declined' : s === 'Completed' ? 'done' : 'approved';
-  return { id: a.id, no: a.no, task: a.task, carrier: a.carrier, ref: a.ref, date: a.date, start: a.start, duration: a.duration, asked: a.asked, state, created: a.created };
+  const asked = (a.asked ?? {}) as { date?: string; start?: string; notes?: string };
+  const contact = (a.contact as { name?: string } | undefined)?.name;
+  const { id, no, task, carrier, supplier, dest, ref, jobref, pallets, ptype, date, start, duration, rego, ttype, driver, phone, created } = a;
+  return { id, no, task, carrier, supplier, dest, ref, jobref, pallets, ptype, date, start, duration, rego, ttype, driver, phone, notes: asked.notes, contact, asked: { date: asked.date, start: asked.start }, state, created };
 }

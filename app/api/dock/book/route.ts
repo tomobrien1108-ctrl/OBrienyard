@@ -1,5 +1,5 @@
 import { NextResponse, after } from 'next/server';
-import { bookingDays, findCarrierLink, forCarrier, MAX_PER_HOUR, whenProblem, type CarrierLink } from '@/lib/carrier-links';
+import { arrivalInfo, bookingDays, findCarrierLink, forCarrier, MAX_PER_HOUR, whenProblem, type CarrierLink } from '@/lib/carrier-links';
 import { canConfirm, confirmReceived } from '@/lib/carrier-mail';
 import { addresses } from '@/lib/dock-mail';
 import { bookingRequest, dockStore, isDocId, nextBookingNo } from '@/lib/dock';
@@ -33,7 +33,8 @@ export async function GET(req: Request) {
     const ids = new Set((u.get('ids') ?? '').split(',').filter(isDocId).slice(0, 50));
     const mine = !link.carrier && !ids.size ? [] : (await madeWith(link)).filter((a) => link.carrier || ids.has(a.id));
     const requests = mine.map(forCarrier).sort((a, b) => Number(b.created) - Number(a.created)).slice(0, 50);
-    return NextResponse.json({ carrier: link.carrier, days: bookingDays(), emails: await canConfirm(), requests }, { headers });
+    const arrival = arrivalInfo(await dockStore().get('settings', 'docklists'));
+    return NextResponse.json({ carrier: link.carrier, arrival, days: bookingDays(), emails: await canConfirm(), requests }, { headers });
   } catch (e) {
     return failed('carrier booking load', e);
   }
@@ -69,7 +70,7 @@ export async function POST(req: Request) {
 
     const r = bookingRequest(id, { ...b, carrier }, `${carrier} (booking link)`);
     if ('error' in r) return refuse(r.error, 400);
-    const booking = { ...r.booking, no: await nextBookingNo(), via: link.id, contact, asked: { date: b.date, start: b.start } };
+    const booking = { ...r.booking, no: await nextBookingNo(), via: link.id, contact, asked: { date: b.date, start: b.start, notes: r.booking.notes } };
     await dockStore().put('appts', id, booking);
     // After answering, so the carrier never waits on the email or sees it fail.
     if (contact.email) after(() => confirmReceived(id).catch((e) => console.error('[carrier confirmation]', e)));
