@@ -219,8 +219,7 @@ a.hbtn { flex-shrink: 0; display: inline-flex; align-items: center; text-decorat
 .wl .lg { width: min(400px, 100%); text-align: left; }
 .wl .wl-logo { display: block; width: min(300px, 80%); height: auto; margin: 0 auto 26px; }
 .wl .lg h1 { font-size: 32px; font-weight: 700; line-height: 1.15; margin: 0; }
-.wl-date { color: #5d6670; font-size: 16px; margin: 4px 0 0; }
-.wl-ask { color: #1f6fa8; font-size: 21px; font-weight: 700; line-height: 1.3; margin: 20px 0; }
+.wl-date { color: #5d6670; font-size: 16px; margin: 4px 0 20px; }
 .wl-form { display: flex; flex-direction: column; }
 .wl-lab { color: #5d6670; font-size: 15px; margin-bottom: 6px; }
 .wl-in { width: 100%; height: 58px; border: 1px solid #c9d0d7; border-radius: 7px; background: #fff; color: #16191d; font-size: 18px; padding: 0 12px; margin-bottom: 16px; }
