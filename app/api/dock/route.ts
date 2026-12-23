@@ -6,6 +6,7 @@ import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
+import { track } from '@/lib/security';
 
 // What this person can do in the dock app right now (read fresh, so a role change applies within seconds).
 // Their name is read fresh too: the sign-in keeps the name from when they signed in.
@@ -84,13 +85,18 @@ export async function POST(req: Request) {
   try {
     const role = await roleOf(s);
     if (!role) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
+    // Every refusal goes in the security log (a Forklift sign-in poking at other bays, view only trying to save, …).
+    const refuse = async (error: string) => {
+      await track({ kind: 'access-refused', staffId: s.sub, name: s.name, role, detail: `${error} (${body.op} ${body.col} ${String(body.id).slice(0, 40)})` });
+      return NextResponse.json({ error }, { status: 403 });
+    };
     // Forklift view can work its trucks (update bookings) but not add or remove anything else.
-    if (role === 'forklift' && (body.col !== 'appts' || body.op !== 'put')) return NextResponse.json({ error: 'Forklift view can only update bookings.' }, { status: 403 });
+    if (role === 'forklift' && (body.col !== 'appts' || body.op !== 'put')) return refuse('Forklift view can only update bookings.');
     if (role === 'forklift') {
       // Only bookings on a bay they're an operator on, and they can't move a booking to another bay.
       const old = await dockStore().get('appts', body.id);
       const bay = old && typeof old.door === 'string' && old.door ? await dockStore().get('docks', old.door) : null;
-      if (!old || !bay || !bayOps(bay).some((n) => n === s.name || n === signedInAs)) return NextResponse.json({ error: 'Forklift view can only update bookings on their own bay.' }, { status: 403 });
+      if (!old || !bay || !bayOps(bay).some((n) => n === s.name || n === signedInAs)) return refuse('Forklift view can only update their own bookings.');
       if (body.data && typeof body.data === 'object') (body.data as Doc).door = old.door;
     }
     // Their name changed while they were signed in: a save from before the page caught up (or from a tablet that
@@ -100,8 +106,8 @@ export async function POST(req: Request) {
     }
     // Requesters can only send a new booking request. The server sets the number, status and bay.
     if (role === 'requester') {
-      if (body.col !== 'appts' || body.op !== 'put' || !body.data || typeof body.data !== 'object') return NextResponse.json({ error: 'Requesters can only send booking requests.' }, { status: 403 });
-      if (await dockStore().get('appts', body.id)) return NextResponse.json({ error: 'Requesters can only send new booking requests.' }, { status: 403 });
+      if (body.col !== 'appts' || body.op !== 'put' || !body.data || typeof body.data !== 'object') return refuse('Requesters can only send booking requests.');
+      if (await dockStore().get('appts', body.id)) return refuse('Requesters can only send new booking requests.');
       const r = bookingRequest(body.id, body.data as Doc, s.name);
       if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
       const no = await nextBookingNo();
@@ -110,9 +116,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, no });
     }
     // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
-    if (role === 'view') return NextResponse.json({ error: 'View only: you can look but not change anything.' }, { status: 403 });
-    if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change bays." }, { status: 403 });
-    if (role === 'booker' && body.op === 'del') return NextResponse.json({ error: "Bookers can't delete bookings." }, { status: 403 });
+    if (role === 'view') return refuse('View only: you can look but not change anything.');
+    if (role === 'booker' && body.col === 'docks') return refuse("Bookers can't change operators.");
+    if (role === 'booker' && body.op === 'del') return refuse("Bookers can't delete bookings.");
     // Changing (or deleting) an archived booking moves it back into the live list first (until the next daily archive).
     if (body.col === 'appts') await dockStore().restore(body.id);
     // A Booker's new booking, or a change to its date or time, is only a request: a Supervisor approves it and picks the bay.
@@ -124,12 +130,17 @@ export async function POST(req: Request) {
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
     }
-    // Bays and the carrier/supplier lists are changed on Bays & carriers, which is for Super users.
-    if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return NextResponse.json({ error: 'Only a Super user can remove a bay.' }, { status: 403 });
+    // Bays and the carrier/supplier lists are changed on Operators, carriers & users, which is for Super users.
+    if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return refuse('Only a Super user can remove an operator.');
     if (body.op === 'del') {
+      const old = body.col === 'appts' ? await dockStore().get('appts', body.id) : null;
       await dockStore().del(body.col, body.id);
+      const label = body.col === 'appts' ? `booking ${old?.no ?? body.id}${old?.date ? ` (${old.date})` : ''}` : body.col === 'docks' ? `operator ${body.id}` : `${body.col} ${body.id}`;
+      await track({ kind: 'delete', staffId: s.sub, name: s.name, role, detail: `Deleted ${label}` });
     } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
       await dockStore().put(body.col, body.id, { ...(body.data as Doc), id: body.id });
+      // Counted so a burst of changes by one person stands out.
+      if (body.col === 'appts') await track({ kind: 'edit', staffId: s.sub, name: s.name, role, detail: `Changed booking ${(body.data as Doc).no ?? body.id}` });
     } else {
       return NextResponse.json({ error: 'Bad request' }, { status: 400 });
     }

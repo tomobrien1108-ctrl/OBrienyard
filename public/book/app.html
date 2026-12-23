@@ -37,11 +37,16 @@ button{font:inherit;font-weight:700;min-height:52px;border:0;border-radius:8px;b
 button:disabled{opacity:.6;cursor:default}
 .err{color:var(--red);font-weight:700;margin:0}
 .ok{background:#e9f7ee;border:1px solid #9fd3b1;border-radius:10px;padding:16px 18px;margin-top:18px}.ok b{font-size:19px;display:block;margin-bottom:2px}
-.r{display:grid;grid-template-columns:1fr auto;gap:2px 14px;padding:12px 0;border-top:1px solid #e3e7eb;align-items:center}.r:first-of-type{border-top:0;padding-top:0}.r:last-child{padding-bottom:0}
-.r small{color:var(--mute);font-size:14px}
-.st{grid-row:span 2;border-radius:99px;padding:5px 12px;font-size:14px;font-weight:700;white-space:nowrap}
+.mh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:24px 0 10px}.mh h2,#newH{margin:0;font-size:21px}#newH{margin-top:32px;scroll-margin-top:16px}a{color:var(--link);font-weight:700}
+#list{display:grid;gap:14px}.card{display:grid;gap:12px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}.top small{color:var(--mute);font-size:14px;display:block}.when{font-size:22px;line-height:1.2}
+.st{border-radius:99px;padding:5px 12px;font-size:14px;font-weight:700;white-space:nowrap}
+.chg{background:#fff1d6;border:2px solid #d98a00;border-radius:8px;padding:12px 14px}.chg b{display:block;font-size:19px;color:#7a4300}.chg span{font-size:17px}
+summary{cursor:pointer;font-weight:700;color:var(--link);min-height:28px}
+dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 18px;margin:10px 0 0}dt{font-size:13.5px;color:var(--mute)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.arr{border-top:1px solid #e3e7eb;margin-top:16px;padding-top:14px}.arr p{margin:2px 0 8px}.addr{font-weight:700;font-size:17px}.map{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--link);border-radius:8px;text-decoration:none;margin-bottom:10px}.info{white-space:pre-wrap}.arr ul{margin:4px 0 0;padding-left:20px}
 .waiting{background:#efe8fa;color:#5b3596}.approved,.done{background:#ddf2e4;color:#17602f}.declined{background:#fbe4e2;color:#8c1d18}
-@media(max-width:760px){form{grid-template-columns:1fr}h1{font-size:25px}.seg{grid-template-columns:auto auto auto}.seg label{white-space:nowrap;font-size:15px;gap:6px}}
+@media(max-width:760px){form{grid-template-columns:1fr}dl{grid-template-columns:1fr 1fr}h1{font-size:25px}.seg{grid-template-columns:auto auto auto}.seg label{white-space:nowrap;font-size:15px;gap:6px}}
 @media(max-width:380px){.seg{gap:5px}.seg label{font-size:14px;gap:4px}}
 </style>
 </head>
@@ -51,13 +56,15 @@ button:disabled{opacity:.6;cursor:default}
  <h1>Request a dock booking</h1>
  <p class="note" id="intro">Loading…</p>
  <div id="ok" class="ok" role="status" tabindex="-1" hidden></div>
+ <section id="mine" hidden><div class="mh"><h2>Your requests</h2><a href="#newH">Request another booking</a></div><div id="list"></div></section>
+ <h2 id="newH" hidden>Request another booking</h2>
  <form id="f" hidden>
   <div class="col">
    <div class="panel f"><h2 style="margin:0">Your details</h2>
     <label id="carL">Company name<input name="carrier" maxlength="80" autocomplete="organization" required></label>
     <label>Contact name<input name="contactName" maxlength="80" autocomplete="name" required></label>
     <label>Contact phone<input name="contactPhone" type="tel" maxlength="40" autocomplete="tel"></label>
-    <label>Contact email<input name="contactEmail" type="email" maxlength="120" autocomplete="email"></label>
+    <label>Contact email<input name="contactEmail" type="email" maxlength="120" autocomplete="email"><i id="mailN" hidden>We’ll email you to confirm we’ve received your request.</i></label>
    </div>
    <div class="panel f"><h2 style="margin:0">When</h2>
     <div class="two"><label>Preferred day<input name="date" type="date" required></label><label>Preferred time<select name="start" required><option value="">Pick a time</option></select></label></div>
@@ -81,7 +88,6 @@ button:disabled{opacity:.6;cursor:default}
    <button id="send">Send request</button>
   </div>
  </form>
- <section class="panel" id="mine" style="margin-top:24px" hidden><h2>Your requests</h2><div id="list"></div></section>
 </main>
 <script>
 (function () {
@@ -109,21 +115,56 @@ button:disabled{opacity:.6;cursor:default}
   function el(tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; }
 
   var LABEL = { waiting: 'Waiting for approval', approved: 'Approved', declined: 'Not approved', done: 'Completed' };
-  function list(rs) {
-    $('mine').hidden = !rs.length;
-    $('list').replaceChildren.apply($('list'), rs.map(function (r) {
-      var row = el('div', 'r'), when = day(r.date) + (r.start ? ' at ' + r.start : ', time to be confirmed');
-      row.append(el('b', '', when), el('span', 'st ' + r.state, LABEL[r.state]));
-      var bits = ['Booking ' + r.no, r.task, r.ref];
-      if (r.state !== 'waiting' && r.state !== 'declined' && r.asked && (r.asked.date !== r.date || r.asked.start !== r.start)) bits.push('you asked for ' + day(r.asked.date) + ' at ' + r.asked.start);
-      if (r.state === 'declined') bits.push('please call the office');
-      row.append(el('small', '', bits.filter(Boolean).join(' · ')));
-      return row;
-    }));
+  var HOW = { 30: '30 mins', 45: '45 mins', 60: '1 hour', 90: '1½ hours', 120: '2 hours', 150: '2½ hours', 180: '3 hours', 240: '4 hours' };
+  var shown = '', toggled = {};
+  function facts(pairs) {
+    var dl = el('dl');
+    pairs.forEach(function (p) { if (p[1] === '' || p[1] == null) return; var d = el('div'); d.append(el('dt', '', p[0]), el('dd', '', String(p[1]))); dl.append(d); });
+    return dl;
+  }
+  function arrive(a) {
+    var box = el('div', 'arr');
+    box.append(el('b', '', 'When you arrive'), el('p', '', a.site));
+    var m = el('a', 'map', 'Open in maps'); m.href = a.map; m.target = '_blank'; m.rel = 'noopener';
+    box.append(el('p', 'addr', a.address), m);
+    if (a.info) box.append(el('p', 'info', a.info));
+    var rules = el('details'), ul = el('ul');
+    a.rules.forEach(function (r) { ul.append(el('li', '', r)); });
+    rules.append(el('summary', '', 'Site rules'), ul); box.append(rules);
+    return box;
+  }
+  function card(r, a, i) {
+    var c = el('article', 'panel card'), live = r.state === 'approved' || r.state === 'done';
+    var top = el('div', 'top'), when = el('div');
+    when.append(el('small', '', 'Booking ' + r.no), el('b', 'when', day(r.date) + (r.start ? ' at ' + r.start : '')));
+    top.append(when, el('span', 'st ' + r.state, LABEL[r.state])); c.append(top);
+    var k = r.asked, newDay = k.date && k.date !== r.date, newTime = k.start && r.start && k.start !== r.start;
+    if (live && !r.start) c.append(warn('Time to be confirmed', 'You asked for ' + day(k.date) + ' at ' + k.start + '. We haven’t set the time yet, so check back here before you send a truck.'));
+    else if (live && (newDay || newTime)) c.append(warn(newDay && newTime ? 'Your day and time were changed' : newDay ? 'Your day was changed' : 'Your time was changed', newDay ? 'Come on ' + day(r.date) + ' at ' + r.start + ', not ' + day(k.date) + ' at ' + k.start + '.' : 'Come at ' + r.start + ', not ' + k.start + ', on ' + day(r.date) + '.'));
+    if (r.state === 'waiting') c.append(el('p', 'note', 'We haven’t approved this yet. Please don’t send a truck until it says Approved.'));
+    if (r.state === 'declined') c.append(el('p', 'note', 'We can’t take this booking. Please call the office, or send a new request for another time.'));
+    var d = el('details', 'more');
+    d.open = r.id in toggled ? toggled[r.id] : i < 3 && r.state !== 'done' && r.state !== 'declined';
+    d.addEventListener('toggle', function () { toggled[r.id] = d.open; });
+    d.append(el('summary', '', 'Booking details'), facts([
+      ['Company', r.carrier], ['Contact', r.contact], ['Type', r.task], ['Time needed', HOW[r.duration] || r.duration + ' mins'],
+      ['Supplier / customer', r.supplier], ['Destination', r.dest], ['PO / reference', r.ref], ['Your job reference', r.jobref],
+      ['Pallets', r.pallets === '' || r.pallets == null ? '' : r.pallets + ' ' + r.ptype], ['Truck rego', r.rego], ['Truck type', r.ttype], ['Driver', r.driver], ['Driver mobile', r.phone], ['Notes', r.notes],
+    ]));
+    if (r.state === 'approved') d.append(arrive(a));
+    c.append(d);
+    return c;
+  }
+  function warn(head, text) { var w = el('div', 'chg'); w.append(el('b', '', head), el('span', '', text)); return w; }
+  function list(rs, a) {
+    // Only redraw when something changed, so the page doesn't jump while someone is reading it.
+    var now = JSON.stringify([rs, a]); if (now === shown) return; shown = now;
+    $('mine').hidden = $('newH').hidden = !rs.length;
+    $('list').replaceChildren.apply($('list'), rs.map(function (r, i) { return card(r, a, i); }));
   }
   function refresh() {
     var ids = load(IDS, []);
-    return call(API + '?k=' + encodeURIComponent(K) + '&ids=' + encodeURIComponent(ids.join(','))).then(function (j) { list(j.requests); return j; });
+    return call(API + '?k=' + encodeURIComponent(K) + '&ids=' + encodeURIComponent(ids.join(','))).then(function (j) { list(j.requests, j.arrival); return j; });
   }
 
   for (var m = 0; m < 1440; m += 15) {
@@ -133,12 +174,13 @@ button:disabled{opacity:.6;cursor:default}
   function task() { $('destL').hidden = f.task.value !== 'Load'; }
   f.addEventListener('change', task);
 
-  function off(msg) { f.hidden = true; $('mine').hidden = true; $('intro').textContent = msg; }
+  function off(msg) { f.hidden = $('newH').hidden = true; $('mine').hidden = true; $('intro').textContent = msg; }
   function start() {
     refresh().then(function (j) {
       fixed = j.carrier;
       $('intro').textContent = (fixed ? 'Booking for ' + fixed + '. ' : '') + 'Tell us the day and time you’d like. Your booking isn’t confirmed until we approve it, and we may offer another time.';
       $('carL').hidden = !!fixed; f.carrier.required = !fixed;
+      $('mailN').hidden = !j.emails;
       f.date.min = j.days.from; f.date.max = j.days.to;
       var who = load(WHO, {});
       ['carrier', 'contactName', 'contactPhone', 'contactEmail'].forEach(function (k) { if (who[k] && !f[k].value) f[k].value = who[k]; });
