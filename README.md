@@ -23,6 +23,10 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
   - leaves out containers reused or dehired more than 2 weeks ago,
   - lists containers marked COMPLETE in the sheet that are still on the board, so staff can gate them out.
 
+## Dock settings pages
+
+In the dock app, **Settings > Operators, carriers & users** opens out into one page per section. Each has its own address: `/dock#docks/` then `operators`, `lists`, `site`, `fleet`, `links`, `device`, `users`, `mail` or `inducted`. Plain `/dock#docks` lists them all. To add a section, add a line to `SECS` in `public/dock/app.html`.
+
 ## Warehouse booking emails (Dock bookings)
 
 The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads those emails from a Gmail inbox (simplest, free) or a Microsoft 365 mailbox, and:
@@ -46,7 +50,7 @@ The first check only looks at the last day of email, so turning it on doesn't bo
 
 **Emailing PDFs from the same Gmail:** once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
 
-**Carrier booking links:** under **Operators, carriers & users > Carrier booking links**, a Super user makes a link (`/book/<code>`) to send to carriers. It opens a booking request form with no sign in. Requests come in as **Requested** and go through the same supervisor approval as any other. One link can be shared with every carrier (they type their company name), or a carrier can have their own (name filled in, and it lists the requests made with it). The page never gets anyone else's bookings, the bays or the customer list. Each link takes at most 20 requests an hour, and turning one off stops it straight away. The code is `lib/carrier-links.ts` and `app/api/dock/book`.
+**Carrier booking links:** under **Operators, carriers & users > Carrier booking links**, a Super user makes a link (`/book/<code>`) to send to carriers. It opens a booking request form with no sign in. Requests come in as **Requested** and go through the same supervisor approval as any other. One link can be shared with every carrier (they type their company name), or a carrier can have their own (name filled in, and it lists the requests made with it). The page never gets anyone else's bookings, the bays or the customer list. Each link takes at most 20 requests an hour, and turning one off stops it straight away. If the carrier gives an email address, they're emailed that the request was received (from the dock app's Microsoft 365 mailbox if it has one, otherwise its Gmail account), and the booking's history says whether it went. If the email can't send, the request still comes through. Under **Your requests** the carrier sees each booking in full, a warning when the day or time was changed, and (once approved) the site address with a maps link, the arrival instructions typed in on the same settings panel, and the site rules. The code is `lib/carrier-links.ts`, `lib/carrier-mail.ts` and `app/api/dock/book`.
 
 **Microsoft 365 mailbox (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
 
