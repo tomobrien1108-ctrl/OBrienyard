@@ -224,8 +224,6 @@ a.hbtn { flex-shrink: 0; display: inline-flex; align-items: center; text-decorat
 .wl-btn:disabled { opacity: .7; }
 .wl .err { margin: 0; color: #b3261e; font-weight: 700; }
 .wl .wl-problem { margin-top: 18px; }
-.wl-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: #555; line-height: 1.35; cursor: pointer; }
-.wl-check input { width: 20px; height: 20px; margin: 0; flex: none; appearance: auto; -webkit-appearance: checkbox; accent-color: #3d75b5; background: #fff; }
 .wl-note { color: #666; font-size: 14px; margin-top: 14px; text-align: center; }
 .wl .lp { color: #555; }
 
