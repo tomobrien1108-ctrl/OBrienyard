@@ -222,7 +222,7 @@ function details(a: Doc, operator: string, notes: boolean): [string, string][] {
     ['Started', v(f.start) || clock(s.loading)],
     ['Finished', v(f.end) || clock(s.loaded)],
     ['Seal', v(f.seal)],
-    ['Status', v(a.status) === 'At Door' ? 'At Bay' : v(a.status)],
+    ['Status', v(a.status) === 'At Door' ? 'With operator' : v(a.status)],
     ['Notes', notes ? v(a.notes) : ''],
   ];
   return rows.filter(([, x]) => x);

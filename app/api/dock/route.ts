@@ -91,7 +91,7 @@ export async function POST(req: Request) {
       // Only bookings on a bay they're an operator on, and they can't move a booking to another bay.
       const old = await dockStore().get('appts', body.id);
       const bay = old && typeof old.door === 'string' && old.door ? await dockStore().get('docks', old.door) : null;
-      if (!old || !bay || !bayOps(bay).some((n) => n === s.name || n === signedInAs)) return NextResponse.json({ error: 'Forklift view can only update bookings on their own bay.' }, { status: 403 });
+      if (!old || !bay || !bayOps(bay).some((n) => n === s.name || n === signedInAs)) return NextResponse.json({ error: 'Forklift view can only update their own bookings.' }, { status: 403 });
       if (body.data && typeof body.data === 'object') (body.data as Doc).door = old.door;
     }
     // Their name changed while they were signed in: a save from before the page caught up (or from a tablet that
@@ -112,7 +112,7 @@ export async function POST(req: Request) {
     }
     // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
     if (role === 'view') return NextResponse.json({ error: 'View only: you can look but not change anything.' }, { status: 403 });
-    if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change bays." }, { status: 403 });
+    if (role === 'booker' && body.col === 'docks') return NextResponse.json({ error: "Bookers can't change operators." }, { status: 403 });
     if (role === 'booker' && body.op === 'del') return NextResponse.json({ error: "Bookers can't delete bookings." }, { status: 403 });
     // Changing (or deleting) an archived booking moves it back into the live list first (until the next daily archive).
     if (body.col === 'appts') await dockStore().restore(body.id);
@@ -125,8 +125,8 @@ export async function POST(req: Request) {
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
     }
-    // Bays and the carrier/supplier lists are changed on Bays & carriers, which is for Super users.
-    if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return NextResponse.json({ error: 'Only a Super user can remove a bay.' }, { status: 403 });
+    // Bays and the carrier/supplier lists are changed on Operators, carriers & users, which is for Super users.
+    if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return NextResponse.json({ error: 'Only a Super user can remove an operator.' }, { status: 403 });
     if (body.op === 'del') {
       await dockStore().del(body.col, body.id);
     } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
