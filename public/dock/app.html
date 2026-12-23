@@ -17,7 +17,7 @@
 :root{color-scheme:dark;--bg:#1b1b1b;--pan:#262626;--pan2:#2f2f2f;--line:#3b3b3b;--ink:#efefef;--mute:#a3a3a3;--or:#66ccff;--or2:#99ddff;
 --blue:#2f6fde;--amber:#e0a21b;--green:#2e9e4f;--orange:#e06a2b;--red:#d2403a;--grey:#5f6670}
 *{box-sizing:border-box;min-width:0}
-html,body{overscroll-behavior-y:contain}html:not(.navok) aside a[data-scr]{visibility:hidden}
+html,body{overscroll-behavior-y:contain}.ob-driver,.ob-driver body{overscroll-behavior:none}html:not(.navok) aside a[data-scr]{visibility:hidden}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Lato,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{margin:0;line-height:1.1;font-weight:700}h2{font-size:26px}h3{font-size:17px}
 button,input,select,textarea{font:inherit;font-size:16px;color:inherit}button{cursor:pointer}
@@ -372,6 +372,13 @@ const STEPS=b=>[['arrived','Arrived at gate'],['called','Called to bay'],['loadi
 const S={appts:[],docks:[],lists:{carriers:[],suppliers:[]},mode:'loading',date:today(),all:false,fs:'',q:'',cf:{},page:0,edit:null,tq:'',dv:{id:null,screen:'find',q:''},fk:{door:'',job:null,stage:''},fd:{},sigs:{},me:''};
 try{const v=JSON.parse(localStorage.getItem('ob-dk'))||{};if(v.dv){S.dv.id=v.dv;S.dv.screen='prog'}if(v.door)S.fk.door=v.door;S.me=v.me||'';S.uid=v.uid||'';if(v.dvl)S.dv.lic=v.dvl;S.fkop=v.fko||''}catch(e){}
 S.tlv=false;
+// A driver who is part way through check-in keeps their place if the page reloads (a swipe down, a crash, an update).
+// Kept in this tab only, for as long as the tablet's idle reset would allow, so the next driver never sees it.
+const DVS='ob-dvs',DVS_MAX=150e3;
+try{const v=JSON.parse(sessionStorage.getItem(DVS)||'null');if(v&&v.dv&&Date.now()-v.t<DVS_MAX){S.dv=Object.assign({id:null,screen:'find',q:''},v.dv);Object.assign(S.sigs,v.sigs||{})}else sessionStorage.removeItem(DVS)}catch(e){}
+function dvSave(){try{const d=S.dv;if(!d.id&&!d.lic&&!d.licq&&!d.f&&!d.dc&&d.screen==='find'){sessionStorage.removeItem(DVS);return}
+ const sigs={};Object.keys(S.sigs).filter(k=>k.startsWith('dv')).forEach(k=>sigs[k]=S.sigs[k]);sessionStorage.setItem(DVS,JSON.stringify({t:Date.now(),dv:d,sigs}))}catch(e){}}
+addEventListener('pagehide',dvSave);document.addEventListener('visibilitychange',()=>{if(document.hidden)dvSave()});
 const keep=()=>{try{localStorage.setItem('ob-dk',JSON.stringify({dv:S.dv.id,door:S.fk.door,me:S.me,uid:S.uid,dvl:S.dv.lic||'',fko:S.fkop||''}))}catch(e){}};
 $('#me').value=S.me;
 
@@ -394,7 +401,7 @@ const fb=0; // the yard board server always answers (see /dock/shim.js); never f
  const rows=s=>s.docs.map(d=>({...d.data(),id:d.id}));
  db.collection('appts').onSnapshot(s=>{S.appts=rows(s).map(j=>j.status==='In Progress'&&statusFrom(j)==='Completed'?{...j,status:'Completed'}:j);got.a=1;ready()},()=>{clearTimeout(fb);goLocal()});
  db.collection('docks').onSnapshot(s=>{S.docks=rows(s);got.d=1;ready()},()=>{clearTimeout(fb);goLocal()});
- db.doc('settings/docklists').onSnapshot(s=>{if(s.exists){S.lists=s.data();if(S.mode==='db')render()}},()=>{});
+ db.doc('settings/docklists').onSnapshot(s=>{if(s.exists){S.lists=s.data();S.listsIn=1;if(S.mode==='db')render()}},()=>{});
 })();
 
 /* ---------- helpers ---------- */
@@ -830,7 +837,7 @@ const drivers=()=>S.lists.drivers||[];
 const licN=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const drvBy=l=>drivers().find(x=>x.lic===l);
 function vDriver(){const dv=S.dv;const j=appt(dv.id);let body='';const back=`<button class="btn ghost sm" data-ds="find" aria-label="Back">←</button>`;
- const LOGO=$('aside .logo img')?$('aside .logo img').getAttribute('src'):'';const me=dv.lic&&drvBy(dv.lic);if(dv.lic&&!me){dv.lic='';keep()}
+ const LOGO=$('aside .logo img')?$('aside .logo img').getAttribute('src'):'';const me=dv.lic&&drvBy(dv.lic);if(dv.lic&&!me&&(S.listsIn||S.mode!=='db')){dv.lic='';keep()}
  if(!me&&dv.screen==='ind'){const f=dv.f||(dv.f={ok:{}});const R=indRules();
   body=`<div class="ph"><button class="btn ghost sm" data-a="dvback" aria-label="Back">←</button><h3>Site induction</h3><span style="width:40px"></span></div><p class="note" style="margin:0">Licence ${esc(dv.newLic||'')} hasn't been inducted at ${esc(SITE())} yet. Please fill in your details and read each site rule before you go through.</p>
   <label>Full name<input data-dvf="name" value="${esc(f.name||'')}" autocomplete="name"></label><label>Mobile number<input data-dvf="phone" value="${esc(f.phone||'')}" type="tel" autocomplete="tel"></label><label>Carrier / company<input data-dvf="carrier" value="${esc(f.carrier||'')}" list="dvcl"><datalist id="dvcl">${S.lists.carriers.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></label>
@@ -865,7 +872,7 @@ function vDriver(){const dv=S.dv;const j=appt(dv.id);let body='';const back=`<bu
 // Same rule as the server (lib/dock.ts driverMatch): exact booking number, rego or trailer, or one whole number in the PO / transport job.
 function dvMatch(b,q){const N=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,''),P=v=>v.replace(/^PO(?=\d)/,'');const n=N(q),m=P(n);if(n.length<3)return false;if(String(b.no)===n||N(b.rego)===n||N(b.trailer)===n)return true;
  const K=v=>{const s=String(v??'').toUpperCase();const k=new Set([N(s),P(N(s))]);s.split(/[^A-Z0-9]+/).forEach(t=>{if(t.length>=4){k.add(t);k.add(P(t))}});k.delete('');return k};const r=K(b.ref),jb=K(b.jobref);return r.has(n)||r.has(m)||jb.has(n)||jb.has(m)}
-function dvReset(){S.dv={id:null,screen:'find',q:'',lic:'',licq:''};S.sig=null;S.pn=null;Object.keys(S.sigs).filter(k=>k.startsWith('dv')).forEach(k=>delete S.sigs[k]);keep();render();scrollTo(0,0)}
+function dvReset(){S.dv={id:null,screen:'find',q:'',lic:'',licq:''};try{sessionStorage.removeItem(DVS)}catch(e){}S.sig=null;S.pn=null;Object.keys(S.sigs).filter(k=>k.startsWith('dv')).forEach(k=>delete S.sigs[k]);keep();render();scrollTo(0,0)}
 function vDecl(j,me,two){const dv=S.dv;if(me&&!me.ind&&window.obDriver&&dv.indq!==me.lic){dv.indq=me.lic;const l=me.lic;setTimeout(()=>window.obDriver(l).then(x=>{if(x&&x.ind&&dv.dc&&!dv.dc.induction){dv.dc.induction=x.ind;render()}}),1500)}let f=dv.dc;if(!f||f.id!==j.id||f.two!==two){const A=(j.decl&&j.decl.a)||{};f=dv.dc={id:j.id,two,name:A.name||(me&&me.name)||j.driver||'',company:A.company||j.carrier||(me&&me.carrier)||'',induction:A.induction||(me&&me.ind)||'',rego:A.rego||j.rego||'',trailer:A.trailer||j.trailer||'',trailer2:A.trailer2||j.trailer2||'',pallets:A.pallets!=null&&A.pallets!==''?A.pallets:(j.pallets??''),ship:A.ship||j.ref||'',combo:A.combo||'',pre:!!(j.decl&&j.decl.pre),b:{...((j.decl&&j.decl.b)||{})},c:{...((j.decl&&j.decl.c)||{})}}}
  const yn=(set,n,opts)=>`<div class="seg">${opts.map(v=>`<button type="button" class="btn ${f[set][n]===v?'on':''}" data-dq="${set}${n}" data-dqv="${v}">${v}</button>`).join('')}</div>`;
  const q=(set,n,t,opts)=>`<div class="dq ${f[set][n]==='No'?'no':''}"><b>${n}</b><span>${esc(t)}</span>${yn(set,n,opts)}</div>`;
