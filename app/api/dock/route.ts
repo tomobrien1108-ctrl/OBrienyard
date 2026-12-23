@@ -21,6 +21,10 @@ async function accessOf(s: Session) {
   return p ? { role: dockRoleOf(p), yard: yardOK(p), portal: portalOK(p) } : null;
 }
 
+// Requesters and forklift tablets don't need carriers' and customers' emails and phone numbers.
+// Neither can save the lists, so what's left out here is never written back.
+const withoutContacts = (l: Record<string, unknown> | null) => (l ? { ...l, contacts: undefined } : l);
+
 export const dynamic = 'force-dynamic';
 
 // Dock bookings for signed-in staff: everything, plus who is signed in.
@@ -51,7 +55,7 @@ export async function GET(req: Request) {
     if (acc.role === 'requester') {
       const data = await dockStore().all();
       const appts = data.appts.filter((a) => a.reqBy === s.name).map((a) => ({ id: a.id, no: a.no, date: a.date, start: a.start, duration: a.duration, carrier: a.carrier, supplier: a.supplier, task: a.task, pallets: a.pallets, ref: a.ref, status: a.status, reqBy: a.reqBy, created: a.created }));
-      return NextResponse.json({ appts, docks: [], lists: data.lists, at: now, me, staff: undefined }, { headers });
+      return NextResponse.json({ appts, docks: [], lists: withoutContacts(data.lists), at: now, me, staff: undefined }, { headers });
     }
     // Forklift view only ever gets the bays they're an operator on, and those bays' bookings.
     // They always get the full (filtered) list, so a bay given to them later shows its bookings at once.
@@ -62,7 +66,7 @@ export async function GET(req: Request) {
       const docks = data.docks.filter((d) => bayOps(d).some((n) => n === s.name || n === signedInAs)).map((d) => ({ ...d, opno: nos.get(d.id) }));
       const mine = new Set(docks.map((d) => d.id));
       const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
-      return NextResponse.json({ ...data, docks, appts, at: now, me, staff }, { headers });
+      return NextResponse.json({ ...data, lists: withoutContacts(data.lists), docks, appts, at: now, me, staff }, { headers });
     }
     if (since && !Number.isNaN(Date.parse(since))) {
       return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me, archive }, { headers });
