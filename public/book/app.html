@@ -57,7 +57,7 @@ button:disabled{opacity:.6;cursor:default}
     <label id="carL">Company name<input name="carrier" maxlength="80" autocomplete="organization" required></label>
     <label>Contact name<input name="contactName" maxlength="80" autocomplete="name" required></label>
     <label>Contact phone<input name="contactPhone" type="tel" maxlength="40" autocomplete="tel"></label>
-    <label>Contact email<input name="contactEmail" type="email" maxlength="120" autocomplete="email"></label>
+    <label>Contact email<input name="contactEmail" type="email" maxlength="120" autocomplete="email"><i id="mailN" hidden>We’ll email you to confirm we’ve received your request.</i></label>
    </div>
    <div class="panel f"><h2 style="margin:0">When</h2>
     <div class="two"><label>Preferred day<input name="date" type="date" required></label><label>Preferred time<select name="start" required><option value="">Pick a time</option></select></label></div>
@@ -139,6 +139,7 @@ button:disabled{opacity:.6;cursor:default}
       fixed = j.carrier;
       $('intro').textContent = (fixed ? 'Booking for ' + fixed + '. ' : '') + 'Tell us the day and time you’d like. Your booking isn’t confirmed until we approve it, and we may offer another time.';
       $('carL').hidden = !!fixed; f.carrier.required = !fixed;
+      $('mailN').hidden = !j.emails;
       f.date.min = j.days.from; f.date.max = j.days.to;
       var who = load(WHO, {});
       ['carrier', 'contactName', 'contactPhone', 'contactEmail'].forEach(function (k) { if (who[k] && !f[k].value) f[k].value = who[k]; });
