@@ -67,7 +67,7 @@ export async function POST(req: Request) {
     if (String(b.password).length < 8) return NextResponse.json({ error: 'The password needs at least 8 characters.' }, { status: 400 });
     login.password = String(b.password);
   }
-  // Dock app role (from Bays & carriers > Users and sign in). A Super user is a Manager; the others aren't.
+  // Dock app role (from Operators, carriers & users > Users and sign in). A Super user is a Manager; the others aren't.
   let isAdmin = b?.isAdmin === true;
   if (b?.dockRole !== undefined) {
     if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick View only, Booker, Requester, Forklift view, Supervisor or Super user.' }, { status: 400 });

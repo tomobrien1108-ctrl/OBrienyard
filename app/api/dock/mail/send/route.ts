@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   if (!b) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   try {
     const via = sender((await getMailSettings(getStore())).mailbox);
-    if (!via) return NextResponse.json({ error: 'Emailing isn\'t set up yet: the dock app needs its Microsoft 365 mailbox, or a Gmail address and app password (Bays & carriers > Warehouse booking emails).' }, { status: 400 });
+    if (!via) return NextResponse.json({ error: 'Emailing isn\'t set up yet: the dock app needs its Microsoft 365 mailbox, or a Gmail address and app password (Operators, carriers & users > Warehouse booking emails).' }, { status: 400 });
     const to = addresses(str(b.to, 600));
     if (!to || !to.length) return NextResponse.json({ error: 'Add up to 10 email addresses, separated by commas.' }, { status: 400 });
     const pdf = typeof b.pdf === 'string' && b.pdf.length < 11e6 ? Buffer.from(b.pdf, 'base64') : null;
