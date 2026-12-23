@@ -27,12 +27,14 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
 
 In the dock app, **Settings > Operators, carriers & users** opens out into one page per section. Each has its own address: `/dock#docks/` then `operators`, `lists`, `site`, `fleet`, `links`, `device`, `users`, `mail` or `inducted`. Plain `/dock#docks` lists them all. To add a section, add a line to `SECS` in `public/dock/app.html`.
 
+**Carriers & customers** has a row for each one: name, contact, email (several with commas) and phone. The names stay in `carriers` and `suppliers` in the lists, which everything else reads; the contact details sit beside them in `contacts`, by name. Requesters, forklift sign-ins and drivers are never sent the contact details.
+
 ## Warehouse booking emails (Dock bookings)
 
 The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads those emails from a Gmail inbox (simplest, free) or a Microsoft 365 mailbox, and:
 
 - **"Pack Job details" email** (attachment `Pack Job details.XLS`: Tenant, Order Slip #, Order Date, items, Delivery Address, Carrier): makes one **Load** booking per Order Slip #. Order Date is the booking date; the time is left blank for the office to set, and the booking notes say so. Delivery address and items go in the notes.
-- **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked, ready to load** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
+- **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
 - **".wms Pick Started" email** (no attachment; subject `.wms Pick Started 13791771 23-12-26`, body `… this packjob has started picking by <name>`): finds the open booking for that pack job number and marks **Pick started** in its history, with who is picking. The booking shows a **Picking** badge until the Pack Manifest marks it picked. It never makes a new booking. These emails are always read from the warehouse sender, whatever "Subject contains" says.
 - A second Pack Job email for an order already booked updates that booking (date, carrier…) and says what changed in its history.
 
