@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
-import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, renameInBooking, type Doc } from '@/lib/dock';
+import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, opNumbers, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
@@ -54,7 +54,9 @@ export async function GET(req: Request) {
     // They always get the full (filtered) list, so a bay given to them later shows its bookings at once.
     if (acc.role === 'forklift') {
       const data = await dockStore().all();
-      const docks = data.docks.filter((d) => bayOps(d).some((n) => n === s.name || n === signedInAs));
+      // Their number is worked out from every bay, as this page only gets their own.
+      const nos = opNumbers(data.docks);
+      const docks = data.docks.filter((d) => bayOps(d).some((n) => n === s.name || n === signedInAs)).map((d) => ({ ...d, opno: nos.get(d.id) }));
       const mine = new Set(docks.map((d) => d.id));
       const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
       return NextResponse.json({ ...data, docks, appts, at: now, me, staff }, { headers });
