@@ -1,7 +1,7 @@
 import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
-import { clearSession, createSession, currentDevice, registerDevice, tabletUsed } from '@/lib/session';
+import { clearSession, createSession, currentDevice, registerDevice, renewDevice, tabletUsed } from '@/lib/session';
 import { dockRoleOf, pinAllowed, yardOK } from '@/lib/roles';
 import { checkCode, newSecret, otpauthUrl } from '@/lib/totp';
 import QRCode from 'qrcode';
@@ -9,11 +9,11 @@ import QRCode from 'qrcode';
 export const dynamic = 'force-dynamic';
 
 // Two ways in:
-// - email + password (computers, and a manager registering a yard tablet with tablet: true)
+// - email + password (computers; a Super user sets up a yard tablet afterwards, under Settings: see /api/device)
 // - name + PIN, only on a registered yard tablet (or anywhere until the first email sign in is set up)
 export async function POST(req: Request) {
   try {
-    const body = (await req.json().catch(() => null)) as { staffId?: string; pin?: string; email?: string; password?: string; tablet?: boolean; code?: string } | null;
+    const body = (await req.json().catch(() => null)) as { staffId?: string; pin?: string; email?: string; password?: string; code?: string } | null;
     const store = getStore();
 
     if (body?.email !== undefined) {
@@ -47,9 +47,8 @@ export async function POST(req: Request) {
       // A Forklift view account with a password is a yard tablet login: signing in with it sets this device up as a
       // yard tablet, so forklift operators then sign in here with their name and PIN.
       const tabletLogin = dockRoleOf(r.staff) === 'forklift';
-      if (body.tablet && !r.staff.is_admin && !tabletLogin) return NextResponse.json({ error: 'Only a manager or the yard tablet login can set up a yard tablet.' }, { status: 403 });
       // Setting up a yard tablet doesn't leave anyone signed in on it: the tablet goes straight to the name + PIN screen.
-      if (body.tablet || tabletLogin) {
+      if (tabletLogin) {
         await registerDevice(r.staff.name, req.headers.get('user-agent') ?? '');
         await clearSession();
         return NextResponse.json({ tablet: true });
@@ -73,6 +72,7 @@ export async function POST(req: Request) {
     // Yard tablets are for forklift operators only once email sign in is on; office staff use their email there.
     if (dockRoleOf(r.staff) !== 'forklift' && dev && ((await store.hasEmailLogins()) || (await store.listStaff()).some((p) => !!p.email)))
       return NextResponse.json({ error: 'This tablet is for forklift operators. Use Office sign in with your email and password.' }, { status: 403 });
+    await renewDevice();
     // Tied to this tablet: unregistering it signs this person out too.
     await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin }, dev);
     if (dev) await tabletUsed(dev, r.staff.name).catch(() => {});

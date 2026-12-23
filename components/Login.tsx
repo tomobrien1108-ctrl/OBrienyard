@@ -30,7 +30,6 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [mode, setMode] = useState<'pin' | 'email'>('pin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [tablet, setTablet] = useState(false);
   // On a yard tablet only forklift operators are listed; office staff tap "Office sign in" for email + password.
   const [forkliftOnly, setForkliftOnly] = useState(false);
   // Super users: the 6-digit code from their authenticator app (setup: the QR code to scan the first time).
@@ -67,7 +66,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
     setBusy(true);
     setErr('');
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, tablet, code: needCode ? code.replace(/\s/g, '') : undefined }) });
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, code: needCode ? code.replace(/\s/g, '') : undefined }) });
       const d = await r.json().catch(() => ({ error: `Server problem (code ${r.status}). Try again in a minute.` }));
       if (d.needCode) {
         setNeedCode(true);
@@ -131,13 +130,8 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
     return () => window.removeEventListener('keydown', h);
   });
 
-  const status = offline
-    ? { cls: 'bad', text: 'No signal' }
-    : loadErr
-      ? { cls: 'bad', text: 'Server problem' }
-      : staff
-        ? { cls: 'ok', text: 'All services operating' }
-        : { cls: 'wait', text: 'Connecting…' };
+  // Only shown when something is wrong.
+  const problem = offline ? 'No signal. Check the wifi and try again.' : loadErr ? 'Server problem. Try again in a minute.' : '';
 
   // Yard tablets: the original sign in. Tap your name, then type the PIN on the big keypad.
   if (mode === 'pin' && !needsSetup)
@@ -226,7 +220,6 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
     <div className="login wl">
       <div className="lg">
         <img className="wl-logo" src="/logo-dark.svg" alt="O'Brien Logistics" />
-        <div className="wl-app">Yard board</div>
         {needsSetup ? (
           <FirstPerson onIn={onIn} />
         ) : mode === 'email' ? (
@@ -268,12 +261,6 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
               <button type="button" className="linkbtn" onClick={() => { setMode('pin'); setErr(''); }}>
                 {forkliftOnly ? 'Back to forklift sign in' : 'Back to names'}
               </button>
-            )}
-            {!forkliftOnly && !needCode && (
-              <label className="wl-check">
-                <input type="checkbox" checked={tablet} onChange={(e) => setTablet(e.target.checked)} />
-                Make this a yard tablet (Super users). You won't stay signed in: forklift operators then sign in here with their name and PIN.
-              </label>
             )}
           </form>
         ) : (
@@ -325,10 +312,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
           </form>
         )}
         {staff && staff.length === 0 && !needsSetup && mode === 'pin' && <p className="lp">No staff set up yet.</p>}
-        <div className={`wl-status ${status.cls}`}>
-          <i />
-          {status.text}
-        </div>
+        {problem && <p className="err wl-problem" role="alert">{problem}</p>}
         {demo && mode === 'pin' && <p className="wl-note">Demo mode: every PIN is 1234.</p>}
       </div>
     </div>
