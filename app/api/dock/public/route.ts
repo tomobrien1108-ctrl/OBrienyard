@@ -1,20 +1,34 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { addInductedDriver, dockStore, ensureInductionNumbers, driverVisible, driverWindow, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
+import { addInductedDriver, dockStore, driverMatch, driverVisible, driverWindow, ensureInductionNumbers, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
 
 export const dynamic = 'force-dynamic';
 
-// The driver check-in page (no sign in): only near-term bookings, trimmed to what the driver screens show.
-export async function GET() {
+// The driver check-in page (no sign in). It never gets the list of bookings:
+//   ?q=<booking number, rego or PO>&lic=<licence>  finds up to 6 bookings that match exactly (the licence must be inducted)
+//   ?ids=a,b                                       the bookings this phone already has open (for live updates)
+// Only near-term bookings, trimmed to what the driver screens show.
+export async function GET(req: Request) {
   try {
-    // Only the days a driver could be checking in for, not every booking ever made: phones poll this every few seconds.
-    const w = driverWindow();
+    const u = new URL(req.url).searchParams;
     const store = dockStore();
+    const w = driverWindow();
     const d = await store.window(w.from, w.to);
     d.lists = await ensureInductionNumbers(store, d.lists);
+    const open = d.appts.filter((a) => driverVisible(a) && !['Cancelled', 'No-show'].includes(String(a.status)));
+    const ids = new Set((u.get('ids') ?? '').split(',').filter(isDocId).slice(0, 10));
+    const out = open.filter((a) => ids.has(a.id));
+    const q = u.get('q') ?? '';
+    const lic = (u.get('lic') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (q && lic.length >= 5) {
+      const drivers = Array.isArray(d.lists?.drivers) ? (d.lists!.drivers as { lic?: string }[]) : [];
+      if (drivers.some((x) => x.lic === lic)) {
+        for (const a of open.filter((x) => !['Completed'].includes(String(x.status)) && driverMatch(x, q)).slice(0, 6)) if (!ids.has(a.id)) out.push(a);
+      }
+    }
     return NextResponse.json(
       {
-        appts: d.appts.filter((a) => driverVisible(a) && !['Cancelled', 'No-show'].includes(String(a.status))).map(forDriver),
+        appts: out.map(forDriver),
         docks: d.docks.map(({ id, name, type, active }) => ({ id, name, type, active })),
         lists: listsForDriver(d.lists),
       },
