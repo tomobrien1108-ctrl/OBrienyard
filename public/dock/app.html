@@ -1636,17 +1636,26 @@ function vDrivers(){const L=[...drivers()].sort((a,b)=>b.inducted-a.inducted);
 /* ---------- drivers, trucks and trailers (Settings) ---------- */
 // Kept in the lists as fleet: {drivers, trucks, trailers}. They fill the pick lists on the booking forms,
 // and picking one fills in what we know (a driver's mobile and carrier, a truck's type and carrier).
-const FLK={drivers:{t:'Drivers',one:'driver',f:[['name','Name'],['phone','Mobile'],['carrier','Carrier']]},trucks:{t:'Trucks',one:'truck',f:[['rego','Rego'],['ttype','Truck type'],['carrier','Carrier']]},trailers:{t:'Trailers',one:'trailer',f:[['rego','Rego'],['type','Trailer type'],['carrier','Carrier']]}};
+const FLK={drivers:{t:'Drivers',one:'driver',d:"People who drive in. Add their licence number and you'll see if they've done the site induction.",f:[['name','Name','e.g. Greg Gardiner'],['lic','Licence no.','e.g. 12345678'],['phone','Mobile','04…'],['carrier','Carrier','Carrier']]},trucks:{t:'Trucks',one:'truck',d:'Truck regos, and what kind of truck each one is.',f:[['rego','Rego','e.g. OBT36'],['ttype','Truck type'],['carrier','Carrier','Carrier']]},trailers:{t:'Trailers',one:'trailer',d:'Trailer regos, and what kind of trailer each one is.',f:[['rego','Rego','e.g. 76'],['type','Trailer type'],['carrier','Carrier','Carrier']]}};
+// Licence numbers are matched with licN (case and spaces ignored), the same as driver check-in.
+const inductedBy=lic=>{const n=licN(lic);return n?drivers().find(d=>licN(d.lic)===n)||null:null};
+// A driver with no licence entered whose name matches exactly one inducted driver: offer to link them.
+const inductedByName=nm=>{const n=String(nm||'').trim().toUpperCase();if(!n)return null;const L=drivers().filter(d=>String(d.name||'').trim().toUpperCase()===n);return L.length===1?L[0]:null};
+function flInd(x){const i=inductedBy(x.lic);
+ if(i)return`<span class="badge s-Completed" title="${esc(i.name)}${i.ind?' · induction '+esc(i.ind):''}">✓ Inducted ${esc(dmy(ymd(new Date(i.inducted))))}</span>`;
+ if(x.lic)return`<span class="badge s-Cancelled">Not inducted</span>`;
+ const m=inductedByName(x.name);if(m)return`<button class="btn sm" data-fllink="${esc(m.lic)}">Inducted? Use licence ${esc(m.lic)}</button>`;
+ return`<span class="note">Add licence to check</span>`}
 // Truck types for the Trucks list. The trailer types (Tautliner, Flat top…) are TTYPES, also used on bookings.
 const TRUCKTYPES=['Prime mover','Rigid','Van','Ute','Other'];
 const fleet=k=>((S.lists&&S.lists.fleet)||{})[k]||[];
 const flKey=(k,x)=>String(k==='drivers'?x.name:x.rego||'').trim();
 async function putFleet(k,L){const F={...((S.lists&&S.lists.fleet)||{})};F[k]=L;await putLists({...S.lists,fleet:F});render()}
-function vFleet(){const cl=`<datalist id="fl-car">${(S.lists.carriers||[]).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
- return`<div class="bar" style="margin-top:28px"><h2>Drivers, trucks & trailers</h2></div><p class="note" style="margin-top:0">These fill the pick lists for driver, truck rego and trailer on bookings. Picking a driver fills in their mobile and carrier; picking a trailer fills in the booking's type.</p>${cl}
+function vFleet(){const cl=`<datalist id="fl-car">${(S.lists.carriers||[]).map(x=>`<option value="${esc(x)}">`).join('')}</datalist><datalist id="fl-lic">${drivers().map(d=>`<option value="${esc(d.lic)}" label="${esc(d.name)}">`).join('')}</datalist>`;
+ return`<div class="bar" style="margin-top:28px"><h2>Drivers, trucks & trailers</h2></div><p class="note" style="margin-top:0;max-width:760px">Add your regular drivers, trucks and trailers here once. When you make a booking or check a truck in, just pick them from the list instead of typing. Everything saves as you go.</p>${cl}
  <div style="display:grid;gap:14px;max-width:980px">${Object.entries(FLK).map(([k,m])=>{const L=fleet(k);
-  return`<div class="panel" style="padding:10px 12px"><div class="bar" style="margin:0 0 6px"><h3 style="margin:0">${m.t} <span class="note">${L.length}</span></h3><button class="btn sm o" data-fladd="${k}">+ Add ${m.one}</button></div>
-  ${L.length?`<div class="scroll"><table><thead><tr>${m.f.map(([,l])=>`<th>${l}</th>`).join('')}<th></th></tr></thead><tbody>${L.map(x=>`<tr data-fl="${k}" data-flid="${esc(x.id)}">${m.f.map(([f,l])=>`<td>${f==='ttype'||f==='type'?(()=>{const O=f==='ttype'?TRUCKTYPES:TTYPES;const v=x[f]||'';return`<select data-flf="${f}" aria-label="${l}"><option value="">-</option>${v&&!O.includes(v)?`<option selected>${esc(v)}</option>`:''}${O.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`})():`<input data-flf="${f}" aria-label="${l}" value="${esc(x[f]||'')}"${f==='rego'?' style="text-transform:uppercase;min-width:110px"':f==='phone'?' type="tel" style="min-width:140px"':' style="min-width:160px"'}${f==='carrier'?' list="fl-car" autocomplete="off"':''}>`}</td>`).join('')}<td style="width:1%;white-space:nowrap"><button class="btn sm ghost" data-rmfl="${esc(x.id)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`:`<p class="note" style="margin:6px 0">No ${m.t.toLowerCase()} yet.</p>`}</div>`}).join('')}</div>`}
+  return`<div class="panel" style="padding:10px 12px"><div class="bar" style="margin:0 0 6px"><h3 style="margin:0">${m.t} <span class="note">${L.length}</span></h3><button class="btn sm o" data-fladd="${k}">+ Add ${m.one}</button></div><p class="note" style="margin:0 0 6px">${esc(m.d)}</p>
+  ${L.length?`<div class="scroll"><table><thead><tr>${m.f.map(([,l])=>`<th>${l}</th>`).join('')}${k==='drivers'?'<th>Site induction</th>':''}<th></th></tr></thead><tbody>${L.map(x=>`<tr data-fl="${k}" data-flid="${esc(x.id)}">${m.f.map(([f,l,ph])=>`<td>${f==='ttype'||f==='type'?(()=>{const O=f==='ttype'?TRUCKTYPES:TTYPES;const v=x[f]||'';return`<select data-flf="${f}" aria-label="${l}"><option value="">-</option>${v&&!O.includes(v)?`<option selected>${esc(v)}</option>`:''}${O.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`})():`<input data-flf="${f}" aria-label="${l}" placeholder="${esc(ph||'')}" value="${esc(x[f]||'')}"${f==='rego'?' style="text-transform:uppercase;min-width:110px"':f==='lic'?' style="text-transform:uppercase;min-width:150px"':f==='phone'?' type="tel" style="min-width:120px"':' style="min-width:150px"'}${f==='carrier'?' list="fl-car" autocomplete="off"':f==='lic'?' list="fl-lic" autocomplete="off"':''}>`}</td>`).join('')}${k==='drivers'?`<td style="white-space:nowrap">${flInd(x)}</td>`:''}<td style="width:1%;white-space:nowrap"><button class="btn sm ghost" data-rmfl="${esc(x.id)}">Remove</button></td></tr>`).join('')}</tbody></table></div>`:`<p class="note" style="margin:6px 0">No ${m.t.toLowerCase()} yet.</p>`}</div>`}).join('')}</div>`}
 // The pick lists the booking, request and recurring forms point at (list="fl-drv" and so on).
 function fleetDL(){let el=$('#fleetdl');if(!el){el=document.createElement('div');el.id='fleetdl';el.hidden=true;document.body.appendChild(el)}
  const o=(k,lab)=>fleet(k).filter(x=>flKey(k,x)).map(x=>`<option value="${esc(flKey(k,x))}"${lab(x)?` label="${esc(lab(x))}"`:''}>`).join('');
@@ -1659,8 +1668,11 @@ function fleetFill(t){const f=t.form;if(!f||!['driver','rego','trailer'].include
  if(t.name==='driver'){set('phone',x.phone);set('carrier',x.carrier)}else if(t.name==='trailer'){set('ttype',x.type);set('carrier',x.carrier)}else set('carrier',x.carrier)}
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.name&&t.form)fleetFill(t)});
 document.addEventListener('change',async e=>{const t=e.target;if(!t.dataset||!t.dataset.flf)return;const row=t.closest('[data-fl]');if(!row)return;const k=row.dataset.fl,f=t.dataset.flf;
- let v=t.value.trim();if(f==='rego')v=v.toUpperCase();const L=fleet(k).map(x=>x.id===row.dataset.flid?{...x,[f]:v}:x);t.blur();await putFleet(k,L)});
-document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-fladd],[data-rmfl]');if(!t)return;
+ let v=t.value.trim();if(f==='rego'||f==='lic')v=v.toUpperCase();const i=f==='lic'?inductedBy(v):null;
+ // A licence that matches an inducted driver fills in their name, mobile and carrier if those are still empty.
+ const L=fleet(k).map(x=>x.id!==row.dataset.flid?x:{...x,[f]:v,...(i?{name:x.name||i.name||'',phone:x.phone||i.phone||'',carrier:x.carrier||i.carrier||''}:{})});t.blur();await putFleet(k,L)});
+document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-fladd],[data-rmfl],[data-fllink]');if(!t)return;
+ if(t.dataset.fllink){const row=t.closest('[data-fl]');if(!row)return;await putFleet('drivers',fleet('drivers').map(x=>x.id===row.dataset.flid?{...x,lic:t.dataset.fllink}:x));return}
  if(t.dataset.fladd){const k=t.dataset.fladd,id=uid();await putFleet(k,[...fleet(k),{id}]);const i=document.querySelector(`tr[data-flid="${id}"] input`);if(i)i.focus();return}
  const row=t.closest('[data-fl]');if(!row)return;if(!t.dataset.sure){t.dataset.sure=1;t.textContent='Click again to remove';return}await putFleet(row.dataset.fl,fleet(row.dataset.fl).filter(x=>x.id!==t.dataset.rmfl))});
 
