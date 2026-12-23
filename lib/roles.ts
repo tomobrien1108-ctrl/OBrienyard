@@ -1,10 +1,10 @@
-// What each person can use in the Dock bookings app. Set under Bays & carriers > Users and sign in.
+// What each person can use in the Dock bookings app. Set under Operators, carriers & users > Users and sign in.
 //   view        View only: Bookings and Dock timeline, can't change anything.
 //   booker      Booker: Bookings and Dock timeline, makes and changes bookings.
 //   requester   Requester: can't see bookings or the timeline. Only sends booking requests with a preferred time.
 //   forklift    Forklift view: only the Forklift screen (their bay's trucks and the check sheet).
 //   supervisor  Bookings, Dock timeline and Forklift (no Dashboard or Driver check-in).
-//   super       Super user: everything, including Bays & carriers and adding sign-in users.
+//   super       Super user: everything, including Operators, carriers & users and adding sign-in users.
 // A Super user is the same person as a yard board Manager (is_admin), so the two can't disagree.
 export const DOCK_ROLES = ['view', 'booker', 'requester', 'forklift', 'supervisor', 'super'] as const;
 export type DockRole = (typeof DOCK_ROLES)[number];
