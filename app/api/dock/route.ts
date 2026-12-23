@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
-import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, renameInBooking, type Doc } from '@/lib/dock';
+import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, opNumbers, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
@@ -55,7 +55,9 @@ export async function GET(req: Request) {
     // They always get the full (filtered) list, so a bay given to them later shows its bookings at once.
     if (acc.role === 'forklift') {
       const data = await dockStore().all();
-      const docks = data.docks.filter((d) => bayOps(d).some((n) => n === s.name || n === signedInAs));
+      // Their number is worked out from every bay, as this page only gets their own.
+      const nos = opNumbers(data.docks);
+      const docks = data.docks.filter((d) => bayOps(d).some((n) => n === s.name || n === signedInAs)).map((d) => ({ ...d, opno: nos.get(d.id) }));
       const mine = new Set(docks.map((d) => d.id));
       const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
       return NextResponse.json({ ...data, docks, appts, at: now, me, staff }, { headers });
@@ -92,7 +94,7 @@ export async function POST(req: Request) {
       // Only bookings on a bay they're an operator on, and they can't move a booking to another bay.
       const old = await dockStore().get('appts', body.id);
       const bay = old && typeof old.door === 'string' && old.door ? await dockStore().get('docks', old.door) : null;
-      if (!old || !bay || !bayOps(bay).some((n) => n === s.name || n === signedInAs)) return refuse('Forklift view can only update bookings on their own bay.');
+      if (!old || !bay || !bayOps(bay).some((n) => n === s.name || n === signedInAs)) return refuse('Forklift view can only update their own bookings.');
       if (body.data && typeof body.data === 'object') (body.data as Doc).door = old.door;
     }
     // Their name changed while they were signed in: a save from before the page caught up (or from a tablet that
@@ -113,7 +115,7 @@ export async function POST(req: Request) {
     }
     // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
     if (role === 'view') return refuse('View only: you can look but not change anything.');
-    if (role === 'booker' && body.col === 'docks') return refuse("Bookers can't change bays.");
+    if (role === 'booker' && body.col === 'docks') return refuse("Bookers can't change operators.");
     if (role === 'booker' && body.op === 'del') return refuse("Bookers can't delete bookings.");
     // Changing (or deleting) an archived booking moves it back into the live list first (until the next daily archive).
     if (body.col === 'appts') await dockStore().restore(body.id);
@@ -126,12 +128,12 @@ export async function POST(req: Request) {
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
     }
-    // Bays and the carrier/supplier lists are changed on Bays & carriers, which is for Super users.
-    if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return refuse('Only a Super user can remove a bay.');
+    // Bays and the carrier/supplier lists are changed on Operators, carriers & users, which is for Super users.
+    if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return refuse('Only a Super user can remove an operator.');
     if (body.op === 'del') {
       const old = body.col === 'appts' ? await dockStore().get('appts', body.id) : null;
       await dockStore().del(body.col, body.id);
-      const label = body.col === 'appts' ? `booking ${old?.no ?? body.id}${old?.date ? ` (${old.date})` : ''}` : body.col === 'docks' ? `bay ${body.id}` : `${body.col} ${body.id}`;
+      const label = body.col === 'appts' ? `booking ${old?.no ?? body.id}${old?.date ? ` (${old.date})` : ''}` : body.col === 'docks' ? `operator ${body.id}` : `${body.col} ${body.id}`;
       await track({ kind: 'delete', staffId: s.sub, name: s.name, role, detail: `Deleted ${label}` });
     } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
       await dockStore().put(body.col, body.id, { ...(body.data as Doc), id: body.id });
