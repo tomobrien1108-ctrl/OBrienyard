@@ -17,7 +17,7 @@ export const NOTIFY_EVENTS = {
   booked: 'Booked',
   confirmed: 'Confirmed',
   changed: 'Date, time or operator changed',
-  picked: 'Picked, ready to load',
+  picked: 'Picked',
   arrived: 'Truck arrived',
   started: 'Loading / unloading started',
   finished: 'Loading / unloading finished',
