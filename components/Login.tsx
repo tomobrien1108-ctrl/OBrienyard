@@ -14,6 +14,24 @@ function greeting(name?: string) {
   return pick([`${long}${n}`, `${long}${n}`, `${short}${n}`]);
 }
 
+// The line above the email box on the Staff login page. Nobody is signed in yet, so it can't use a name.
+function welcome() {
+  const h = new Date().getHours();
+  const [hi, asks] =
+    h >= 2 && h < 12
+      ? ['Good morning', ['Ready to get started?', "What's on today?", "Let's get the day moving."]]
+      : h >= 12 && h < 17
+        ? ['Good afternoon', ["How's the day going?", "What's next?", 'Ready to pick up where you left off?']]
+        : ['Good evening', ['Ready to get started?', "What's on tonight?", 'Ready to pick up where you left off?']];
+  return `${hi}. ${pick(asks as string[])}`;
+}
+// "Wed 23 December", the same as the Driver check-in page.
+function longDate() {
+  const d = new Date();
+  const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-AU', o);
+  return `${f({ weekday: 'short' })} ${d.getDate()} ${f({ month: 'long' })}`;
+}
+
 export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; yard?: boolean }) => void; logo?: string }) {
   const [staff, setStaff] = useState<Person[] | null>(null);
   const [demo, setDemo] = useState(false);
@@ -26,6 +44,19 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [loadErr, setLoadErr] = useState('');
   const [hello] = useState(() => greeting());
   const [hi, setHi] = useState('');
+  const [ask, setAsk] = useState(welcome);
+  const [date, setDate] = useState(longDate);
+  // A page left open: keep the date right, and change the greeting when the time of day changes.
+  useEffect(() => {
+    const t = setInterval(() => {
+      setDate(longDate());
+      setAsk((a) => {
+        const n = welcome();
+        return n.split('.')[0] === a.split('.')[0] ? a : n;
+      });
+    }, 60000);
+    return () => clearInterval(t);
+  }, []);
   // 'email' on a computer once managers have email sign ins; 'pin' on a registered yard tablet.
   const [mode, setMode] = useState<'pin' | 'email'>('pin');
   const [email, setEmail] = useState('');
@@ -220,7 +251,13 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
     <div className="login wl">
       <div className="lg">
         <img className="wl-logo" src="/logo-dark.svg" alt="O'Brien Logistics" />
-        {!needsSetup && <h1>Staff login</h1>}
+        {!needsSetup && (
+          <>
+            <h1>Staff login</h1>
+            <p className="wl-date">{date}</p>
+            <p className="wl-ask">{ask}</p>
+          </>
+        )}
         {needsSetup ? (
           <FirstPerson onIn={onIn} />
         ) : mode === 'email' ? (
