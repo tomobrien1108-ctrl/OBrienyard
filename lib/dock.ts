@@ -18,6 +18,15 @@ export const isCol = (c: unknown): c is DockCol => typeof c === 'string' && (DOC
 // The forklift operators on a bay. A bay can have several (ops); older bays only have one name in op.
 export const bayOps = (d: Doc | null | undefined): string[] =>
   !d ? [] : Array.isArray(d.ops) ? d.ops.filter((n): n is string => typeof n === 'string' && !!n) : typeof d.op === 'string' && d.op ? [d.op] : [];
+// Each bay in use gets a number, in the order of the timeline's rows: the dock app shows it as "Operator 1", "Operator 2"…
+// Same order as doors() in public/dock/app.html, which numbers them itself when it has every bay.
+export const opNumbers = (docks: Doc[]): Map<string, number> =>
+  new Map(
+    docks
+      .filter((d) => d.active !== false)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
+      .map((d, i) => [d.id, i + 1]),
+  );
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
