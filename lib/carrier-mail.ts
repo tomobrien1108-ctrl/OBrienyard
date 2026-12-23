@@ -6,7 +6,8 @@ import { graphSendMail, hasGraph } from './graph';
 import { mapsLink, siteAddress } from './site';
 import { getStore } from './store';
 
-// The "we've received your request" email to a carrier who used a booking link.
+// Emails to carriers: sending them, and the "we've received your request" one for a booking link.
+// The day-before reminder is in lib/carrier-remind.ts.
 
 // Whatever can send right now, best first: the dock app's Microsoft 365 mailbox, then its Gmail account.
 async function senders(): Promise<{ from: string; send: (m: Outgoing) => Promise<void> }[]> {
@@ -19,9 +20,22 @@ async function senders(): Promise<{ from: string; send: (m: Outgoing) => Promise
 }
 export const canConfirm = async () => (await senders()).length > 0;
 
+// Tries each in turn. False if none could send it.
+export async function sendToCarrier(m: Outgoing, what: string) {
+  for (const s of await senders()) {
+    try {
+      await s.send(m);
+      return true;
+    } catch (e) {
+      console.error(`[${what}]`, s.from, e);
+    }
+  }
+  return false;
+}
+
 // The page is open to anyone with the link and the email goes to whatever address they typed, so it can't be
 // used to pass on a message: only short one-line fields go in, and anything that looks like a link is left out.
-const plain = (v: unknown, max = 60) => {
+export const plain = (v: unknown, max = 60) => {
   const s = String(v ?? '').replace(/[\s\p{C}]+/gu, ' ').trim();
   return s.length > max || /:\/\/|www\.|@|[a-z0-9-]\.[a-z]{2,}/i.test(s) ? '' : s;
 };
@@ -63,18 +77,8 @@ export async function confirmReceived(id: string) {
   const to = addresses(String((a?.contact as { email?: string } | undefined)?.email ?? ''));
   if (!a || to?.length !== 1) return;
   const mail = receivedEmail(a, siteAddress(await store.get('settings', 'docklists')));
-  let sent = false;
-  const via = await senders();
-  if (!via.length) return;
-  for (const s of via) {
-    try {
-      await s.send({ to, ...mail });
-      sent = true;
-      break;
-    } catch (e) {
-      console.error('[carrier confirmation]', s.from, e);
-    }
-  }
+  if (!(await canConfirm())) return;
+  const sent = await sendToCarrier({ to, ...mail }, 'carrier confirmation');
   const cur = await store.get('appts', id); // read again: sending takes a few seconds
   if (!cur) return;
   const entry = { t: Date.now(), what: sent ? `Emailed ${to[0]} that the request was received` : `Couldn't email ${to[0]} that the request was received`, by: 'Booking link' };

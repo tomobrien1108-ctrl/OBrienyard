@@ -77,13 +77,13 @@ export async function gmailMessages(mailbox: string, since: string, max = 50): P
 // The Gmail address that sends: GMAIL_USER, or else the inbox set in the dock app if it's a Gmail address.
 export const gmailSender = (mailbox = '') => gmailUser() || (isGmail(mailbox) ? mailbox.trim().toLowerCase() : '');
 
-export type Outgoing = { to: string[]; subject: string; text: string; attachments?: { filename: string; content: Buffer }[] };
+export type Outgoing = { to: string[]; subject: string; text: string; replyTo?: string; attachments?: { filename: string; content: Buffer }[] };
 
 export async function gmailSend(from: string, m: Outgoing) {
   const nodemailer = (await import('nodemailer')).default;
   const t = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: from, pass: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '') }, connectionTimeout: 20e3, socketTimeout: 40e3 });
   try {
-    await t.sendMail({ from: { name: "O'Brien Dock", address: from }, to: m.to, subject: m.subject, text: m.text, attachments: m.attachments });
+    await t.sendMail({ from: { name: "O'Brien Dock", address: from }, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, attachments: m.attachments });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(/auth|535|534|credential|password/i.test(msg) ? 'Gmail said no to signing in. Check the app password (GMAIL_APP_PASSWORD).' : `Gmail couldn't send it: ${msg.slice(0, 140)}`);
