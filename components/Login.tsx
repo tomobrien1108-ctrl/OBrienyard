@@ -131,13 +131,8 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
     return () => window.removeEventListener('keydown', h);
   });
 
-  const status = offline
-    ? { cls: 'bad', text: 'No signal' }
-    : loadErr
-      ? { cls: 'bad', text: 'Server problem' }
-      : staff
-        ? { cls: 'ok', text: 'All services operating' }
-        : { cls: 'wait', text: 'Connecting…' };
+  // Only shown when something is wrong.
+  const problem = offline ? 'No signal. Check the wifi and try again.' : loadErr ? 'Server problem. Try again in a minute.' : '';
 
   // Yard tablets: the original sign in. Tap your name, then type the PIN on the big keypad.
   if (mode === 'pin' && !needsSetup)
@@ -226,7 +221,6 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
     <div className="login wl">
       <div className="lg">
         <img className="wl-logo" src="/logo-dark.svg" alt="O'Brien Logistics" />
-        <div className="wl-app">Yard board</div>
         {needsSetup ? (
           <FirstPerson onIn={onIn} />
         ) : mode === 'email' ? (
@@ -325,10 +319,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
           </form>
         )}
         {staff && staff.length === 0 && !needsSetup && mode === 'pin' && <p className="lp">No staff set up yet.</p>}
-        <div className={`wl-status ${status.cls}`}>
-          <i />
-          {status.text}
-        </div>
+        {problem && <p className="err wl-problem" role="alert">{problem}</p>}
         {demo && mode === 'pin' && <p className="wl-note">Demo mode: every PIN is 1234.</p>}
       </div>
     </div>
