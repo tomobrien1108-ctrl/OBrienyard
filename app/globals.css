@@ -214,18 +214,21 @@ a.hbtn { flex-shrink: 0; display: inline-flex; align-items: center; text-decorat
 .pad .ok { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 18px; }
 .linkbtn { margin-top: 16px; background: none; border: 0; color: var(--accent); font-size: 17px; font-weight: 700; min-height: 52px; }
 
-/* Web-style sign in: light page, big logo, one big button. */
-.login.wl { color-scheme: light; background: #eeeeee; color: #333; align-items: flex-start; padding-top: max(8vh, 24px); }
-.wl .lg { width: min(380px, 100%); text-align: left; }
-.wl .wl-logo { width: 100%; height: auto; margin: 0 0 26px; }
-.wl-form { display: flex; flex-direction: column; gap: 14px; }
-.wl-in { width: 100%; height: 56px; border: 1px solid #c7c7c7; border-radius: 3px; background: #e8f0fe; color: #111; font-size: 18px; padding: 0 12px; }
-.wl-btn { width: 100%; height: 56px; border: 1px solid #2f5f99; border-radius: 4px; background: #3d75b5; color: #fff; font-size: 22px; font-weight: 500; }
+/* Staff login (email + password): same colours and style as the Driver check-in page (html.light in public/dock/app.html). */
+.login.wl { --accent: #1f6fa8; color-scheme: light; background: #f4f6f8; color: #16191d; align-items: flex-start; padding-top: max(8vh, 24px); }
+.wl .lg { width: min(400px, 100%); text-align: left; }
+.wl .wl-logo { display: block; width: min(300px, 80%); height: auto; margin: 0 auto 26px; }
+.wl .lg h1 { font-size: 32px; font-weight: 700; line-height: 1.15; margin: 0 0 18px; }
+.wl-form { display: flex; flex-direction: column; }
+.wl-lab { color: #5d6670; font-size: 15px; margin-bottom: 6px; }
+.wl-in { width: 100%; height: 58px; border: 1px solid #c9d0d7; border-radius: 7px; background: #fff; color: #16191d; font-size: 18px; padding: 0 12px; margin-bottom: 16px; }
+.wl-in:focus { border-color: #1f6fa8; outline: none; box-shadow: 0 0 0 3px #66ccff55; }
+.wl-btn { width: 100%; height: 64px; border: 1px solid #66ccff; border-radius: 8px; background: #66ccff; color: #0b1f2e; font-size: 20px; font-weight: 700; margin-top: 8px; }
 .wl-btn:disabled { opacity: .7; }
-.wl .err { margin: 0; color: #b3261e; font-weight: 700; }
+.wl .err { margin: 14px 0 0; color: #b3261e; font-weight: 700; }
 .wl .wl-problem { margin-top: 18px; }
 .wl-note { color: #666; font-size: 14px; margin-top: 14px; text-align: center; }
-.wl .lp { color: #555; }
+.wl .lp { color: #5d6670; }
 
 /* Smaller screens: phones and portrait tablets */
 @media (max-width: 1000px) {
@@ -342,4 +345,4 @@ html:not([data-theme='sun']):not([data-look='split']) .c { border: 3px solid #e8
 [data-theme='sun'] .login h1.greet { color: inherit; }
 .wl-setup { display: grid; gap: 8px; justify-items: center; text-align: center; }
 .wl-setup img { width: 220px !important; height: 220px !important; max-width: none; object-fit: contain; background: #fff; border-radius: 8px; padding: 6px; border: 1px solid #ddd; box-sizing: content-box; }
-.wl .wl-setup .lp, .wl-form > .lp { color: #444; margin: 0; }
+.wl .wl-setup .lp, .wl-form > .lp { color: #5d6670; margin: 0 0 14px; }
