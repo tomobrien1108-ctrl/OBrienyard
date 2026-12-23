@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 // Warehouse booking emails: settings, status, "check now", and paste-an-email (try it, or book from it by hand).
-// Only Super users (the panel is on Bays & carriers). Read fresh, so a role change applies at once.
+// Only Super users (the panel is on Operators, carriers & users). Read fresh, so a role change applies at once.
 async function superUser() {
   const s = await getSession();
   if (!s) return { s: null, res: NextResponse.json({ error: 'Please sign in.' }, { status: 401 }) };
