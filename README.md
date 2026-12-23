@@ -27,6 +27,8 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
 
 In the dock app, **Settings > Operators, carriers & users** opens out into one page per section. Each has its own address: `/dock#docks/` then `operators`, `lists`, `site`, `fleet`, `links`, `device`, `users`, `mail` or `inducted`. Plain `/dock#docks` lists them all. To add a section, add a line to `SECS` in `public/dock/app.html`.
 
+**Carriers & customers** has a row for each one: name, contact, email (several with commas) and phone. The names stay in `carriers` and `suppliers` in the lists, which everything else reads; the contact details sit beside them in `contacts`, by name. Requesters, forklift sign-ins and drivers are never sent the contact details.
+
 ## Warehouse booking emails (Dock bookings)
 
 The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads those emails from a Gmail inbox (simplest, free) or a Microsoft 365 mailbox, and:
