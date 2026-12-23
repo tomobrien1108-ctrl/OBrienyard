@@ -388,11 +388,13 @@ function mergeDriverDecl(cur: unknown, sent: Record<string, unknown>) {
   if (a) out.a = clean(a, 120);
   if (b) out.b = clean(b, 10);
   if (typeof sent.at === 'number' && Number.isFinite(sent.at)) out.at = sent.at;
+  // Section C declared Yes up front on arrival (0 once the driver comes back and answers it themselves).
+  if (typeof sent.pre === 'number' && Number.isFinite(sent.pre)) out.pre = sent.pre;
   if (c) out.c = clean(c, 10);
   if (d) {
     const had = (out.d as Record<string, unknown> | undefined)?.sig;
     const sig = typeof d.sig === 'string' && d.sig.startsWith('data:image/') && d.sig.length < 400000 ? d.sig : typeof had === 'string' ? had : undefined;
-    out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
+    out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) && d.dep >= 0 ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
   }
   return out;
 }
