@@ -3,6 +3,7 @@ import { addresses, getMailSettings } from './dock-mail';
 import { dockStore, type Doc } from './dock';
 import { gmailSend, gmailSender, hasGmail, isGmail, type Outgoing } from './gmail';
 import { graphSendMail, hasGraph } from './graph';
+import { mapsLink, siteAddress } from './site';
 import { getStore } from './store';
 
 // The "we've received your request" email to a carrier who used a booking link.
@@ -25,7 +26,7 @@ const plain = (v: unknown, max = 60) => {
   return s.length > max || /:\/\/|www\.|@|[a-z0-9-]\.[a-z]{2,}/i.test(s) ? '' : s;
 };
 
-export function receivedEmail(a: Doc): Omit<Outgoing, 'to'> {
+export function receivedEmail(a: Doc, address: string): Omit<Outgoing, 'to'> {
   const asked = a.asked as { date: string; start: string };
   const day = new Date(asked.date + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const rows = [
@@ -45,6 +46,9 @@ We've received your dock booking request. It isn't confirmed yet: our team will 
 
 ${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}
 
+Site address: ${address}
+Map: ${mapsLink(address)}
+
 To see if it's been approved, open the same booking link on the phone or computer you sent it from.
 
 O'Brien Logistics
@@ -58,12 +62,13 @@ export async function confirmReceived(id: string) {
   const a = await store.get('appts', id);
   const to = addresses(String((a?.contact as { email?: string } | undefined)?.email ?? ''));
   if (!a || to?.length !== 1) return;
+  const mail = receivedEmail(a, siteAddress(await store.get('settings', 'docklists')));
   let sent = false;
   const via = await senders();
   if (!via.length) return;
   for (const s of via) {
     try {
-      await s.send({ to, ...receivedEmail(a) });
+      await s.send({ to, ...mail });
       sent = true;
       break;
     } catch (e) {
