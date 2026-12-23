@@ -409,7 +409,7 @@ const late=b=>(b.status==='Booked'||b.status==='Confirmed')&&b.date===today()&&b
 const alert0=e=>{const x=$('#fkerr');if(x)x.textContent='Photo did not upload: '+(e.message||e)};
 const lbl=s=>s==='At Door'?(route()==='driver'?'At Bay':'With operator'):s;
 const picked=b=>b&&b.picked&&!['In Progress','Completed','Cancelled','No-show'].includes(b.status);
-const badge=(s,b)=>`<span class="badge ${sc(s)}">${esc(lbl(s))}</span>${b&&late(b)?' <span class="badge s-Delayed">Late</span>':''}${picked(b)?` <span class="badge s-Ok" title="Picked ${esc(dhm(b.picked.t))}${b.picked.pallets?', '+esc(b.picked.pallets)+' pallets':''}">Picked</span>`:''}`;
+const badge=(s,b)=>`<span class="badge ${sc(s)}">${esc(lbl(s))}</span>${b&&late(b)?' <span class="badge s-Delayed">Late</span>':''}${b&&b.rolled&&b.rolled.from&&b.date>b.rolled.from&&!['Completed','Cancelled','No-show'].includes(s)?` <span class="badge" title="Not started on ${esc(dmy(b.rolled.from))}, so it rolled over to the next day">Rolled from ${esc(dmy(b.rolled.from).slice(0,5))}</span>`:''}${picked(b)?` <span class="badge s-Ok" title="Picked ${esc(dhm(b.picked.t))}${b.picked.pallets?', '+esc(b.picked.pallets)+' pallets':''}">Picked</span>`:''}`;
 // The office shows one status per booking: whichever happened last. Before unloading or loading starts, that's the newest of
 // booked, confirmed, allocated (has an operator and a time), arrived, picking and picked. Late, Delayed, Cancelled and the like always win.
 const ALH=/^(Allocated to|Moved to|Confirmed for|Request approved for) .+ at \d\d:\d\d$|^Request adjusted to .*\d\d:\d\d for (?!.*\(no )/;
@@ -468,7 +468,7 @@ function vBookings(){
  let L=day.filter(j=>!S.fs||nowSt(j)===S.fs).filter(j=>(!F.no||has(j.no,F.no))&&(!F.po||has((j.ref||'')+' '+(j.jobref||''),F.po))&&(!F.arr||has((j.start?dmy(j.date)+' '+j.start+' - '+endT(j):''),F.arr))&&(!F.bay||bayN(j)===F.bay)&&(!F.carrier||j.carrier===F.carrier)&&(!F.task||j.task===F.task)&&(!F.supplier||j.supplier===F.supplier)&&(!F.rego||has(j.rego,F.rego))&&(!F.trailer||has((j.trailer||'')+' '+(j.trailer2||''),F.trailer))&&(!F.pt||j.ptype===F.pt)).filter(j=>!q||[j.no,j.ref,j.jobref,j.carrier,j.supplier,j.title,j.dest,j.rego,j.trailer,j.trailer2,j.driver,dock(j.door)?.name,bayN(j)].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.date||'9').localeCompare(b.date||'9')||(a.start||'99').localeCompare(b.start||'99')||a.no-b.no);
  const per=25,pages=Math.max(1,Math.ceil(L.length/per));if(S.page>=pages)S.page=0;const P=L.slice(S.page*per,S.page*per+per);
  const BCD=[
-  ['no','Booking',()=>txt('no','booking number','No.'),j=>`<td class="num"><b>${esc(j.no)}</b>${j.rec?` <span title="Recurring: ${esc(rec(j.rec)?.name||'deleted')}" aria-label="Recurring booking" style="color:var(--or)">↻</span>`:''}</td>`],
+  ['no','Booking',()=>txt('no','booking number','No.'),j=>`<td class="num"><b>${esc(j.no)}</b>${j.rec?` <span title="Recurring: ${esc(rec(j.rec)?.name||'deleted')}" aria-label="Recurring booking" style="color:var(--or)">↻</span>`:''}${j.rolled&&j.rolled.from&&j.date>j.rolled.from&&!['Completed','Cancelled','No-show'].includes(j.status)?` <span title="Rolled over: not started on ${esc(dmy(j.rolled.from))}" aria-label="Rolled over from ${esc(dmy(j.rolled.from))}" style="color:var(--or)">↷</span>`:''}</td>`],
   ['po','PO / reference',()=>txt('po','PO or reference','PO / ref'),j=>`<td class="po">${j.ref?esc(j.ref):'<span class="note">-</span>'}</td>`],
   ['supplier','Supplier / customer',()=>opts('supplier','supplier or customer',uniq(day.map(j=>j.supplier))),j=>`<td class="cust">${esc((isTask(j)?j.title:j.supplier)||'-')}${destOf(j)?`<br><small class="note">To ${esc(destOf(j))}</small>`:''}</td>`],
   ['status','Status',()=>`<select id="fs" class="${S.fs?'on':''}" aria-label="Filter by status"><option value="">All</option>${STATN.map(s=>`<option value="${s}" ${s===S.fs?'selected':''}>${lbl(s)}</option>`).join('')}</select>`,j=>`<td>${badge1(j)}${PORTAL_SEND&&j.portal&&j.portal.job?`<br><small class="note">Portal job ${esc(j.portal.job)}</small>`:''}</td>`],
@@ -612,7 +612,7 @@ async function recSync(only){if(recBusy||S.mode==='loading')return 0;recBusy=tru
    for(const j of S.appts.filter(x=>x.rec===r.id&&recFree(x))){
     if(!want.includes(j.recDate||j.date)){await del('appts',j.id);continue}
     if(RECF.some(k=>String(j[k]??'')!==String(f[k]??''))){const n={...j,...f};n.status=n.door&&n.start&&!clash(n)?'Confirmed':'Booked';n.history=hist(j,'Updated to match recurring booking '+r.name,'Recurring');await put('appts',n)}}
-   for(const d of want){if(S.appts.some(x=>x.rec===r.id&&(x.recDate||x.date)===d))continue;
+   for(const d of want){if(S.appts.some(x=>x.rec===r.id&&((x.recDate||x.date)===d||(x.rolled&&x.date===d&&!['Cancelled','No-show'].includes(x.status)))))continue; // a booking rolled onto this day stands in for it
     if(d===today()&&r.start&&toM(r.start)<=nowM())continue; // that slot has already gone today
     const b={id:'r'+r.id+'_'+d.replace(/-/g,''),no:nextNo(),created:Date.now(),...f,date:d,steps:{},docs:[],pod:null,rec:r.id,recDate:d};
     const c=b.door&&b.start?clash({...b,status:'Booked'}):null;b.status=b.door&&b.start&&!c?'Confirmed':'Booked';

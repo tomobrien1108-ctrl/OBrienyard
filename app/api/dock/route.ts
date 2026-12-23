@@ -1,7 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
-import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, opNumbers, renameInBooking, type Doc } from '@/lib/dock';
+import { archiveBefore, autoArchive, autoRollover, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, opNumbers, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
@@ -53,6 +53,8 @@ export async function GET(req: Request) {
     after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
     // Once a day, move bookings older than the archive cut-off out of the live list.
     after(() => autoArchive(getStore()).catch((e) => console.error('[dock archive]', e)));
+    // Once a day, just after midnight, move bookings nobody started or finished onto today.
+    after(() => autoRollover(getStore()).catch((e) => console.error('[dock rollover]', e)));
     // Bookings dated before this are in the archive: the page asks for them when someone looks at an old day or searches.
     const archive = { before: archiveBefore() };
     // Requesters never see the bookings or bays: only the lists (for the carrier box) and their own requests.
