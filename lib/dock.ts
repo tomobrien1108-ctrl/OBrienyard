@@ -31,7 +31,7 @@ export const isDocId = (id: unknown): id is string => typeof id === 'string' && 
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'dest', 'rego', 'trailer', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
@@ -274,6 +274,7 @@ const dayOffset = (n: number) => ymd(new Date(Date.now() + n * 86400000));
 // Bookings a driver could be checking in for: yesterday to a week ahead, not finished.
 export const driverWindow = () => ({ from: dayOffset(-1), to: dayOffset(7) });
 export function driverVisible(a: Doc) {
+  if (a.task === 'Task') return false; // a job for the dock team, not a truck
   const date = String(a.date ?? '');
   const w = driverWindow();
   return date >= w.from && date <= w.to;
