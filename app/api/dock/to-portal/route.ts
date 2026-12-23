@@ -33,6 +33,7 @@ export async function POST(req: Request) {
     const ts = truckStore();
     const a: Doc | null = sent ? { ...sent, id: b.id } : await ds.get('appts', b.id);
     if (!a) return bad('That booking no longer exists.', 404);
+    if (a.task === 'Task') return bad("This booking is a task, not a truck, so it can't go to the driver portal.");
     if (a.status === 'Cancelled' || a.status === 'No-show') return bad('This booking is ' + String(a.status).toLowerCase() + ', so it can\'t go to the driver portal.');
     if (!a.date) return bad('Give the booking a date first.');
 

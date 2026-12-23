@@ -28,7 +28,7 @@ function readRule(v: unknown): NotifyRule | string {
   if (!to) return 'One of the email addresses doesn\'t look right (10 at most).';
   if (!to.length) return 'Add the email address to send to.';
   const task = str(r.task);
-  return { id: str(r.id, 64) || crypto.randomUUID(), carrier: str(r.carrier), customer: str(r.customer), task: ['Load', 'Unload', 'Cross-dock'].includes(task) ? task : '', events: [...new Set(events)], to, notes: r.notes !== false, on: r.on !== false };
+  return { id: str(r.id, 64) || crypto.randomUUID(), carrier: str(r.carrier), customer: str(r.customer), task: ['Load', 'Unload', 'Cross-dock', 'Task'].includes(task) ? task : '', events: [...new Set(events)], to, notes: r.notes !== false, on: r.on !== false };
 }
 
 async function state() {

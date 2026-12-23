@@ -1,7 +1,7 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { dockStore, type Doc } from './dock';
+import { dockStore, opNumbers, type Doc } from './dock';
 import { canSend, getMailSettings } from './dock-mail';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import { gmailSend } from './gmail';
@@ -16,7 +16,7 @@ export const NOTIFY_EVENTS = {
   requested: 'Booking requested',
   booked: 'Booked',
   confirmed: 'Confirmed',
-  changed: 'Date, time or bay changed',
+  changed: 'Date, time or operator changed',
   picked: 'Picked, ready to load',
   arrived: 'Truck arrived',
   started: 'Loading / unloading started',
@@ -198,7 +198,7 @@ const longDate = (d: unknown) => {
 const clock = (t: unknown) => (typeof t === 'number' ? new Date(t).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Australia/Sydney' }) : '');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
-function details(a: Doc, bay: string, notes: boolean): [string, string][] {
+function details(a: Doc, operator: string, notes: boolean): [string, string][] {
   const s = steps(a);
   const f = fork(a) ?? {};
   const v = (x: unknown) => String(x ?? '').trim();
@@ -207,12 +207,13 @@ function details(a: Doc, bay: string, notes: boolean): [string, string][] {
     ['Carrier', v(a.carrier)],
     ['Customer', v(a.supplier)],
     ['Type', v(a.task)],
+    ['What needs doing', a.task === 'Task' ? v(a.title) : ''],
     ['Destination', a.task === 'Load' ? v(a.dest) : ''],
     ['PO / reference', v(a.ref)],
     ['Transport job', v(a.jobref)],
     ['Date', longDate(a.date)],
     ['Time', v(a.start) || 'Not set yet'],
-    ['Bay', bay || 'Not set yet'],
+    ['Operator', operator || 'Not set yet'],
     ['Pallets', counted ? `${v(f.counted)} counted${v(a.pallets) ? ` of ${v(a.pallets)} booked` : ''}` : [v(a.pallets), v(a.pallets) && v(a.ptype)].filter(Boolean).join(' ')],
     ['Truck', [v(a.rego), v(a.ttype)].filter(Boolean).join(', ')],
     ['Trailer', [v(a.trailer), v(a.trailer2)].filter(Boolean).join(', ')],
@@ -228,20 +229,20 @@ function details(a: Doc, bay: string, notes: boolean): [string, string][] {
 }
 
 const heading = (event: NotifyEvent, a: Doc) => {
-  const w = a.task === 'Load' ? 'Loading' : a.task === 'Cross-dock' ? 'Cross-docking' : 'Unloading';
+  const w = a.task === 'Load' ? 'Loading' : a.task === 'Cross-dock' ? 'Cross-docking' : a.task === 'Task' ? 'Task' : 'Unloading';
   return event === 'started' ? w + ' started' : event === 'finished' ? w + ' finished' : event === 'cancelled' ? String(a.status) : NOTIFY_EVENTS[event];
 };
 
-export function compose(event: NotifyEvent, list: Doc[], bayName: (id: unknown) => string, notes: boolean) {
+export function compose(event: NotifyEvent, list: Doc[], opName: (id: unknown) => string, notes: boolean) {
   const a = list[0];
   const same = new Set(list.map((x) => key(x.carrier))).size === 1;
   const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 200);
   const subject = oneLine(
     list.length === 1
-      ? [heading(event, a) + ':', [a.carrier, a.ref, longDate(a.date) + (a.start ? ' ' + a.start : '')].map((x) => String(x ?? '').trim()).filter(Boolean).join(', '), `(booking ${a.no})`].join(' ')
+      ? [heading(event, a) + ':', [a.task === 'Task' ? a.title : a.carrier, a.ref, longDate(a.date) + (a.start ? ' ' + a.start : '')].map((x) => String(x ?? '').trim()).filter(Boolean).join(', '), `(booking ${a.no})`].join(' ')
       : `${NOTIFY_EVENTS[event]}: ${list.length} bookings${same && a.carrier ? ' for ' + a.carrier : ''}`
   );
-  const blocks = list.map((x) => ({ title: `${heading(event, x)}: booking ${x.no}`, rows: details(x, bayName(x.door), notes) }));
+  const blocks = list.map((x) => ({ title: `${heading(event, x)}: booking ${x.no}`, rows: details(x, opName(x.door), notes) }));
   const foot = "Sent automatically by the O'Brien dock app.";
   const text = blocks.map((b) => b.title + '\n' + b.rows.map(([k, x]) => `${k}: ${x}`).join('\n')).join('\n\n') + '\n\n' + foot;
   const html =
@@ -260,9 +261,13 @@ export function compose(event: NotifyEvent, list: Doc[], bayName: (id: unknown) 
 
 export const notifySender = async () => canSend((await getMailSettings(getStore())).mailbox);
 
-async function bayNames() {
+async function operatorNames() {
   const { docks } = await dockStore().window('9999-12-31', '9999-12-31'); // just the bays, no bookings
-  return (id: unknown) => String(docks.find((d) => d.id === id)?.name ?? '');
+  const nos = opNumbers(docks); // "Operator 1", as the dock app shows it
+  return (id: unknown) => {
+    const n = nos.get(String(id));
+    return n ? `Operator ${n}` : String(docks.find((d) => d.id === id)?.name ?? '');
+  };
 }
 
 // Send every email that's due. Runs while the dock app is open and from the 5-minute timer.
@@ -274,7 +279,7 @@ export async function sendDue(force = false) {
   const box = outbox();
   const due = await box.claim();
   if (!due.length) return 0;
-  const [rules, bay] = await Promise.all([getRules(), bayNames()]);
+  const [rules, opName] = await Promise.all([getRules(), operatorNames()]);
   const groups = new Map<string, NotifyRow[]>();
   for (const r of due) groups.set(r.rule_id + '|' + r.event, [...(groups.get(r.rule_id + '|' + r.event) ?? []), r]);
   let sent = 0;
@@ -303,7 +308,7 @@ export async function sendDue(force = false) {
       }
       if (!send.length) continue;
       list.sort((x, y) => `${x.date} ${x.start}`.localeCompare(`${y.date} ${y.start}`));
-      await gmailSend(from, { to: rule.to, ...compose(event, list, bay, rule.notes) });
+      await gmailSend(from, { to: rule.to, ...compose(event, list, opName, rule.notes) });
     } catch (e) {
       const error = (e instanceof Error ? e.message : String(e)).slice(0, 200);
       console.error('[dock notify]', error);
@@ -327,7 +332,7 @@ export async function sendTest(rule: NotifyRule) {
   const { appts } = await dockStore().all();
   const real = appts.filter((a) => ruleMatches(rule, a)).sort((a, b) => Number(b.no) - Number(a.no))[0];
   const a: Doc = real ?? { id: 'sample', no: 0, carrier: rule.carrier || 'Sample carrier', supplier: rule.customer || 'Sample customer', task: rule.task || 'Load', ref: 'SAMPLE', date: iso().slice(0, 10), start: '10:00', pallets: 24, ptype: 'CHEP', status: 'Booked' };
-  const m = compose(rule.events[0], [a], await bayNames(), rule.notes);
+  const m = compose(rule.events[0], [a], await operatorNames(), rule.notes);
   const line = real ? `This is a test, using booking ${a.no}. Nothing has happened to it.` : 'This is a test with made-up details.';
   await gmailSend(from, { to: rule.to, subject: 'TEST: ' + m.subject, text: line + '\n\n' + m.text, html: `<p style="font-family:Arial,sans-serif;font-size:14px"><b>${line}</b></p>` + m.html });
 }
