@@ -18,11 +18,20 @@ export const isCol = (c: unknown): c is DockCol => typeof c === 'string' && (DOC
 // The forklift operators on a bay. A bay can have several (ops); older bays only have one name in op.
 export const bayOps = (d: Doc | null | undefined): string[] =>
   !d ? [] : Array.isArray(d.ops) ? d.ops.filter((n): n is string => typeof n === 'string' && !!n) : typeof d.op === 'string' && d.op ? [d.op] : [];
+// Each bay in use gets a number, in the order of the timeline's rows: the dock app shows it as "Operator 1", "Operator 2"…
+// Same order as doors() in public/dock/app.html, which numbers them itself when it has every bay.
+export const opNumbers = (docks: Doc[]): Map<string, number> =>
+  new Map(
+    docks
+      .filter((d) => d.active !== false)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
+      .map((d, i) => [d.id, i + 1]),
+  );
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'dest', 'rego', 'trailer', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
@@ -265,6 +274,7 @@ const dayOffset = (n: number) => ymd(new Date(Date.now() + n * 86400000));
 // Bookings a driver could be checking in for: yesterday to a week ahead, not finished.
 export const driverWindow = () => ({ from: dayOffset(-1), to: dayOffset(7) });
 export function driverVisible(a: Doc) {
+  if (a.task === 'Task') return false; // a job for the dock team, not a truck
   const date = String(a.date ?? '');
   const w = driverWindow();
   return date >= w.from && date <= w.to;
@@ -402,6 +412,31 @@ export async function ensureInductionNumbers(store: Store, lists: Record<string,
   const next = { ...lists, drivers: r.drivers };
   await store.put('settings', 'docklists', { ...next, id: 'docklists' });
   return next;
+}
+
+// ---- Booking requests (Requesters, and carriers using a booking link) ----
+
+export async function nextBookingNo() {
+  const { appts } = await dockStore().all();
+  return Math.max(300, ...appts.map((a) => Number(a.no) || 0)) + 1;
+}
+
+// A new request, built only from the fields a requester may fill in. The server sets the number, status and bay.
+export function bookingRequest(id: string, d: Record<string, unknown>, by: string): { error: string } | { booking: Doc } {
+  const str = (v: unknown, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+  if (!str(d.carrier).trim() || !/^\d{4}-\d{2}-\d{2}$/.test(str(d.date)) || !/^\d{2}:\d{2}$/.test(str(d.start))) return { error: 'Add the carrier, date and preferred time.' };
+  const t = Date.now();
+  const task = ['Unload', 'Load', 'Cross-dock'].includes(str(d.task)) ? str(d.task) : 'Unload';
+  const dur = [30, 45, 60, 90, 120, 150, 180, 240].includes(Number(d.duration)) ? Number(d.duration) : 60;
+  const pallets = d.pallets === '' || d.pallets == null ? '' : Math.max(0, Math.min(999, Number(d.pallets) || 0));
+  return {
+    booking: {
+      id, created: t, task, carrier: str(d.carrier).trim(), supplier: str(d.supplier).trim(), dest: task === 'Load' ? str(d.dest).trim() : '', ref: str(d.ref), jobref: str(d.jobref), pallets, ptype: str(d.ptype, 40) || 'CHEP',
+      date: str(d.date), start: str(d.start), duration: dur, door: '', driver: str(d.driver), phone: str(d.phone, 40), rego: str(d.rego, 20).toUpperCase(), ttype: str(d.ttype, 40), trailer: '', notes: str(d.notes, 2000),
+      status: 'Requested', reqBy: by, req: { by, t }, steps: {}, docs: [], pod: null,
+      history: [{ t, what: 'Booking requested', by }, { t, what: `Time requested: ${str(d.date)} ${str(d.start)} for ${dur} mins`, by }],
+    },
+  };
 }
 
 // ---- When someone's name changes ----

@@ -6,6 +6,7 @@ import { createSession, getSession, isRegisteredDevice } from '@/lib/session';
 import { renameInDock } from '@/lib/dock';
 import { packerIdOf, cleanPackerId } from '@/lib/packer';
 import { dockRoleOf, isDockRole, pinAllowed, portalOK, yardOK } from '@/lib/roles';
+import { track } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
     if (String(b.password).length < 8) return NextResponse.json({ error: 'The password needs at least 8 characters.' }, { status: 400 });
     login.password = String(b.password);
   }
-  // Dock app role (from Bays & carriers > Users and sign in). A Super user is a Manager; the others aren't.
+  // Dock app role (from Operators, carriers & users > Users and sign in). A Super user is a Manager; the others aren't.
   let isAdmin = b?.isAdmin === true;
   if (b?.dockRole !== undefined) {
     if (!isDockRole(b.dockRole)) return NextResponse.json({ error: 'Pick View only, Booker, Requester, Forklift view, Supervisor or Super user.' }, { status: 400 });
@@ -86,11 +87,16 @@ export async function POST(req: Request) {
   if (typeof b?.portalAccess === 'boolean') login.portalAccess = b.portalAccess;
   const session = await getSession();
   const first = everyone.length === 0;
-  if (!first && !(session && (await store.getStaff(session.sub))?.is_admin)) return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
+  if (!first && !(session && (await store.getStaff(session.sub))?.is_admin)) {
+    await track({ kind: 'access-refused', staffId: session?.sub, name: session?.name ?? 'Not signed in', detail: `Tried to add or change ${name}` });
+    return NextResponse.json({ error: 'Only a manager can add people.' }, { status: 403 });
+  }
   // Another Super user can clear someone's authenticator app (lost phone). They set it up again at their next sign in.
   if (b?.resetCode) {
     if (b.resetCode === session!.sub) return NextResponse.json({ error: 'Ask another Super user to reset your sign-in code app.' }, { status: 400 });
+    const who = await store.getStaff(b.resetCode);
     await store.setTotp(b.resetCode, { secret: null, pending: null });
+    await track({ kind: 'staff-changed', staffId: session!.sub, name: session!.name, detail: `${session!.name} reset the sign-in code app for ${who?.name ?? 'someone'}` });
     return NextResponse.json({ ok: true });
   }
   if (renamed) {
@@ -105,6 +111,7 @@ export async function POST(req: Request) {
   if (first) {
     if (!pin) return NextResponse.json({ error: 'Choose a PIN.' }, { status: 400 });
     await store.saveStaff(name, pin, true, true);
+    await track({ kind: 'staff-changed', name, detail: `${name} set up the first Super user` });
     const me = (await store.listStaff()).find((s) => s.name === name)!;
     await createSession({ sub: me.id, name: me.name, canMove: true, isAdmin: true });
     return NextResponse.json({ ok: true, signedIn: true });
@@ -123,6 +130,19 @@ export async function POST(req: Request) {
         throw e;
       }
     }
+    // What changed, in words, for the security log.
+    const before = target;
+    const bits = [
+      !before && 'added',
+      renamed && `renamed from ${oldName}`,
+      isAdmin && !before?.is_admin && 'made a Super user',
+      !isAdmin && before?.is_admin && 'no longer a Super user',
+      login.dockRole && before && dockRoleOf(before) !== login.dockRole && `role now ${login.dockRole}`,
+      pin && before && 'PIN changed',
+      login.password && 'password set',
+      'email' in login && (login.email ?? null) !== (before?.email ?? null) && (login.email ? 'email changed' : 'email removed'),
+    ].filter(Boolean);
+    if (bits.length) await track({ kind: 'staff-changed', staffId: session!.sub, name: session!.name, detail: `${session!.name} changed ${name}: ${bits.join(', ')}` });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Could not save.' }, { status: 400 });
   }
@@ -134,10 +154,15 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   const session = await getSession();
-  if (!session || !(await getStore().getStaff(session.sub))?.is_admin) return NextResponse.json({ error: 'Only a manager can remove people.' }, { status: 403 });
   const id = new URL(req.url).searchParams.get('id');
+  if (!session || !(await getStore().getStaff(session.sub))?.is_admin) {
+    await track({ kind: 'access-refused', staffId: session?.sub, name: session?.name ?? 'Not signed in', detail: 'Tried to remove someone' });
+    return NextResponse.json({ error: 'Only a manager can remove people.' }, { status: 403 });
+  }
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 });
   if (id === session.sub) return NextResponse.json({ error: "You can't remove yourself." }, { status: 400 });
+  const gone = await getStore().getStaff(id);
   await getStore().removeStaff(id);
+  await track({ kind: 'staff-removed', staffId: session.sub, name: session.name, detail: `${session.name} removed ${gone?.name ?? 'someone'}` });
   return NextResponse.json({ ok: true });
 }

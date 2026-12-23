@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Request a dock booking · O'Brien Logistics</title>
+<link rel="icon" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f4f6f8;--pan:#fff;--line:#c9d0d7;--ink:#16191d;--mute:#5d6670;--or:#66ccff;--link:#1f6fa8;--red:#b3261e}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Lato,system-ui,sans-serif}
+header{background:#0f2a43;padding:14px max(16px,calc((100vw - 980px)/2))}
+header img{height:30px;display:block}
+main{max-width:1012px;margin:0 auto;padding:24px 16px 60px}
+h1{font-size:28px;line-height:1.15;margin:0 0 6px}h2{font-size:18px;margin:0 0 14px}
+.note{color:var(--mute);margin:0}
+form{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px;align-items:start}
+.panel{background:var(--pan);border:1px solid #d9dee3;border-radius:10px;padding:18px}
+.col{display:grid;gap:14px}.f{display:grid;gap:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+label,legend{font-size:14px;color:var(--mute);font-weight:700}label{display:grid;gap:5px}
+label i{font-style:normal;font-weight:400}
+input,select,textarea{font:inherit;font-weight:400;color:var(--ink);background:#fff;width:100%;min-height:46px;padding:9px 11px;border:1px solid var(--line);border-radius:7px}
+textarea{resize:vertical}
+input:user-invalid,select:user-invalid{border-color:var(--red)}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+fieldset{border:0;margin:0;padding:0}legend{padding:0}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:5px}
+.seg label{display:flex;gap:8px;align-items:center;justify-content:center;min-height:46px;border:1px solid var(--line);border-radius:7px;color:var(--ink);font-size:15.5px;cursor:pointer}
+.seg label:has(:checked){border-color:var(--link);background:#e8f6fe}
+.seg input{width:17px;height:17px;min-height:0;accent-color:var(--link);flex:none}
+button{font:inherit;font-weight:700;min-height:52px;border:0;border-radius:8px;background:var(--or);color:#0b1a26;width:100%;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+.err{color:var(--red);font-weight:700;margin:0}
+.ok{background:#e9f7ee;border:1px solid #9fd3b1;border-radius:10px;padding:16px 18px;margin-top:18px}.ok b{font-size:19px;display:block;margin-bottom:2px}
+.mh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:24px 0 10px}.mh h2,#newH{margin:0;font-size:21px}#newH{margin-top:32px;scroll-margin-top:16px}a{color:var(--link);font-weight:700}
+#list{display:grid;gap:14px}.card{display:grid;gap:12px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}.top small{color:var(--mute);font-size:14px;display:block}.when{font-size:22px;line-height:1.2}
+.st{border-radius:99px;padding:5px 12px;font-size:14px;font-weight:700;white-space:nowrap}
+.chg{background:#fff1d6;border:2px solid #d98a00;border-radius:8px;padding:12px 14px}.chg b{display:block;font-size:19px;color:#7a4300}.chg span{font-size:17px}
+summary{cursor:pointer;font-weight:700;color:var(--link);min-height:28px}
+dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 18px;margin:10px 0 0}dt{font-size:13.5px;color:var(--mute)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.arr{border-top:1px solid #e3e7eb;margin-top:16px;padding-top:14px}.arr p{margin:2px 0 8px}.addr{font-weight:700;font-size:17px}.map{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--link);border-radius:8px;text-decoration:none;margin-bottom:10px}.info{white-space:pre-wrap}.arr ul{margin:4px 0 0;padding-left:20px}
+.waiting{background:#efe8fa;color:#5b3596}.approved,.done{background:#ddf2e4;color:#17602f}.declined{background:#fbe4e2;color:#8c1d18}
+@media(max-width:760px){form{grid-template-columns:1fr}dl{grid-template-columns:1fr 1fr}h1{font-size:25px}.seg{grid-template-columns:auto auto auto}.seg label{white-space:nowrap;font-size:15px;gap:6px}}
+@media(max-width:380px){.seg{gap:5px}.seg label{font-size:14px;gap:4px}}
+</style>
+</head>
+<body>
+<header><img src="/logo.svg" alt="O'Brien Logistics"></header>
+<main>
+ <h1>Request a dock booking</h1>
+ <p class="note" id="intro">Loading…</p>
+ <div id="ok" class="ok" role="status" tabindex="-1" hidden></div>
+ <section id="mine" hidden><div class="mh"><h2>Your requests</h2><a href="#newH">Request another booking</a></div><div id="list"></div></section>
+ <h2 id="newH" hidden>Request another booking</h2>
+ <form id="f" hidden>
+  <div class="col">
+   <div class="panel f"><h2 style="margin:0">Your details</h2>
+    <label id="carL">Company name<input name="carrier" maxlength="80" autocomplete="organization" required></label>
+    <label>Contact name<input name="contactName" maxlength="80" autocomplete="name" required></label>
+    <label>Contact phone<input name="contactPhone" type="tel" maxlength="40" autocomplete="tel"></label>
+    <label>Contact email<input name="contactEmail" type="email" maxlength="120" autocomplete="email"><i id="mailN" hidden>We’ll email you to confirm we’ve received your request.</i></label>
+   </div>
+   <div class="panel f"><h2 style="margin:0">When</h2>
+    <div class="two"><label>Preferred day<input name="date" type="date" required></label><label>Preferred time<select name="start" required><option value="">Pick a time</option></select></label></div>
+    <label>Time needed<select name="duration"><option value="30">30 mins</option><option value="45">45 mins</option><option value="60" selected>1 hour</option><option value="90">1½ hours</option><option value="120">2 hours</option><option value="150">2½ hours</option><option value="180">3 hours</option><option value="240">4 hours</option></select></label>
+   </div>
+  </div>
+  <div class="col">
+   <div class="panel f"><h2 style="margin:0">The load</h2>
+    <fieldset><legend>What is the truck doing?</legend><div class="seg"><label><input type="radio" name="task" value="Unload" checked>Unload</label><label><input type="radio" name="task" value="Load">Load</label><label><input type="radio" name="task" value="Cross-dock">Cross-dock</label></div></fieldset>
+    <label>Supplier / customer<input name="supplier" maxlength="200" autocomplete="off"></label>
+    <label id="destL" hidden>Destination<input name="dest" maxlength="200" autocomplete="off"></label>
+    <div class="two"><label>PO / reference<input name="ref" maxlength="200" autocomplete="off"></label><label>Your job reference<input name="jobref" maxlength="200" autocomplete="off"></label></div>
+    <div class="two"><label>Pallets<input name="pallets" type="number" min="0" max="999" inputmode="numeric"></label><label>Pallet type<select name="ptype"><option>CHEP</option><option>Loscam</option><option>Plain</option><option>Mixed</option><option>Loose cartons</option></select></label></div>
+   </div>
+   <div class="panel f"><div><h2 style="margin:0">Truck and driver</h2><p class="note">Leave blank if you don't know yet.</p></div>
+    <div class="two"><label>Truck rego<input name="rego" maxlength="20" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase"></label><label>Truck type<select name="ttype"><option value="">Not set</option><option>Tautliner</option><option>Flat top</option><option>Pantech / van</option><option>Refrigerated</option><option>Container 20ft</option><option>Container 40ft</option><option>Single</option><option>B-double</option><option>Other</option></select></label></div>
+    <div class="two"><label>Driver name<input name="driver" maxlength="200" autocomplete="off"></label><label>Driver mobile<input name="phone" type="tel" maxlength="40" autocomplete="off"></label></div>
+    <label>Notes<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+   </div>
+   <p class="err" id="err" role="alert" hidden></p>
+   <button id="send">Send request</button>
+  </div>
+ </form>
+</main>
+<script>
+(function () {
+  'use strict';
+  var K = decodeURIComponent(location.pathname.split('/')[2] || ''), API = '/api/dock/book';
+  var $ = function (id) { return document.getElementById(id); }, f = $('f');
+  var IDS = 'ob-book-' + K, WHO = 'ob-book-who';
+  var fixed = '', pendingId = '';
+  function load(key, d) { try { return JSON.parse(localStorage.getItem(key)) || d; } catch (e) { return d; } }
+  function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {} }
+  function day(d) { return new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); }
+  function newId() {
+    if (crypto.randomUUID) return 'cl-' + crypto.randomUUID();
+    var h = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    return 'cl-' + [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join('-');
+  }
+  function call(url, opt) {
+    return fetch(url, Object.assign({ cache: 'no-store', credentials: 'omit' }, opt)).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) { var e = new Error(j.error || 'Something went wrong. Please try again.'); e.status = r.status; throw e; }
+        return j;
+      });
+    }, function () { throw new Error('No connection. Check your signal and try again.'); });
+  }
+  function el(tag, cls, text) { var x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; }
+
+  var LABEL = { waiting: 'Waiting for approval', approved: 'Approved', declined: 'Not approved', done: 'Completed' };
+  var HOW = { 30: '30 mins', 45: '45 mins', 60: '1 hour', 90: '1½ hours', 120: '2 hours', 150: '2½ hours', 180: '3 hours', 240: '4 hours' };
+  var shown = '', toggled = {};
+  function facts(pairs) {
+    var dl = el('dl');
+    pairs.forEach(function (p) { if (p[1] === '' || p[1] == null) return; var d = el('div'); d.append(el('dt', '', p[0]), el('dd', '', String(p[1]))); dl.append(d); });
+    return dl;
+  }
+  function arrive(a) {
+    var box = el('div', 'arr');
+    box.append(el('b', '', 'When you arrive'), el('p', '', a.site));
+    var m = el('a', 'map', 'Open in maps'); m.href = a.map; m.target = '_blank'; m.rel = 'noopener';
+    box.append(el('p', 'addr', a.address), m);
+    if (a.info) box.append(el('p', 'info', a.info));
+    var rules = el('details'), ul = el('ul');
+    a.rules.forEach(function (r) { ul.append(el('li', '', r)); });
+    rules.append(el('summary', '', 'Site rules'), ul); box.append(rules);
+    return box;
+  }
+  function card(r, a, i) {
+    var c = el('article', 'panel card'), live = r.state === 'approved' || r.state === 'done';
+    var top = el('div', 'top'), when = el('div');
+    when.append(el('small', '', 'Booking ' + r.no), el('b', 'when', day(r.date) + (r.start ? ' at ' + r.start : '')));
+    top.append(when, el('span', 'st ' + r.state, LABEL[r.state])); c.append(top);
+    var k = r.asked, newDay = k.date && k.date !== r.date, newTime = k.start && r.start && k.start !== r.start;
+    if (live && !r.start) c.append(warn('Time to be confirmed', 'You asked for ' + day(k.date) + ' at ' + k.start + '. We haven’t set the time yet, so check back here before you send a truck.'));
+    else if (live && (newDay || newTime)) c.append(warn(newDay && newTime ? 'Your day and time were changed' : newDay ? 'Your day was changed' : 'Your time was changed', newDay ? 'Come on ' + day(r.date) + ' at ' + r.start + ', not ' + day(k.date) + ' at ' + k.start + '.' : 'Come at ' + r.start + ', not ' + k.start + ', on ' + day(r.date) + '.'));
+    if (r.state === 'waiting') c.append(el('p', 'note', 'We haven’t approved this yet. Please don’t send a truck until it says Approved.'));
+    if (r.state === 'declined') c.append(el('p', 'note', 'We can’t take this booking. Please call the office, or send a new request for another time.'));
+    var d = el('details', 'more');
+    d.open = r.id in toggled ? toggled[r.id] : i < 3 && r.state !== 'done' && r.state !== 'declined';
+    d.addEventListener('toggle', function () { toggled[r.id] = d.open; });
+    d.append(el('summary', '', 'Booking details'), facts([
+      ['Company', r.carrier], ['Contact', r.contact], ['Type', r.task], ['Time needed', HOW[r.duration] || r.duration + ' mins'],
+      ['Supplier / customer', r.supplier], ['Destination', r.dest], ['PO / reference', r.ref], ['Your job reference', r.jobref],
+      ['Pallets', r.pallets === '' || r.pallets == null ? '' : r.pallets + ' ' + r.ptype], ['Truck rego', r.rego], ['Truck type', r.ttype], ['Driver', r.driver], ['Driver mobile', r.phone], ['Notes', r.notes],
+    ]));
+    if (r.state === 'approved') d.append(arrive(a));
+    c.append(d);
+    return c;
+  }
+  function warn(head, text) { var w = el('div', 'chg'); w.append(el('b', '', head), el('span', '', text)); return w; }
+  function list(rs, a) {
+    // Only redraw when something changed, so the page doesn't jump while someone is reading it.
+    var now = JSON.stringify([rs, a]); if (now === shown) return; shown = now;
+    $('mine').hidden = $('newH').hidden = !rs.length;
+    $('list').replaceChildren.apply($('list'), rs.map(function (r, i) { return card(r, a, i); }));
+  }
+  function refresh() {
+    var ids = load(IDS, []);
+    return call(API + '?k=' + encodeURIComponent(K) + '&ids=' + encodeURIComponent(ids.join(','))).then(function (j) { list(j.requests, j.arrival); return j; });
+  }
+
+  for (var m = 0; m < 1440; m += 15) {
+    var t = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    f.start.add(new Option(t, t));
+  }
+  function task() { $('destL').hidden = f.task.value !== 'Load'; }
+  f.addEventListener('change', task);
+
+  function off(msg) { f.hidden = $('newH').hidden = true; $('mine').hidden = true; $('intro').textContent = msg; }
+  function start() {
+    refresh().then(function (j) {
+      fixed = j.carrier;
+      $('intro').textContent = (fixed ? 'Booking for ' + fixed + '. ' : '') + 'Tell us the day and time you’d like. Your booking isn’t confirmed until we approve it, and we may offer another time.';
+      $('carL').hidden = !!fixed; f.carrier.required = !fixed;
+      $('mailN').hidden = !j.emails;
+      f.date.min = j.days.from; f.date.max = j.days.to;
+      var who = load(WHO, {});
+      ['carrier', 'contactName', 'contactPhone', 'contactEmail'].forEach(function (k) { if (who[k] && !f[k].value) f[k].value = who[k]; });
+      f.hidden = false; task();
+      setInterval(function () { if (!document.hidden) refresh().catch(function (e) { if (e.status === 404) off(e.message); }); }, 60000);
+    }, function (e) {
+      off(e.message);
+      if (e.status !== 404) setTimeout(start, 5000);
+    });
+  }
+
+  function err(msg) { $('err').textContent = msg; $('err').hidden = !msg; }
+  f.addEventListener('input', function () { err(''); });
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var o = Object.fromEntries(new FormData(f));
+    if (!o.contactPhone.trim() && !o.contactEmail.trim()) { err('Add a contact phone number or email.'); f.contactPhone.focus(); return; }
+    // Keep the same id if they press Send again after a dropped connection, so it can't book twice.
+    pendingId = pendingId || newId();
+    o.k = K; o.id = pendingId;
+    var b = $('send'); b.disabled = true; b.textContent = 'Sending…'; err('');
+    call(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).then(function (j) {
+      var r = j.request;
+      pendingId = '';
+      save(IDS, [r.id].concat(load(IDS, [])).slice(0, 50));
+      save(WHO, { carrier: o.carrier, contactName: o.contactName, contactPhone: o.contactPhone, contactEmail: o.contactEmail });
+      ['date', 'start', 'supplier', 'dest', 'ref', 'jobref', 'pallets', 'rego', 'driver', 'phone', 'notes'].forEach(function (k) { f[k].value = ''; });
+      $('ok').replaceChildren(el('b', '', 'Request sent. Your booking number is ' + r.no + '.'), el('span', '', day(r.date) + ' at ' + r.start + ' is waiting for approval. Open this link again to see if it’s been approved.'));
+      $('ok').hidden = false; $('ok').focus({ preventScroll: true }); scrollTo(0, 0);
+      return refresh().catch(function () {});
+    }, function (x) { if (x.status === 404) off(x.message); else err(x.message); }).then(function () { b.disabled = false; b.textContent = 'Send request'; });
+  });
+  start();
+})();
+</script>
+</body>
+</html>
