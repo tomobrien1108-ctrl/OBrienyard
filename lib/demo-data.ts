@@ -2,7 +2,7 @@
 import type { Container } from './types';
 import type { TagKey } from './config';
 
-export const demoStaff: { id: string; name: string; packer_id?: string | null; pin: string; can_move: boolean; is_admin: boolean; active?: boolean; email?: string | null; password?: string | null; dock_role?: string | null; yard_access?: boolean | null; portal_access?: boolean | null }[] = [
+export const demoStaff: { id: string; name: string; packer_id?: string | null; mobile?: string | null; pin: string; can_move: boolean; is_admin: boolean; active?: boolean; email?: string | null; password?: string | null; dock_role?: string | null; yard_access?: boolean | null; portal_access?: boolean | null }[] = [
   { id: 'demo-tom', name: 'Tom', pin: '1234', can_move: true, is_admin: true },
   { id: 'demo-yard1', name: 'Yard 1', pin: '1234', can_move: true, is_admin: false },
   { id: 'demo-yard2', name: 'Yard 2', pin: '1234', can_move: true, is_admin: false },
