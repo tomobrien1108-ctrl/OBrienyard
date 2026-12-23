@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 // Archived bookings (dated more than ARCHIVE_DAYS ago), read only.
 //   ?date=2026-03-14  every archived booking on that day
-//   ?q=ACME           search by booking number, PO/ref, carrier, supplier, rego, trailer or driver (up to 200)
+//   ?q=ACME           search by booking number, PO/ref, carrier, supplier, destination, rego, trailer or driver (up to 200)
 // Changing one in the dock app brings it back into the live list (see POST /api/dock).
 export async function GET(req: Request) {
   const s = await getSession();

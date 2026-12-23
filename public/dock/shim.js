@@ -154,6 +154,7 @@
     var gen = writeGen;
     var url = BASE + (!DRIVER && since ? '?since=' + encodeURIComponent(since) : '');
     return api('GET', url).then(function (j) {
+      if (state !== 'ok' && !queue.length) status('ok'); // the server answered, so there is signal again
       if (j.me) setMe(j.me);
       if (j.staff) window.obStaff = j.staff;
       // Ignore an answer that started before our own latest save, or while saves are waiting.
@@ -246,7 +247,7 @@
   var assets = {
     upload: function (blob) {
       return fetch('/api/dock/files', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob })
-        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'Upload failed'); return { url: j.url }; }); });
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || 'Upload failed'); e.status = r.status; throw e; } return { url: j.url }; }); });
     },
   };
 
