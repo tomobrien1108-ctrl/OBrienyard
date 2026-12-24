@@ -79,9 +79,13 @@ For the check-in office, open `/checkin/tablet` on the tablet and use **Add to H
 
 Drivers fill in the **driver declaration** as part of checking in (sections A and B: their details and seven fitness questions) and again before they leave (section C: three load questions, section D: departure time and signature). Every inducted driver gets an induction number (IND-0001, IND-0002, …, in the order they were inducted; drivers inducted before this got theirs the first time the check-in page loads), and it fills in on the declaration by itself. Any "No" is shown in red to the driver and on the booking. The office signs section E on the booking, and the whole declaration goes into the booking's PDF.
 
-**After loading:** a driver ticks the after-loading questions up front at check-in and undertakes to come back if anything isn't right. They can still find the booking and change that answer after the load is Completed, until they sign off. Nothing else on a finished booking can be changed from there.
+## Bookings TV
 
-**Nestle loads** (a Load whose customer has "Nestle" in it) keep the same screens with Nestle's questions: the 7 driver checks from the Chain of Responsibility sheet plus initials, a tick box accepting the load, and three extra lines on the forklift check sheet. On the booking, **Nestle paperwork** takes the PDF Nestle sends. The app reads the shipment number and checks it against the PO, and once the check sheet is signed it fills in the load header, CHEP docket and consignment note. Nothing is filled in if the shipment is different, and the driver's signature is left off if they came back and answered No. The page reading is in `lib/nestle.ts`; the box positions are `NESBOX` in `public/dock/app.html`, measured on a sample and adjusted for how each scan sits. `public/dock/pdf-lib.min.js` is pdf-lib 1.17.1 (MIT).
+`/tv` shows today's bookings on a wall TV: big text, nothing to tap or scroll, 9 bookings a page (extra pages turn by themselves every 15 seconds), finished bookings left out. It updates every 20 seconds, moves on to the new day by itself, and picks up new releases of the app.
+
+To connect a TV, open `/tv` on it (for example as the start address in Fully Kiosk Browser). It shows a 6-character code. A Super user types that code under **Settings > Operators, carriers & users > TV screens**. Nobody signs in on the TV. It only gets read access to today's list, without driver names, phone numbers, licences, regos or notes. **Disconnect** on the same page cuts a TV off within about 30 seconds. A TV stays connected unless its browser data is cleared or it isn't used for about a year.
+
+The statuses are worked out in `lib/tv.ts` the same way as `nowSt()` in `public/dock/app.html`. Change both together.
 
 ## Archive of old dock bookings
 

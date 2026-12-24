@@ -371,7 +371,8 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
   for (const k of DRIVER_STEPS) if (typeof s[k] === 'number' && !steps[k]) steps[k] = s[k];
   next.steps = steps;
   if (typeof sent.delayed === 'boolean') next.delayed = sent.delayed;
-  if (typeof sent.status === 'string' && STATUSES.includes(sent.status)) next.status = sent.status;
+  // A request (a walk-in with no booking) stays a request until a supervisor approves it, whatever the driver does.
+  if (typeof sent.status === 'string' && STATUSES.includes(sent.status) && cur.status !== 'Requested') next.status = sent.status;
   for (const k of ['lic', 'driver', 'phone'] as const) {
     const v = str(sent[k]);
     if (v !== undefined) next[k] = v;
@@ -394,6 +395,9 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     }
     const tt = A.combo === 'B Double' ? 'B-double' : A.combo === 'Single' ? 'Single' : '';
     if (tt && blank('ttype')) next.ttype = tt;
+    // The company the driver typed fills a blank carrier; the office then adds it to the carrier list or matches it (Carriers & customers).
+    const co = str(A.company, 80)?.trim();
+    if (co && blank('carrier')) { next.carrier = co; next.carrierBy = 'driver'; }
   }
   // History: keep the office's list and add what the phone appended (at most a few lines a save).
   const had = Array.isArray(cur.history) ? cur.history : [];

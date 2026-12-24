@@ -12,6 +12,8 @@ const nextConfig = {
       { source: '/checkin/tablet', destination: '/dock/app.html' },
       // Carriers' booking request page, opened from a link made in Settings (no sign in; the code in the link is the key).
       { source: '/book/:code', destination: '/book/app.html' },
+      // Today's bookings on a wall TV: view only, connected with a code from Settings.
+      { source: '/tv', destination: '/tv/app.html' },
       // Driver portal: /portal is the office (bookings, timeline, drivers & trucks); /driver is the drivers' phone app.
       { source: '/portal', destination: '/portal/app.html' },
       { source: '/driver', destination: '/portal/app.html' },
@@ -42,6 +44,7 @@ const nextConfig = {
           { key: 'Referrer-Policy', value: 'no-referrer' },
         ],
       },
+      { source: '/tv/:file*', headers: [{ key: 'Cache-Control', value: 'no-cache' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
       { source: '/portal/:file*', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
     ];
   },
