@@ -87,6 +87,10 @@ To connect a TV, open `/tv` on it (for example as the start address in Fully Kio
 
 The statuses are worked out in `lib/tv.ts` the same way as `nowSt()` in `public/dock/app.html`. Change both together.
 
+**After loading:** a driver ticks the after-loading questions up front at check-in and undertakes to come back if anything isn't right. They can still find the booking and change that answer after the load is Completed, until they sign off. Nothing else on a finished booking can be changed from there.
+
+**Nestle loads** (a Load whose customer has "Nestle" in it) keep the same screens with Nestle's questions: the 7 driver checks from the Chain of Responsibility sheet plus initials, a tick box accepting the load, and three extra lines on the forklift check sheet. On the booking, **Nestle paperwork** takes the PDF Nestle sends. The app reads the shipment number and checks it against the PO, and once the check sheet is signed it fills in the load header, CHEP docket and consignment note. Nothing is filled in if the shipment is different, and the driver's signature is left off if they came back and answered No. The page reading is in `lib/nestle.ts`; the box positions are `NESBOX` in `public/dock/app.html`, measured on a sample and adjusted for how each scan sits. `public/dock/pdf-lib.min.js` is pdf-lib 1.17.1 (MIT).
+
 ## Archive of old dock bookings
 
 Once a day (when the dock app is open, or when `/api/dock/mail/cron` runs), bookings dated more than 90 days ago move from the live list to the `dock_archive` table, so the dock app and the driver check-in pages stay quick as the years go by. Nothing is deleted. In Bookings, picking an old date, or searching with **All dates** on, shows archived bookings too, and they can still be opened, printed and changed. The cut-off is `ARCHIVE_DAYS` in `lib/dock.ts`.
