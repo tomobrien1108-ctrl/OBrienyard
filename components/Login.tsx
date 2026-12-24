@@ -14,6 +14,13 @@ function greeting(name?: string) {
   return pick([`${long}${n}`, `${long}${n}`, `${short}${n}`]);
 }
 
+// "Wed 23 December", the same as the Driver check-in page.
+function longDate() {
+  const d = new Date();
+  const f = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-AU', o);
+  return `${f({ weekday: 'short' })} ${d.getDate()} ${f({ month: 'long' })}`;
+}
+
 export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; yard?: boolean }) => void; logo?: string }) {
   const [staff, setStaff] = useState<Person[] | null>(null);
   const [demo, setDemo] = useState(false);
@@ -26,6 +33,12 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [loadErr, setLoadErr] = useState('');
   const [hello] = useState(() => greeting());
   const [hi, setHi] = useState('');
+  const [date, setDate] = useState(longDate);
+  // A page left open overnight: keep the date right.
+  useEffect(() => {
+    const t = setInterval(() => setDate(longDate()), 60000);
+    return () => clearInterval(t);
+  }, []);
   // 'email' on a computer once managers have email sign ins; 'pin' on a registered yard tablet.
   const [mode, setMode] = useState<'pin' | 'email'>('pin');
   const [email, setEmail] = useState('');
@@ -220,6 +233,12 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
     <div className="login wl">
       <div className="lg">
         <img className="wl-logo" src="/logo-dark.svg" alt="O'Brien Logistics" />
+        {!needsSetup && (
+          <>
+            <h1>Staff login</h1>
+            <p className="wl-date">{date}</p>
+          </>
+        )}
         {needsSetup ? (
           <FirstPerson onIn={onIn} />
         ) : mode === 'email' ? (
@@ -232,8 +251,10 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
           >
             {!needCode ? (
               <>
-                <input className="wl-in" aria-label="Email" placeholder="Email" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErr(''); }} />
-                <input className="wl-in" aria-label="Password" placeholder="Password" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setErr(''); }} />
+                <label className="wl-lab" htmlFor="wl-email">Email</label>
+                <input className="wl-in" id="wl-email" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErr(''); }} />
+                <label className="wl-lab" htmlFor="wl-password">Password</label>
+                <input className="wl-in" id="wl-password" type="password" autoComplete="current-password" value={password} onChange={(e) => { setPassword(e.target.value); setErr(''); }} />
               </>
             ) : (
               <>
@@ -250,7 +271,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
                 <input className="wl-in" aria-label="6-digit code" placeholder="6-digit code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={7} value={code} onChange={(e) => { setCode(e.target.value.replace(/[^\d ]/g, '')); setErr(''); }} />
               </>
             )}
-            <button className="wl-btn" type="submit" disabled={busy}>{busy ? 'Signing in…' : needCode ? 'Confirm' : 'Sign In'}</button>
+            <button className="wl-btn" type="submit" disabled={busy}>{busy ? 'Signing in…' : needCode ? 'Confirm' : 'Sign in'}</button>
             {err && <p className="err" role="alert">{err}</p>}
             {needCode && (
               <button type="button" className="linkbtn" onClick={() => { setNeedCode(false); setSetup(null); setCode(''); setPassword(''); setErr(''); }}>
