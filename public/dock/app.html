@@ -1576,7 +1576,7 @@ async function saveUsers(us,errEl){if(us.length&&!adminOK(us)){if(errEl)errEl.te
  const was=usersOn();await putLists({...S.lists,users:us});if(!was&&us.length&&!curU())signIn(us[0]);else{const u=curU();if(u){S.me=u.name;keep()}if(usersOn()&&!curU()){S.uid='';keep()}render()}return true}
 // Each part of Operators, carriers & users has its own page (#docks/links and so on), listed under Settings. Plain #docks lists them all.
 const signed=()=>!!window.obMe,mgr=()=>!!(window.obMe&&window.obMe.isAdmin);
-const SECS=[['operators','Operators','The name drivers see, what each one handles and which are in use',vOperators],['lists','Carriers & customers','The names in the pick lists on bookings, and who to contact',vCarriers],['site','Site & staging bays','Site name and where unloaded pallets are staged',vSite],['fleet','Drivers, trucks & trailers','The pick lists for driver, rego and trailer',vFleet],['links','Carrier booking links','Links carriers use to ask for a booking, and what they need to know on arrival',vLinks,mgr],['device','This device','Set this device up as a yard tablet',vDevice,mgr],['tablets','Yard tablets','Every yard tablet, and unregister a lost or stolen one',vTablets,mgr],['tvs','TV screens','Show today’s bookings on a TV, and disconnect one',vTvs,mgr],['users','Users & sign in','Who can sign in and what they can open',vSignUsers,signed],['mail','Warehouse booking emails','The mailbox that makes bookings, and where PDFs are sent',vMailPg,signed],['inducted','Inducted drivers & site rules','Drivers on file and the rules they tick',vDrivers]];
+const SECS=[['operators','Operators','The name drivers see, what each one handles and which are in use',vOperators],['lists','Carriers & customers','The names in the pick lists on bookings, and who to contact',vCarriers],['site','Site & staging bays','Site name and where unloaded pallets are staged',vSite],['fleet','Drivers, trucks & trailers','The pick lists for driver, rego and trailer',vFleet],['links','Carrier booking links','Links carriers use to ask for a booking, and what they need to know on arrival',vLinks,mgr],['remind','Pick-up time reminders','Emails carriers the day before when a load has no pick-up time',vRemind,mgr],['device','This device','Set this device up as a yard tablet',vDevice,mgr],['tablets','Yard tablets','Every yard tablet, and unregister a lost or stolen one',vTablets,mgr],['tvs','TV screens','Show today’s bookings on a TV, and disconnect one',vTvs,mgr],['users','Users & sign in','Who can sign in and what they can open',vSignUsers,signed],['mail','Warehouse booking emails','The mailbox that makes bookings, and where PDFs are sent',vMailPg,signed],['inducted','Inducted drivers & site rules','Drivers on file and the rules they tick',vDrivers]];
 const secs=()=>SECS.filter(x=>!x[4]||x[4]());
 const curSec=()=>{const k=location.hash.split('/')[1];return secs().find(x=>x[0]===k)};
 function vDocks(){const c=curSec();if(c)return`<div class="setpg">${c[3]()}</div>`;
@@ -1723,6 +1723,32 @@ document.addEventListener('click',async e=>{const b=e.target&&e.target.closest&&
   else{const c=a==='one'?CL.pick:'';await clApi('POST','',{carrier:c});CL.pick='';CL.msg='Link ready for '+(c||'any carrier')+'. Tap Copy link to send it.'}}
  catch(x){CL.err=x.message||'No signal. Try again.'}
  CL.busy='';render()});
+/* ---------- pick-up time reminders (Super users): at 14:00 the day before, ask the carrier for a missing time ---------- */
+const PR={d:null,busy:'',err:'',msg:'',reply:null};
+async function prApi(body){const r=await fetch('/api/dock/remind',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Server problem ('+r.status+')');PR.d=j}
+async function prLoad(){try{await prApi();PR.err=''}catch(e){PR.err=e.message||'No signal. Could not load the reminders.'}render()}
+function vRemind(){if(!window.obMe||!window.obMe.isAdmin)return'';
+ const head='<div class="bar"><h2>Pick-up time reminders</h2><span class="note">At 14:00 the day before a load goes out, carriers are emailed if it still has no pick-up time</span></div>',err=PR.err?`<p class="err" role="alert">${esc(PR.err)}</p>`:'';
+ // Fresh each time the page is opened, so the list for tomorrow is current.
+ if(!PR.d||PR.at!==location.hash+S.appts.map(j=>j.id+j.start+j.date+j.status+j.carrier).join()){if(!PR.busy){PR.at=location.hash+S.appts.map(j=>j.id+j.start+j.date+j.status+j.carrier).join();if(!PR.err||PR.d){PR.busy='load';setTimeout(()=>prLoad().finally(()=>{PR.busy=''}),0)}}}
+ if(!PR.d)return head+(err||'<p class="note">Loading…</p>');
+ const d=PR.d,L=d.last,dis=PR.busy&&PR.busy!=='load'?'disabled':'';
+ return head+`<div class="panel" style="max-width:720px;display:grid;gap:12px"><b>${d.on?'Reminders are on':'Reminders are off'}</b>
+ <label>Replies go to<input id="prreply" type="email" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="bookings@company.com.au" value="${esc(PR.reply===null?d.replyTo:PR.reply)}"><span class="note">Carriers reply with their time to this address. Someone then puts it on the booking.</span></label>
+ <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn o" data-pr="${d.on?'save':'on'}" ${dis}>${d.on?'Save':'Turn on reminders'}</button><button class="btn" data-pr="test" ${dis}>Send a test to this address</button>${d.on?`<button class="btn ghost" data-pr="off" ${dis}>Turn off</button>`:''}</div>
+ ${d.sender?'':'<p class="err" style="margin:0">Emailing isn\'t set up yet, so nothing can be sent. Add the mailbox under Warehouse booking emails.</p>'}${err}${PR.msg?`<p class="note" role="status" style="margin:0">${esc(PR.msg)}</p>`:''}</div>
+ <h3 style="margin:24px 0 10px">Loads going out ${esc(longD(d.date))} with no pick-up time</h3>
+ ${d.emails.map(m=>`<details class="panel" style="max-width:720px;margin-bottom:10px"><summary style="cursor:pointer"><b>${esc(m.carrier||'No carrier')}</b> · ${m.nos.map(n=>'#'+esc(n)).join(', ')}<br><span class="note">To ${esc(m.to.join(', '))}</span></summary><p style="margin:12px 0 6px"><b>${esc(m.subject)}</b></p><pre style="white-space:pre-wrap;font:inherit;margin:0">${esc(m.text)}</pre></details>`).join('')}
+ ${d.problems.length?`<div class="panel" style="max-width:720px"><b>These won't get a reminder</b>${d.problems.map(p=>`<div style="margin-top:8px"><button type="button" class="btn sm ghost" data-open="${esc(p.id)}">#${esc(p.no)}</button> ${esc(p.carrier||'No carrier')}: ${esc(p.why)}</div>`).join('')}</div>`:''}
+ ${d.emails.length||d.problems.length?'':'<p class="note">None. Every load has a time.</p>'}
+ <p class="note">${L?`Last run ${esc(longD(L.day))}: ${L.sent.length} load${L.sent.length===1?'':'s'} reminded${L.failed.length?`, ${L.failed.length} couldn't be emailed`:''}.`:'No reminders have been sent yet.'} Carrier emails come from <a href="#docks/lists">Carriers & customers</a>. Each reminder is noted in the booking's history.</p>`}
+document.addEventListener('input',e=>{if(e.target&&e.target.id==='prreply')PR.reply=e.target.value});
+document.addEventListener('click',async e=>{const b=e.target&&e.target.closest&&e.target.closest('[data-pr]');if(!b||(PR.busy&&PR.busy!=='load'))return;const a=b.dataset.pr,to=$('#prreply').value.trim();
+ PR.busy=a;PR.err='';PR.msg='';render();
+ try{await prApi({op:a==='test'?'test':'save',on:a==='on'||(a==='save'&&PR.d.on),replyTo:to});if(a!=='test')PR.reply=null;
+  PR.msg=a==='test'?'Test sent to '+to+'.':a==='off'?'Reminders are off.':a==='on'?(PR.d.late?'Reminders are on. The first run is tomorrow at 14:00.':'Reminders are on. The first run is today at 14:00.'):'Saved.'}
+ catch(x){PR.err=x.message||'No signal. Try again.'}
+ PR.busy='';render()});
 /* ---------- this device: make it a yard tablet, once (Super users) ---------- */
 const TD={on:null,busy:'',err:'',sure:false};
 async function tdApi(method){const r=await fetch('/api/device',{method,credentials:'same-origin',cache:'no-store'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Server problem ('+r.status+')');return j}
