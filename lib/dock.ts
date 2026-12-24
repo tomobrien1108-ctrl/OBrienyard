@@ -384,6 +384,9 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     }
     const tt = A.combo === 'B Double' ? 'B-double' : A.combo === 'Single' ? 'Single' : '';
     if (tt && blank('ttype')) next.ttype = tt;
+    // The company the driver typed fills a blank carrier; the office then adds it to the carrier list or matches it (Carriers & customers).
+    const co = str(A.company, 80)?.trim();
+    if (co && blank('carrier')) { next.carrier = co; next.carrierBy = 'driver'; }
   }
   // History: keep the office's list and add what the phone appended (at most a few lines a save).
   const had = Array.isArray(cur.history) ? cur.history : [];
