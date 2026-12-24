@@ -1,6 +1,7 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { getRules, noteChange } from './dock-notify';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import { isNestleLoad } from './nestle';
 
@@ -245,7 +246,7 @@ class MemoryDock implements Store {
     const a = this.arch.get(id);
     if (!a) return false;
     this.arch.delete(id);
-    await this.put('appts', id, a);
+    this.docs.set('appts/' + id, { col: 'appts', id, data: a, updated_at: new Date().toISOString() });
     return true;
   }
   async saveFile(bytes: Uint8Array, mime: string) {
@@ -258,12 +259,27 @@ class MemoryDock implements Store {
   }
 }
 
+// Every booking save, from any screen, tablet or warehouse email, is checked against the notification rules.
+// A problem there never stops the booking being saved.
+function withNotify(store: Store): Store {
+  const put = store.put.bind(store);
+  const quiet = (e: unknown) => (console.error('[dock notify]', e), null);
+  store.put = async (col, id, data) => {
+    const rules = col === 'appts' ? ((await getRules().catch(quiet)) ?? []).filter((r) => r.on) : [];
+    if (!rules.length) return put(col, id, data);
+    const prev = await store.get(col, id).then((d) => ({ d }), quiet);
+    await put(col, id, data);
+    if (prev) await noteChange(rules, prev.d, { ...data, id }).catch(quiet);
+  };
+  return store;
+}
+
 const g = globalThis as unknown as { __dockStore?: Store };
 export function dockStore(): Store {
   if (g.__dockStore) return g.__dockStore;
   const url = supabaseUrl();
   const key = supabaseServiceKey();
-  g.__dockStore = url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock();
+  g.__dockStore = withNotify(url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock());
   return g.__dockStore;
 }
 
