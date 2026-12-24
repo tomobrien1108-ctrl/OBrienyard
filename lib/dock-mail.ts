@@ -359,53 +359,42 @@ export type Booked = { result: string; booking?: number; ref?: string };
 
 // ---------------- Pick started ----------------
 
-// The .wms "Pick Started" email: no attachment, just a line of text.
-//   Subject: ".wms Pick Started 13791771 23-12-26"
-//   Body:    "13791771 23-12-26 this packjob has started picking by Howard MacKinven"
-// The number is the pack job (the Order Slip # the booking was made with), the date is the job's date.
-export type PickStarted = { ref: string; day: string; by: string };
+// The .wms "Pick Started" email has no attachment, just a line of text:
+//   Subject: ".wms Pick Started 13793846 29-12"
+//   Body:    "13793846 29-12 this packjob has started picking by Sam Picker"
+// The order number is the same one the Pack Job and Pack Manifest emails use.
+export type PickStarted = { ref: string; by: string };
 export function parsePickStarted(subject: string, body: string): PickStarted | null {
-  const text = htmlToText(body).replace(/\s+/g, ' ');
-  const isIt = /pick(ing)?\s*started/i.test(subject) || /has started picking/i.test(text);
-  if (!isIt) return null;
-  // "<number> <dd-mm-yy>" after "Pick Started" in the subject, or before "has started picking" in the body.
-  const m = subject.match(/pick(?:ing)?\s*started\W+([A-Z0-9][A-Z0-9/-]{2,})(?:\s+(\d{1,2}-\d{1,2}(?:-\d{2,4})?))?/i) ?? text.match(/\b([A-Z0-9][A-Z0-9/-]{2,})(?:\s+(\d{1,2}-\d{1,2}(?:-\d{2,4})?))?[^.]{0,20}?has started picking/i);
-  const by = (text.match(/started picking by ([^.\n]{2,60}?)(?:\s+This message\b|[.\n]|$)/i) ?? [])[1]?.trim() ?? '';
-  return { ref: (m?.[1] ?? '').slice(0, 60), day: m?.[2] ?? '', by: by.slice(0, 60) };
+  const text = htmlToText(body).replace(/\s+/g, ' ').trim();
+  if (!/pick(ing)? started/i.test(subject) && !/packjob has started picking/i.test(text)) return null;
+  const ref = subject.match(/pick(?:ing)? started\W+(.+)$/i)?.[1] ?? text.match(/(?:^|\s)([A-Z0-9/-]+(?: \d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?)?) this packjob has started picking/i)?.[1] ?? '';
+  const by = text.match(/started picking by (.{2,60}?)\s*(?:This message\b|[.\n]|$)/i)?.[1] ?? '';
+  return { ref: ref.trim().slice(0, 60), by: by.trim() };
 }
 
-// The open booking a Pick Started email is about: same .wms order number or PO (the office's booking or the
-// one the Pack Job email made), on the email's day when there are several. null if none, or still more than one.
-export function pickStartedBooking(appts: Doc[], ps: Pick<PickStarted, 'ref' | 'day'>): { same?: Doc; many?: Doc[] } {
-  const want = refParts(ps.day ? `${ps.ref} ${ps.day}` : ps.ref);
-  if (!want.nums.length) return {};
-  const open = appts.filter((a) => !DONE.includes(String(a.status)));
-  const hits = open.filter((a) => [a.wmsref, a.ref].some((v) => refParts(v).nums.some((x) => want.nums.includes(x))));
-  if (hits.length <= 1) return { same: hits[0] };
-  const dayOf = (a: Doc) => refParts(a.wmsref).day || String(a.dispatch ?? '').slice(5) || refParts(a.ref).day || String(a.date ?? '').slice(5);
-  const onDay = want.day ? hits.filter((a) => dayOf(a) === want.day) : [];
-  return onDay.length === 1 ? { same: onDay[0] } : { many: onDay.length ? onDay : hits };
-}
-
-// Marks "Pick started" on the booking for that pack job. Never makes a booking: the Pack Job email (or the office) made it already.
-export async function markPickStarted(m: Mail, ps: PickStarted): Promise<Booked> {
-  if (!ps.ref) return { result: 'pick started, but no pack job number found in the email' };
+// Marks "Pick started" on the booking for that order. Never makes a booking, and never takes one back from picked or loading.
+async function markPickStarted(m: Mail, ps: PickStarted, today: string): Promise<Booked> {
+  const ref = ps.ref;
+  if (!ref) return { result: 'pick started, but the email has no order number' };
   const store = dockStore();
-  const { same, many } = pickStartedBooking((await store.all()).appts, ps);
-  if (many) return { result: `pick started for ${ps.ref}, but bookings ${many.map((a) => a.no).join(', ')} all have that number: mark it on the right one by hand`, ref: ps.ref };
-  if (!same) return { result: `pick started for ${ps.ref}, but no open booking has that number`, ref: ps.ref };
-  if (same.pickStarted || same.picked) return { result: `booking ${same.no} already had pick started`, booking: Number(same.no), ref: ps.ref };
+  const { same, maybe } = findBooking((await store.all()).appts, ref, dispatchOf(ref, today));
+  if (!same) return { result: maybe.length ? `pick started, but it isn't clear which booking it's for: ${maybe.map((a) => a.no).join(', ')}` : 'pick started, but no open booking has this order', ref };
+  const booking = Number(same.no);
+  if (same.picked) return { result: `no change to booking ${same.no}, already picked`, booking, ref };
+  if (same.status === 'In Progress') return { result: `no change to booking ${same.no}, already loading`, booking, ref };
+  if (same.pickStarted) return { result: `no change to booking ${same.no}, pick already started`, booking, ref };
+  // The history gets the time it was read, like Pick Released and Picked, so emails read together stay in order.
   const t = Date.parse(m.receivedDateTime) || Date.now();
-  const what = `Pick started${ps.by ? ' by ' + ps.by : ''} (.wms)`;
-  await store.put('appts', same.id, { ...same, pickStarted: { t, by: ps.by }, history: [...((same.history as unknown[]) ?? []), { t, what, by: WHO }] });
-  return { result: `booking ${same.no} marked pick started${ps.by ? ' by ' + ps.by : ''}`, booking: Number(same.no), ref: ps.ref };
+  const by = ps.by ? ` by ${ps.by}` : '';
+  await store.put('appts', same.id, { ...same, pickStarted: { t, by: ps.by }, history: [...((same.history as unknown[]) ?? []), { t: Date.now(), what: `Pick started${by} (.wms)`, by: WHO }] });
+  return { result: `booking ${same.no} marked pick started${by}`, booking, ref };
 }
 
 // One email can carry several orders (the .wms attachment has a row per item, maybe across orders).
 export async function bookFromEmail(m: Mail, today = todayISO()): Promise<Booked[]> {
   const subject = m.subject ?? '';
   const ps = m.orders?.length ? null : parsePickStarted(subject, m.body?.content ?? '');
-  if (ps) return [await markPickStarted(m, ps)];
+  if (ps) return [await markPickStarted(m, ps, today)];
   let orders = m.orders ?? [];
   if (!orders.length) {
     const html = m.body?.contentType === 'html';
@@ -530,9 +519,8 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
 function skipReason(m: Mail, s: MailSettings) {
   const f = (m.from?.emailAddress?.address ?? '').toLowerCase();
   if (s.from && !s.from.toLowerCase().split(/[,;\s]+/).filter(Boolean).some((x) => f === x || f.endsWith(x.startsWith('@') ? x : '@' + x))) return `skipped: sent by ${f || 'unknown'}, not ${s.from} (clear "Only emails from" to read it)`;
-  const words = (s.subject ?? '').split(/[,;]/).map(norm).filter(Boolean);
-  // "Pick Started" emails are always read when they come from the warehouse sender.
-  if (words.length && !words.some((w) => norm(m.subject ?? '').includes(w)) && !/pick(ing)? started/i.test(m.subject ?? '')) return `skipped: subject doesn't contain "${s.subject}"`;
+  // "Pick Started" emails from the warehouse are always read, whatever the subject setting says.
+  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject)) && !(s.from && /pick(ing)? started/i.test(m.subject ?? ''))) return `skipped: subject doesn't contain "${s.subject}"`;
   return '';
 }
 
