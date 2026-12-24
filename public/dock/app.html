@@ -522,11 +522,11 @@ function vBookings(){
  <div class="pager"><span>Showing ${L.length?S.page*per+1:0} to ${S.page*per+P.length} of ${L.length} bookings</span><span>${pages>1?Array.from({length:pages},(_,i)=>`<button class="btn sm" data-pg="${i}" aria-pressed="${i===S.page}">${i+1}</button>`).join(' '):''}</span></div></div>`}
 
 /* ---------- booking form ---------- */
-// Weight of the load in tonnes, on the booking and recurring booking forms.
-const wtIn=v=>`<div class="row2 nt"><label>Weight of load (tonnes)<input name="weight" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 22.5" value="${esc(v??'')}" class="num"></label></div>`;
-const wtNum=v=>v===''||v==null?'':Number(v);
-const wtBad=j=>j.weight!==''&&!(j.weight>=0&&j.weight<100)?'Put the weight of the load in tonnes, for example 22.5.':'';
-const wtOf=j=>j.weight?j.weight+' t':'';
+// Weight of the load in kg, on the booking and recurring booking forms.
+const wtIn=v=>`<div class="row2 nt"><label>Weight of load (kg)<input name="weight" inputmode="decimal" autocomplete="off" placeholder="e.g. 22,500" value="${esc(v??'')}" class="num"></label></div>`;
+const wtNum=v=>{const t=String(v??'').replace(/[,\s]|kgs?$/gi,'');return t===''?'':isNaN(t)?t:Number(t)};
+const wtBad=j=>j.weight!==''&&!(j.weight>=100&&j.weight<=100000)?'Put the weight of the load in kg, for example 22,500.':'';
+const wtOf=j=>j.weight?Number(j.weight).toLocaleString('en-AU')+' kg':'';
 function blank(){return{id:uid(),no:nextNo(),ref:'',jobref:'',ttype:'',created:Date.now(),task:'Unload',carrier:'',supplier:'',pallets:'',ptype:'CHEP',weight:'',date:S.date||today(),start:'',duration:60,door:'',driver:'',phone:'',rego:'',trailer:'',notes:'',status:'Booked',steps:{},history:[],docs:[],pod:null,isNew:true}}
 function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
  const c=clash(j);const opt=(arr,v)=>arr.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('');
