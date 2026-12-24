@@ -546,7 +546,7 @@ function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
   ${j.isNew?'':`<label>Status<select name="status">${STAT.filter(x=>!isTask(j)||x===j.status||!['Arrived','At Door'].includes(x)).map(x=>`<option value="${x}" ${x===j.status?'selected':''}>${lbl(x)}</option>`).join('')}</select></label>`}</div>
  <div class="side" style="display:grid;gap:14px;align-content:start"><div class="panel"><h3 style="margin-bottom:12px">History</h3>${(j.history||[]).length?milestones(j):'<p class="note">Nothing yet.</p>'}</div>
   <div class="panel"><h3 style="margin-bottom:6px">Documents</h3>${(j.docs||[]).map(d=>`<div class="doc">📄<a href="${esc(okUrl(d.url)?d.url:'#')}" target="_blank" rel="noopener">${esc(d.name)}</a><small class="note" style="margin-left:auto">${esc(dmy(ymd(new Date(d.t))))}</small></div>`).join('')}${(j.pod&&j.pod.photos||[]).map((p,i)=>`<div class="doc">📷<a href="${esc(okUrl(p.url)?p.url:'#')}" target="_blank" rel="noopener">Driver photo ${i+1}</a></div>`).join('')}${j.pod&&j.pod.name?`<div class="doc">✍️ Signed off by ${esc(j.pod.name)}</div>`:''}
-  ${assets?`<label class="drop" style="margin-top:10px">+ Attach document<input type="file" id="docf" hidden></label>`:'<p class="note">Attaching files works once the page is open on claude.ai.</p>'}</div>${fkPanel(j)}${declPanel(j)}</div>
+  ${assets?`<label class="drop" style="margin-top:10px">+ Attach document<input type="file" id="docf" hidden></label>`:'<p class="note">Attaching files works once the page is open on claude.ai.</p>'}</div>${asahiPanel(j)}${fkPanel(j)}${declPanel(j)}</div>
  <label style="grid-column:1/-1">Instructions / notes<textarea name="notes" rows="3">${esc(j.notes)}</textarea></label></form>`}
 function fkPanel(j){const f=j.fk;if(!f&&!j.tcd&&!(j.shipPhotos||[]).length)return'';if(!f)return`<div class="panel"><h3>Forklift check</h3>${shipPanel(j)}${tcdPanel(j)}${carrierBox(j)}</div>`;const items=CHK[kind(j)];const no=items.filter(([k])=>(f.sheet||{})[k]==='No');
  return`<div class="panel"><h3 style="margin-bottom:8px">Forklift check</h3><div class="note">Started ${esc(f.start||'-')}${f.end?' · finished '+esc(f.end):''}${f.by?' · '+esc(f.by):''}</div>${f.checks?'<div>✓ PO, rego and details confirmed</div>':''}${shipPanel(j)}${f.counted!=null?`<div>Pallets: <b>${esc(f.counted)}</b> counted of ${esc(j.pallets||0)} booked${f.damaged?', '+esc(f.damaged)+' damaged':''}</div>${f.cnote?`<div class="note">${esc(f.cnote)}</div>`:''}${f.chep?`<div>CHEP docket: <b>${esc(f.chep)}</b></div>`:''}${f.staging?`<div>Staging bay: <b>${esc(f.staging)}</b></div>`:''}${f.ncReported?`<div>Reported non-conformances to team leader / supervisor: <b>${esc(f.ncReported)}</b></div>`:''}`:''}
@@ -1058,7 +1058,8 @@ async function vciSubmit(j){const D=fd(j.id);const T=D.tc||{items:{},c:{},act:[]
  await upd(j,{tcd:rec,steps:{...j.steps,loading:tnow()},forklift:S.me||opName},'Vehicle & container inspection signed by '+opName+': all OK. Loading started',opName);setTimeout(()=>tcdAutoKeep(j.id),1500)}
 // The load's answers to questions 8 and 9 come from the outbound check sheet.
 const vciAns=(j,n)=>{const t=j.tcd||{};if(n<=7)return{v:(t.items||{})[n],c:(t.comments||{})[n]};const s=(j.fk&&j.fk.sheet)||{};return{v:s['v'+n],c:n===9?(j.fk&&j.fk.seal)||'':''}};
-async function vciPdf(j){const t=j.tcd;const PW=1241,PH=1754,M=80;const c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle='#000';x.strokeStyle='#000';x.lineWidth=1.5;x.textBaseline='middle';
+async function vciPdf(j){return pdfFromJpegs([await canvasJpeg(await vciPage(j))])}
+async function vciPage(j){const t=j.tcd;const PW=1241,PH=1754,M=80;const c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle='#000';x.strokeStyle='#000';x.lineWidth=1.5;x.textBaseline='middle';
  const font=(s,b,i)=>x.font=`${i?'italic ':''}${b?'bold ':''}${s}px Arial, "Liberation Sans", Helvetica, sans-serif`;
  const lines=(txt,w,size)=>{font(size);const out=[];String(txt??'').split('\n').forEach(p=>{let cur='';p.split(' ').forEach(wd=>{const tr=cur?cur+' '+wd:wd;if(x.measureText(tr).width>w&&cur){out.push(cur);cur=wd}else cur=tr});out.push(cur)});return out};
  const text=(txt,x0,x1,y0,y1,size=18,b=false,center=false)=>{const L=lines(txt,x1-x0-16,size);font(size,b);const lh=size+4;const top=(y0+y1)/2-(L.length-1)*lh/2;L.forEach((l,i)=>{const w=x.measureText(l).width;x.fillText(l,center?(x0+x1-w)/2:x0+8,top+i*lh)})};
@@ -1084,7 +1085,7 @@ async function vciPdf(j){const t=j.tcd;const PW=1241,PH=1754,M=80;const c=docume
   if(n===9&&cm.c){text('Seal numbers: '+cm.c,c3,PW-M,y,y+rh,16)}else if(cm.c)text(cm.c,c3,PW-M,y,y+rh,16);y+=rh}
  box(M,y,PW-M,y+80);text('NOTE: 1. Truck / Trailers must not be loaded until all requirements are met.\n2. Any loads to Martin Brower must be sealed with numbered security seals & seal numbers recorded above.',M,PW-M,y,y+80,17,true,true);y+=80;
  font(14);x.fillText(`Questions 1-7 checked before loading${t.op&&t.op.t?' at '+new Date(t.op.t).toLocaleString('en-AU',{dateStyle:'short',timeStyle:'short'}):''}. Questions 8-9 from the outbound check sheet${j.fk&&j.fk.sheetAt?' signed by '+(j.fk.by||'')+' at '+new Date(j.fk.sheetAt).toLocaleString('en-AU',{dateStyle:'short',timeStyle:'short'}):' (not done yet)'}.`,M,y+28);
- return pdfFromJpegs([await canvasJpeg(c)])}
+ return c}
 // ---- Trailer condition declaration as a PDF ----
 function ldImg(src){return new Promise(ok=>{if(!src)return ok(null);const im=new Image();im.onload=()=>ok(im);im.onerror=()=>ok(null);im.src=src})}
 function pdfFromJpegs(pages){const enc=new TextEncoder(),parts=[],offs=[];let len=0;const add=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length};
@@ -1273,6 +1274,90 @@ async function carrierPdf(j){const PW=1241,PH=1754,M=80,pages=[],f=j.fk||{},t=j.
 const carrierName=j=>`Load confirmation ${j.ref||j.no} - booking ${j.no}${j.date?' - '+j.date:''}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
 function carrierBox(j){if(j.task!=='Load'||j.isNew||!(j.fk||j.tcd))return'';const n=carPhotos(j).length;
  return`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><b>Carrier copy</b><div class="note">Load confirmation with the key details, main checks and ${n?n+' load photo'+(n>1?'s':''):'load photos (none taken yet)'}.</div><div class="acts" style="margin-top:8px"><button type="button" class="btn o sm" data-a="cardl">Download carrier copy (PDF)</button>${canApprove()?' <button type="button" class="btn sm" data-a="carmail">Email to carrier</button>':''}</div><p class="warn" id="carmsg" role="status" style="margin:6px 0 0"></p></div>`}
+/* ---------- Asahi outbound loads: the driver declaration on Asahi's own form, and the forklift check sheet ---------- */
+const isAsahiLoad=j=>j.task==='Load'&&/\basahi\b/i.test(String(j.supplier||''));
+function asahiPanel(j){if(j.isNew||!isAsahiLoad(j))return'';const dc=j.decl,hasD=!!(dc&&(dc.at||dc.d)),hasS=!!(j.fk&&j.fk.sheetAt);
+ return`<div class="panel"><h3 style="margin-bottom:6px">Asahi paperwork</h3><div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn ${hasD?'o':''} sm" data-a="asdec" ${hasD?'':'disabled style="opacity:.5"'}>Driver declaration (PDF)</button><button type="button" class="btn ${hasS?'o':''} sm" data-a="assheet" ${hasS?'':'disabled style="opacity:.5"'}>Forklift check sheet (PDF)</button></div>${hasD?'':'<p class="note" style="margin:6px 0 0">The driver hasn\'t filled in the declaration yet.</p>'}${hasS?'':'<p class="note" style="margin:6px 0 0">The forklift check sheet isn\'t done yet.</p>'}${hasD&&!dc.e?'<p class="note" style="margin:6px 0 0">Section E is blank until someone signs off the declaration below.</p>':''}<p class="warn" id="asmsg" role="status" style="margin:6px 0 0"></p></div>`}
+// A blank A4 page with the drawing helpers both forms use.
+function pdfSheet(){const PW=1241,PH=1754,c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle=x.strokeStyle='#000';x.textBaseline='middle';
+ const font=(s,b)=>x.font=`${b?'bold ':''}${s}px Arial, "Liberation Sans", Helvetica, sans-serif`;
+ const lines=(txt,w,s,b)=>{font(s,b);const out=[];String(txt??'').split('\n').forEach(p=>{let cur='';p.split(' ').forEach(wd=>{const n=cur?cur+' '+wd:wd;if(x.measureText(n).width>w&&cur){out.push(cur);cur=wd}else cur=n});out.push(cur)});return out};
+ const box=(x0,y0,x1,y1,fill)=>{if(fill){x.fillStyle=fill;x.fillRect(x0,y0,x1-x0,y1-y0);x.fillStyle='#000'}x.lineWidth=1.4;x.strokeRect(x0,y0,x1-x0,y1-y0)};
+ /* shrinks to fit its box, so a long name or rego list is never cut off */
+ const text=(txt,x0,x1,y0,y1,s=19,b=false,center=false)=>{let L=lines(txt,x1-x0-16,s,b);while(s>10&&(L.length*(s+4)>y1-y0-2||L.some(l=>x.measureText(l).width>x1-x0-12))){s--;L=lines(txt,x1-x0-16,s,b)}font(s,b);const lh=s+4,top=(y0+y1)/2-(L.length-1)*lh/2;x.textAlign=center?'center':'left';L.forEach((l,i)=>x.fillText(l,center?(x0+x1)/2:x0+8,top+i*lh));x.textAlign='left'};
+ const pick=(word,cx,cy,on,s=19)=>{font(s);x.textAlign='center';x.fillText(word,cx,cy);x.textAlign='left';if(on){const w=x.measureText(word).width;x.save();x.lineWidth=2.6;x.beginPath();x.ellipse(cx,cy-1,w/2+11,s/2+7,0,0,Math.PI*2);x.stroke();x.restore()}};
+ const sig=async(src,x0,y0,x1,y1)=>{if(!String(src||'').startsWith('data:image/'))return;const im=await ldImg(src);if(!im)return;const g=inkBlack(im),k=Math.min((x1-x0-12)/g.width,(y1-y0-6)/g.height);x.drawImage(g,x0+6,y0+(y1-y0-g.height*k)/2,g.width*k,g.height*k)};
+ return{PW,PH,c,x,font,lines,box,text,pick,sig}}
+const clock12=v=>{const m=/^(\d{1,2}):(\d{2})/.exec(typeof v==='number'?(v?hm(v):''):String(v||''));if(!m)return null;const h=+m[1];return{t:(h%12||12)+':'+m[2],pm:h>=12}};
+// "AB Driver Declaration Form", Asahi doc no. 65443, version 1.10, in the paper form's own wording and order.
+const ABB=['Is your driver’s licence current and valid for the vehicle you are in control of driving?','','Do you have the available working hours to complete the journey within legal limits and lawful speed?','Have you had your required minimum rest periods?','Do you have a zero drug and blood alcohol level?','Have you conducted a daily inspection on all vehicles you are operating?','Do you believe that the vehicle you are operating is roadworthy? (to the limit of the inspection you have conducted)'];
+const ABC=['Is the load you are carrying restrained correctly? OR Is your vehicle empty?','Is the load you are carrying within legal vehicle weight and axle limits and dimensions? OR Is your vehicle empty?','Do you still have the available working hours to complete the next part of your journey within legal limits and lawful speed?'];
+async function abPdf(j){const dc=j.decl;if(!dc||!(dc.at||dc.d))throw new Error('the driver hasn\'t filled in the declaration yet');const A=dc.a||{},B=dc.b||{},C=dc.c||{},D=dc.d||{},E=dc.e;
+ const {PW,PH,c,x,font,box,text,pick,sig}=pdfSheet();const M=90,R=PW-M,G='#d4d4d4';let y=40;
+ const ampm=(v,x1,y0,y1)=>{const k=clock12(v),cy=(y0+y1)/2+9;pick('AM',x1-78,cy,k&&!k.pm,17);pick('PM',x1-28,cy,k&&k.pm,17);font(12);x.textAlign='center';x.fillText('(Circle)',x1-53,y0+9);x.textAlign='left';return k?k.t:''};
+ // title block
+ const L0=M+40,LR=R-40,lx=LR-180;box(L0,y,LR,y+96);box(lx,y,LR,y+96);font(38,1);x.fillText('AB Driver Declaration Form',L0+14,y+50);
+ const lg=await ldImg('/dock/asahi-logo.png');if(lg){const k=Math.min(150/lg.width,80/lg.height);x.drawImage(lg,(lx+LR-lg.width*k)/2,y+(96-lg.height*k)/2,lg.width*k,lg.height*k)}else text('Asahi Beverages',lx,LR,y,y+96,22,true,true);y+=96;
+ const mx=L0+520;[['Doc group:','Version: 1.10 Current 30/10/2023'],['Doc no: 65443','Print status: Uncontrolled When Printed']].forEach(([a,b])=>{box(L0,y,mx,y+24);box(mx,y,LR,y+24);text(a,L0,mx,y,y+24,16);text(b,mx,LR,y,y+24,16);y+=24});
+ ['Authoriser: Kirsten Mason, Angeline Goundar','Location: Asahi Beverages\\National\\IMP002 Hazard & Risk Management\\Chain of Responsibility\\'].forEach(a=>{box(L0,y,LR,y+24);text(a,L0,LR,y,y+24,16);y+=24});y+=22;
+ const sec=(a,b)=>{const h=b?58:34;box(M,y,R,y+h,G);if(b){text(a,M,R,y+2,y+30,20,true,true);text(b,M,R,y+28,y+56,18,true,true)}else text(a,M,R,y,y+h,20,true,true);y+=h};
+ // section A
+ box(M,y,R,y+28,G);text('PLEASE COMPLETE THE FORM IN BLACK OR BLUE PEN. IF YOU MAKE A MISTAKE, CROSS IT OUT AND INITIAL',M,R,y,y+28,16,true,true);y+=28;
+ sec('SECTION A: DRIVER TO COMPLETE ON ARRIVAL TO SITE');
+ const a0=M,a1=M+220,a2=M+570,a3=M+810,a4=R;
+ const row=(l,v,l2,v2,h=52)=>{box(a0,y,a1,y+h,G);box(a1,y,a2,y+h);box(a2,y,a3,y+h,G);box(a3,y,a4,y+h);text(l,a0,a1,y,y+h,18);text(l2,a2,a3,y,y+h,18);if(typeof v==='function')v(y,y+h);else text(v??'',a1,a2,y,y+h,21);if(typeof v2==='function')v2(y,y+h);else text(v2??'',a3,a4,y,y+h,21);y+=h};
+ row('Date',A.date?dmy(A.date):'','Arrival time on site',(p,q)=>text(ampm(A.arrive,a4,p,q),a3,a4-100,p,q,21));
+ row('Driver’s Full Name',A.name,'Transport company',A.company);
+ row('Driver Inducted? (circle)',(p,q)=>{const m=(a1+a2)/2;box(a1,p,m,q);pick('Yes',(a1+m)/2,(p+q)/2,A.inducted==='Yes');pick('No',(m+a2)/2,(p+q)/2,A.inducted==='No')},'Induction Number',A.induction);
+ row('Vehicle and Trailer Rego',[A.rego,A.trailer,A.trailer2].filter(Boolean).join(' / '),'Timeslot at Site',A.slot);
+ row('Pallet Quantity',A.pallets!=null?String(A.pallets):'','Combination Type (Circle)',(p,q)=>{const w=a4-a3;[['Ute',.16],['Van',.46],['Rigid',.79]].forEach(([k,f])=>pick(k,a3+w*f,p+19,A.combo===k,17));[['Single',.28],['B Double',.68]].forEach(([k,f])=>pick(k,a3+w*f,q-17,A.combo===k,17))},70);
+ {const h=66;box(a0,y,a1,y+h,G);box(a1,y,a4,y+h);text('Shipment/Load/ Container/ Inbound No.',a0,a1,y,y+h,17);text(A.ship,a1,a4,y,y+h,23);y+=h}
+ // sections B and C
+ const nx=M+56;
+ sec('SECTION B: DRIVER TO COMPLETE ON ARRIVAL TO SITE','(Driver to report if ‘No’ is answered)');
+ const b1=R-190,b2=R-95;box(M,y,b1,y+22);box(b1,y,R,y+22,G);text('Circle',b1,R,y,y+22,14,false,true);y+=22;
+ ABB.forEach((q,i)=>{const n=i+1,h=n===2?82:n===4||n===5?42:54;box(M,y,nx,y+h);box(nx,y,b1,y+h);box(b1,y,b2,y+h);box(b2,y,R,y+h);text(String(n),M,nx,y,y+h,19,false,true);
+  if(n===2){text('Are you fit to work taking the following into account:',nx,b1,y,y+30,19);[['Your level of fatigue','Your accumulated sleep loss'],['Your state of health','The quality of your sleep?']].forEach(([p,r],k)=>{text('•  '+p,nx+40,nx+400,y+30+k*24,y+54+k*24,19);text('•  '+r,nx+400,b1,y+30+k*24,y+54+k*24,19)})}else text(q,nx,b1,y,y+h,19);
+  pick('Yes',(b1+b2)/2,y+h/2,B[n]==='Yes');pick('No',(b2+R)/2,y+h/2,B[n]==='No');y+=h});
+ sec('SECTION C: DRIVER TO COMPLETE AFTER LOADING/UNLOADING','(Driver to report if ‘No’ is answered)');
+ /* since 23/12/2026 drivers declare 8 to 10 on arrival: the form has to say so, not look as if it was answered after loading */
+ const ld=(j.steps||{}).loading,early=!ld||dc.pre<ld,when=dc.pre?(early?'on arrival ':'')+'at '+hm(dc.pre):'';
+ if(dc.pre&&dc.c){box(M,y,R,y+34);text(`Questions 8 to 10 were declared ${when}${early?', before loading':''}. The driver has not reported a problem since.`,M,R,y,y+34,17,true,true);y+=34}
+ const c1=R-285,c2=R-190,c3=R-95;box(M,y,c1,y+22);box(c1,y,R,y+22,G);text('Circle',c1,R,y,y+22,14,false,true);y+=22;
+ ABC.forEach((q,i)=>{const n=i+8,h=56;box(M,y,nx,y+h);box(nx,y,c1,y+h);box(c1,y,c2,y+h);box(c2,y,c3,y+h);box(c3,y,R,y+h,n===10?G:'');text(String(n),M,nx,y,y+h,19,false,true);text(q,nx,c1,y,y+h,19);
+  pick('YES',(c1+c2)/2,y+h/2,C[n]==='Yes',18);pick('NO',(c2+c3)/2,y+h/2,C[n]==='No',18);if(n!==10)pick('EMPTY',(c3+R)/2,y+h/2,C[n]==='Empty',18);y+=h});
+ // section D
+ sec('SECTION D: DRIVER TO SIGN AFTER LOADING/UNLOADING & FORM COMPLETION');
+ {const h=88,m=M+500;box(M,y,nx,y+h);box(nx,y,m,y+h);box(m,y,R,y+h);text('11',M,nx,y,y+h,19,false,true);text('Time of departure:',nx,nx+190,y,y+h,19);const dep=D.dep||(dc.d?(j.steps||{}).signed:0);text(ampm(dep||'',m,y,y+h),nx+180,m-104,y,y+h,22);
+  text('Signature:',m,m+110,y,y+30,19);if(dc.pre&&dc.d)text('Signed '+when,m,m+150,y+30,y+h,15);await sig(D.sig,m+150,y,R,y+h);y+=h}
+ box(M,y,R,y+50,G);text('Please note – once signed, you the driver (as the representative of your organisation) accept responsibility that all load, pallet details and security tagging requirements meet Asahi Beverages requirements.',M,R,y,y+50,16,false,true);y+=50;
+ // section E
+ sec('SECTION E: ASAHI REPRESENTATIVE TO SIGN CONFIRMING FORM REVIEW');
+ {const h=92,e=[nx,M+400,R-330,R-200,R];box(M,y,nx,y+h);for(let i=0;i<4;i++)box(e[i],y,e[i+1],y+h);text('12',M,nx,y,y+h,19,false,true);['Full Name:','Signature:','Date','Time'].forEach((t,i)=>text(t,e[i],e[i+1],y,y+30,18));
+  if(E){text(E.name,e[0],e[1],y+30,y+h,21);await sig(E.sig,e[1],y+24,e[2],y+h);text(dmy(ymd(new Date(E.t))),e[2],e[3],y+30,y+h,18)}const k=ampm(E?E.t:'',R,y+28,y+h);text(k,e[3],R-98,y+30,y+h,19);y+=h}
+ font(14);x.fillStyle='#666';x.fillText(`Filled in from the driver's check-in · booking #${j.no} · ${SITE()} · printed ${dmy(today())} ${hm(Date.now())}`,M,PH-28);
+ return pdfFromJpegs([await canvasJpeg(c)])}
+const abName=j=>`Asahi driver declaration - booking ${j.no}${j.date?' - '+j.date:''}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
+// The outbound load check sheet the forklift operator signs, with the signed vehicle inspection behind it.
+async function sheetPdf(j){const f=j.fk||{};if(!f.sheetAt)throw new Error('the check sheet isn\'t done yet');const s=f.sheet||{},t=j.tcd||{};
+ const {PW,PH,c,x,font,lines,box,text,pick,sig}=pdfSheet();const M=80,R=PW-M,G='#e6e6e6';let y=50;
+ font(42,1);x.fillText('Outbound load check sheet',M,y+36);const lg=await ldImg(TCDLOGO);if(lg){const w=lg.width*80/lg.height;x.drawImage(lg,R-w,y,w,80)}y+=104;
+ const bar=t=>{box(M,y,R,y+36,G);text(t,M,R,y,y+36,19,true);y+=36};
+ const cx=[M,M+210,M+540,M+750,R];const rows=list=>{for(let i=0;i<list.length;i+=2){const h=46;[list[i],list[i+1]||['','']].forEach(([k,v],n)=>{box(cx[n*2],y,cx[n*2+1],y+h,'#f2f2f2');box(cx[n*2+1],y,cx[n*2+2],y+h);text(k,cx[n*2],cx[n*2+1],y,y+h,17,true);text(v??'',cx[n*2+1],cx[n*2+2],y,y+h,20)});y+=h}};
+ bar('Load details');rows([['Booking',`#${j.no}`],['Loading date',j.date?dmy(j.date):''],['Customer',j.supplier],['PO / reference',j.ref],['Destination',destOf(j)],['Transport job ref.',j.jobref],['Carrier',j.carrier],['Driver',j.driver],['Truck rego',j.rego],['Trailer',[t.trailerNo||j.trailer,j.trailer2].filter(Boolean).join(' / ')],['Loading started',f.start],['Loading finished',f.end]]);y+=18;
+ bar('Pallets');rows([['Pallets booked',j.pallets!==''&&j.pallets!=null?`${j.pallets} ${j.ptype||''}`:''],['Pallets counted',f.counted!=null?`${f.counted} ${f.ptype||''}`:''],['Damaged pallets',f.damaged!=null?String(f.damaged):''],['CHEP docket',f.chep]]);
+ const wide=(k,v,min=46)=>{const h=Math.max(min,lines(v||'',R-cx[1]-16,19).length*23+16);box(M,y,cx[1],y+h,'#f2f2f2');box(cx[1],y,R,y+h);text(k,M,cx[1],y,y+h,17,true);text(v||'',cx[1],R,y,y+h,19);y+=h};
+ if(f.cnote)wide('Pallet note',f.cnote);y+=18;
+ const q3=R-270,q=[q3,q3+90,q3+180,R];bar('Load checks');
+ const chk=(txt,v,na)=>{const h=Math.max(46,lines(txt,q3-M-16,19).length*23+14);box(M,y,q3,y+h);text(txt,M,q3,y,y+h,19);['Yes','No','N/A'].forEach((o,i)=>{box(q[i],y,q[i+1],y+h);if(o!=='N/A'||na)pick(o,(q[i]+q[i+1])/2,y+h/2,v===o,18)});y+=h};
+ if(f.checks)chk('PO, truck rego, carrier and product checked against the booking before loading','Yes');
+ CHK.out.forEach(([k,txt,yn])=>chk(k==='v9'?'Have security seals been applied to the truck or trailer?':txt,s[k],!yn));
+ chk('Any non-conformances reported to team leader / supervisor',f.ncReported);
+ wide('Seal numbers',f.seal);wide('Comments',f.comments,70);y+=18;
+ bar('Signed by forklift operator');{const h=96,m=M+400,n=R-260;box(M,y,m,y+h);box(m,y,n,y+h);box(n,y,R,y+h);text('Name',M,m,y,y+28,15);text('Signature',m,n,y,y+28,15);text('Date and time',n,R,y,y+28,15);text(f.by,M,m,y+26,y+h,22);await sig(f.sig,m+90,y,n,y+h);text(`${dmy(ymd(new Date(f.sheetAt)))} ${hm(f.sheetAt)}`,n,R,y+26,y+h,20);y+=h}
+ font(14);x.fillStyle='#666';x.fillText(`Booking #${j.no} · ${SITE()} · printed ${dmy(today())} ${hm(Date.now())}`,M,PH-28);
+ const pages=[c];if(isVci(j.tcd))pages.push(await vciPage(j));const jp=[];for(const p of pages)jp.push(await canvasJpeg(p));return pdfFromJpegs(jp)}
+const sheetName=j=>`Forklift check sheet - booking ${j.no}${j.date?' - '+j.date:''}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
 /* Email a booking's PDF (with its declarations), or a load's carrier copy, from the dock app's Gmail account. */
 async function openMailPdf(id,car){const j=appt(id);if(!j)return;const dl=$('#dlg');let cfg={};const title=car?`Email load ${esc(j.no)} to ${esc(j.carrier||'the carrier')}`:`Email booking ${esc(j.no)} as a PDF`;
  dl.innerHTML=`<h3>${title}</h3><p class="note">Loading…</p><div class="bar" style="margin:0"><button type="button" class="btn" data-a="dclose">Cancel</button></div>`;dl.showModal();
@@ -1774,6 +1859,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  else if(d.a==='clone'&&S.edit){const src=S.edit,b=blank();const keep=['task','title','carrier','supplier','dest','dispatch','pallets','ptype','duration','door','start','ref','jobref','driver','phone','rego','ttype','trailer','trailer2','notes'];keep.forEach(k=>{if(src[k]!==undefined)b[k]=JSON.parse(JSON.stringify(src[k]))});b.date=src.date||b.date;b.cloneOf=src.no;S.edit=b;render();window.scrollTo(0,0)}
  else if(d.a==='toportal'){sendToPortal(t);return}
  else if(d.a==='carmail'&&S.edit){openMailPdf(S.edit.id,true);return}
+ else if((d.a==='asdec'||d.a==='assheet')&&S.edit){const dec=d.a==='asdec';bookingDownload(appt(S.edit.id)||S.edit,t,dec?abPdf:sheetPdf,dec?abName:sheetName,'#asmsg');return}
  else if(d.a==='cardl'&&S.edit){bookingDownload(appt(S.edit.id)||S.edit,t,carrierPdf,carrierName,'#carmsg');return}
  else if(d.a==='bkmail'&&S.edit&&!S.edit.isNew){openMailPdf(S.edit.id);return}
  else if(d.a==='bkpdf'&&S.edit){bookingDownload(($('#jf [name=carrier]')||{}).disabled?S.edit:readForm(),t);return}
