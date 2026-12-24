@@ -475,7 +475,7 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
     (appt.history as unknown[]).push({ t: now, what: `Picked: ${p.picked.pallets} pallets ready to load (pack manifest)`, by: WHO });
   }
   await store.put('appts', id, appt);
-  return { result: (p.picked ? 'booked and marked picked' : 'booked') + (missing.length ? `, needs checking (no ${missing.join(', ')})` : '') + (twin ? `. ${twin}` : ''), booking: no };
+  return { result: (p.picked ? 'sent for supervisor approval, marked picked' : 'sent for supervisor approval') + (missing.length ? `, needs checking (no ${missing.join(', ')})` : '') + (twin ? `. ${twin}` : ''), booking: no };
 }
 
 // ---------------- Reading the mailbox ----------------
