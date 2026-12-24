@@ -41,7 +41,7 @@ textarea{resize:vertical}
 label{display:grid;gap:5px;font-size:13.5px;color:var(--mute);font-weight:500}
 .panel{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:16px}
 .badge{display:inline-block;padding:3px 9px;border-radius:5px;font-size:12.5px;font-weight:500;color:#fff;white-space:nowrap;background:var(--grey)}
-.s-Allocated{background:var(--blue)}.s-DriverAccepted{background:var(--amber);color:#1a1a1a}.s-InProgress{background:#b8339a}.s-Ok{background:var(--green)}.s-Alloc{background:#12808f}.s-Picking{background:#c9413f}.s-OnSite{background:var(--orange)}.s-Delayed{background:var(--red)}.s-Completed{background:#1f7a3c}.s-Cancelled{background:transparent;border:1px solid var(--line);color:var(--mute)}.s-Booked{background:#3a3f47}
+.s-Allocated{background:var(--blue)}.s-DriverAccepted{background:var(--amber);color:#1a1a1a}.s-InProgress{background:#b8339a}.s-Ok{background:var(--green)}.s-Alloc{background:#12808f}.s-Picking{background:#c9413f}.s-PickRel{background:#9a6a2f}.s-OnSite{background:var(--orange)}.s-Delayed{background:var(--red)}.s-Completed{background:#1f7a3c}.s-Cancelled{background:transparent;border:1px solid var(--line);color:var(--mute)}.s-Booked{background:#3a3f47}
 .task{display:inline-flex;gap:6px;align-items:center;font-weight:500}.task i{width:10px;height:10px;border-radius:2px;display:inline-block}
 .t-Shuttle{color:#7fb0ff}.t-Shuttle i{background:#4d8ef0}.t-Load{color:#6fd18e}.t-Load i{background:#36a85a}.t-Unload{color:#f2b84b}.t-Unload i{background:#e0a21b}
 .scroll{overflow-x:auto}
@@ -244,7 +244,7 @@ html.light .count{border-left:0;padding:2px 10px;margin-left:10px;background:#e5
 html.light .badge{--sc:#6b7480;background:color-mix(in srgb,var(--sc) 14%,#fff);color:color-mix(in srgb,var(--sc) 72%,#000);border:0;border-radius:999px;padding:3px 10px 3px 8px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
 html.light .badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sc)}
 html.light .s-Confirmed,html.light .s-Allocated{--sc:#2f6fde}html.light .s-Arrived,html.light .s-DriverAccepted{--sc:#c98f12}html.light .s-AtDoor,html.light .s-OnSite{--sc:#e06a2b}
-html.light .s-InProgress{--sc:#b8339a}html.light .s-Ok{--sc:#2e9e4f}html.light .s-Alloc{--sc:#12808f}html.light .s-Picking{--sc:#c9413f}html.light .s-Delayed{--sc:#d2403a}html.light .s-Completed{--sc:#1f7a3c}html.light .s-Noshow{--sc:#8e2b27}html.light .s-Cancelled{--sc:#8a929b}
+html.light .s-InProgress{--sc:#b8339a}html.light .s-Ok{--sc:#2e9e4f}html.light .s-Alloc{--sc:#12808f}html.light .s-Picking{--sc:#c9413f}html.light .s-PickRel{--sc:#9a6a2f}html.light .s-Delayed{--sc:#d2403a}html.light .s-Completed{--sc:#1f7a3c}html.light .s-Noshow{--sc:#8e2b27}html.light .s-Cancelled{--sc:#8a929b}
 html.light table thead tr:first-child th{text-transform:uppercase;font-size:11.5px;letter-spacing:.08em}
 html.light .jb{background:color-mix(in srgb,var(--c,#555) 13%,#fff);color:#16191d;border:1px solid color-mix(in srgb,var(--c,#555) 45%,#fff);border-top:4px solid var(--c,#555);border-radius:8px;box-shadow:0 1px 2px #10182814}
 html.light .jb b{color:color-mix(in srgb,var(--c,#555) 70%,#000)}html.light .jb span{opacity:1;color:#3c454f}
@@ -349,7 +349,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const sc=s=>'s-'+String(s).replace(/[\s-]/g,'');
 const STAT=['Requested','Booked','Confirmed','Arrived','At Door','In Progress','Delayed','Completed','No-show','Cancelled'];
 // What the Bookings list can show, filter by and count: the statuses above plus the ones worked out by nowSt.
-const STATN=['Requested','Booked','Confirmed','Allocated','Picking','Picked','Arrived','At Door','In Progress','Completed','Late','Delayed','No-show','Cancelled'];
+const STATN=['Requested','Booked','Confirmed','Pick Released','Allocated','Picking','Picked','Arrived','At Door','In Progress','Completed','Late','Delayed','No-show','Cancelled'];
 const COL={Requested:'#8a5cd0',Booked:'#4a505a',Confirmed:'#2f6fde',Arrived:'#c98f12','At Door':'#e06a2b','In Progress':'#b8339a',Delayed:'#d2403a',Completed:'#1f7a3c','No-show':'#8e2b27',Cancelled:'#3a3c40'};
 // A Task is a booking that isn't a truck (clean a bay, stocktake): j.title says what needs doing. It goes straight from
 // Confirmed to started to complete, with no gate check-in, inspection or pallet count.
@@ -420,20 +420,21 @@ const lbl=s=>s==='At Door'?(route()==='driver'?'At Bay':'With operator'):s;
 const picked=b=>b&&b.picked&&!['In Progress','Completed','Cancelled','No-show'].includes(b.status);
 const badge=(s,b)=>`<span class="badge ${sc(s)}">${esc(lbl(s))}</span>${b&&late(b)?' <span class="badge s-Delayed">Late</span>':''}${picked(b)?` <span class="badge s-Ok" title="Picked ${esc(dhm(b.picked.t))}${b.picked.pallets?', '+esc(b.picked.pallets)+' pallets':''}">Picked</span>`:''}`;
 // The office shows one status per booking: whichever happened last. Before unloading or loading starts, that's the newest of
-// allocated (has an operator and a time), arrived, picking and picked, or booked / confirmed if none of those has happened yet: confirming
-// or approving a booking, or changing its date, after it's picked doesn't put it back to Confirmed. Late, Delayed, Cancelled and the like always win.
+// pick released (the .wms Pack Job email came in), allocated (has an operator and a time), arrived, picking and picked, or booked / confirmed
+// if none of those has happened yet: confirming or approving a booking, or changing its date, doesn't put it back to Confirmed. Late, Delayed, Cancelled and the like always win.
 const ALH=/^(Allocated to|Moved to|Confirmed for|Request approved for) .+ at \d\d:\d\d$|^Request adjusted to .*\d\d:\d\d for (?!.*\(no )/;
 function nowSt(j){if(late(j))return'Late';if(!['Booked','Confirmed','Arrived'].includes(j.status))return j.status;
- const born=Number(j.created)||0;let al=0,pk=0,ps=0;
+ const born=Number(j.created)||0;let al=0,pk=0,ps=0,rel=0;
  for(const h of [...(j.history||[])].sort((a,b)=>a.t-b.t)){const w=String(h.what||'');
   if(/^Taken off |^Moved to no operator/.test(w))al=0;else if(!al&&ALH.test(w))al=h.t; // moving to another operator isn't a new allocation
-  if(/^Picked:/.test(w))pk=h.t;if(/^Pick started/.test(w))ps=h.t}
- const c=[];
+  if(/^Picked:/.test(w))pk=h.t;if(/^Pick started/.test(w))ps=h.t;
+  if(!rel&&/^(Booking created from|Matched to) warehouse email/.test(w))rel=h.t}
+ const c=[];if(rel)c.push(['Pick Released',rel]);
  if(j.start&&dock(j.door))c.push(['Allocated',al||born]);
  if(j.status==='Arrived')c.push(['Arrived',Number((j.steps||{}).arrived)||born]);
  if(j.picked)c.push(['Picked',Math.max(Number(j.picked.t)||0,pk)||born]);else if(j.pickStarted)c.push(['Picking',Math.max(Number(j.pickStarted.t)||0,ps)||born]);
  return c.length?c.reduce((a,b)=>b[1]>=a[1]?b:a)[0]:j.status}
-const SCN={Late:'s-Delayed',Picked:'s-Ok',Picking:'s-Picking',Allocated:'s-Alloc'};
+const SCN={Late:'s-Delayed','Pick Released':'s-PickRel',Picked:'s-Ok',Picking:'s-Picking',Allocated:'s-Alloc'};
 const badge1=j=>{const k=nowSt(j);const tip=k==='Allocated'?'Allocated to '+opNm(dock(j.door))+' at '+j.start:k==='Picked'?'Picked '+dhm(j.picked.t)+(j.picked.pallets?', '+j.picked.pallets+' pallets':''):'';return`<span class="badge ${SCN[k]||sc(k)}"${tip?` title="${esc(tip)}"`:''}>${esc(lbl(k))}</span>`};
 const task=t=>`<span class="task t-${esc(String(t).replace('-',''))}"><i></i>${esc(t)}</span>`;
 /* Destination: only Load bookings have one. Suggestions are the places typed on other bookings. */
@@ -491,7 +492,7 @@ function vBookings(){
  const cols=bcOrder(BCD.map(c=>c[0])).map(k=>BCD.find(c=>c[0]===k));
  const next=(j)=>isTask(j)?(j.date===today()||(j.steps||{}).loading?taskBtn(j):''):j.status==='Arrived'?`<button class="btn sm o" data-call="${esc(j.id)}">Call to operator</button>`:(j.status==='Booked'||j.status==='Confirmed'||j.status==='Delayed')&&j.date===today()?`<button class="btn sm" data-arr="${esc(j.id)}">Check in</button>`:'';
  const live=day.filter(j=>j.status!=='Cancelled'),cnt=k=>day.filter(j=>nowSt(j)===k).length;
- const stats=[['','Total',live.length,'#6b7480'],...STATN.map(k=>[k,k==='Picked'?'Picked':lbl(k),cnt(k),{Late:'#d2403a',Picked:'#2e9e4f',Picking:'#c9413f',Allocated:'#12808f'}[k]||COL[k]]).filter(([k,,n])=>n||['Confirmed','Allocated','Arrived','At Door','In Progress','Completed'].includes(k)||k===S.fs)];
+ const stats=[['','Total',live.length,'#6b7480'],...STATN.map(k=>[k,k==='Picked'?'Picked':lbl(k),cnt(k),{Late:'#d2403a',Picked:'#2e9e4f',Picking:'#c9413f',Allocated:'#12808f','Pick Released':'#9a6a2f'}[k]||COL[k]]).filter(([k,,n])=>n||['Confirmed','Allocated','Arrived','At Door','In Progress','Completed'].includes(k)||k===S.fs)];
  const bst=`<div class="bst" role="group" aria-label="Bookings by status">${stats.map(([k,t,n,c])=>`<button data-bstat="${esc(k)}" aria-pressed="${k===S.fs}" class="${n?'':'z'}" style="--c:${c}" title="${k?'Show only '+esc(t)+' bookings':'Show all bookings'}"><b>${n}</b><small>${esc(t)}</small></button>`).join('')}</div>`;
  return`<div class="bar"><h2>Bookings<span class="count">${L.length}</span></h2>${bst}<button class="btn" data-a="recur">↻ Recurring bookings${recs().length?' <span class="note">('+recs().length+')</span>':''}</button><button class="btn o" data-a="new">+ New booking</button></div>
  <div class="bar"><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><input type="date" id="bdate" aria-label="Date" value="${S.date}" style="width:auto;min-height:46px;font-size:24px;font-weight:700" ${S.all?'disabled':''}><button class="btn sm" data-a="next" aria-label="Next day">›</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="all" aria-pressed="${S.all}">All dates</button>
