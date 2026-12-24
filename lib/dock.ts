@@ -361,7 +361,8 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
   for (const k of DRIVER_STEPS) if (typeof s[k] === 'number' && !steps[k]) steps[k] = s[k];
   next.steps = steps;
   if (typeof sent.delayed === 'boolean') next.delayed = sent.delayed;
-  if (typeof sent.status === 'string' && STATUSES.includes(sent.status)) next.status = sent.status;
+  // A request (a walk-in with no booking) stays a request until a supervisor approves it, whatever the driver does.
+  if (typeof sent.status === 'string' && STATUSES.includes(sent.status) && cur.status !== 'Requested') next.status = sent.status;
   for (const k of ['lic', 'driver', 'phone'] as const) {
     const v = str(sent[k]);
     if (v !== undefined) next[k] = v;
