@@ -4,13 +4,14 @@ import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
 import { dockStore } from '@/lib/dock';
 import { dockRoleOf } from '@/lib/roles';
-import { addresses, canSend, getMailSettings } from '@/lib/dock-mail';
-import { gmailSend } from '@/lib/gmail';
+import { addresses, canSend, getMailSettings, sender } from '@/lib/dock-mail';
+import { gmailSend, gmailSender, hasGmail } from '@/lib/gmail';
+import { GRAPH_SEND_MAX, graphSendMail } from '@/lib/graph';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-// Email a booking's PDF (made in the browser) from the dock app's Gmail account.
+// Email a booking's PDF (made in the browser) from the dock app's mailbox (Microsoft 365) or its Gmail account.
 // carrier: the load's carrier copy; the address is remembered for that carrier. Supervisors and Super users only. The booking's history records who sent what to whom.
 type Body = { id?: unknown; to?: unknown; subject?: unknown; note?: unknown; filename?: unknown; pdf?: unknown; carrier?: unknown };
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -51,8 +52,8 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => null)) as Body | null;
   if (!b) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   try {
-    const from = canSend((await getMailSettings(getStore())).mailbox);
-    if (!from) return NextResponse.json({ error: 'Emailing isn\'t set up yet: the dock app\'s Gmail address and app password are needed (Operators, carriers & users > Warehouse booking emails).' }, { status: 400 });
+    const via = sender((await getMailSettings(getStore())).mailbox);
+    if (!via) return NextResponse.json({ error: 'Emailing isn\'t set up yet: the dock app needs its Microsoft 365 mailbox, or a Gmail address and app password (Operators, carriers & users > Warehouse booking emails).' }, { status: 400 });
     const to = addresses(str(b.to, 600));
     if (!to || !to.length) return NextResponse.json({ error: 'Add up to 10 email addresses, separated by commas.' }, { status: 400 });
     const pdf = typeof b.pdf === 'string' && b.pdf.length < 11e6 ? Buffer.from(b.pdf, 'base64') : null;
@@ -66,7 +67,11 @@ export async function POST(req: Request) {
     const filename = (str(b.filename, 120) || `Dock booking ${j.no}.pdf`).replace(/[\\/:*?"<>|\r\n]/g, '-');
     const subject = str(b.subject, 200) || filename.replace(/\.pdf$/i, '');
     const note = str(b.note, 2000);
-    await gmailSend(from, { to, subject, text: (note ? note + '\n\n' : '') + `Attached: ${filename}\n\nSent by ${s.name} from the O'Brien dock app.`, attachments: [{ filename, content: pdf }] });
+    const mail = { to, subject, text: (note ? note + '\n\n' : '') + `Attached: ${filename}\n\nSent by ${s.name} from the O'Brien dock app.`, attachments: [{ filename, content: pdf }] };
+    // Microsoft 365 takes about 3 MB per send from the app; a bigger PDF (lots of photos) goes by Gmail if that's set up too.
+    const big = pdf.length > GRAPH_SEND_MAX && hasGmail() && gmailSender() ? gmailSender() : '';
+    if (via.via === 'microsoft' && !big) await graphSendMail(via.from, mail);
+    else await gmailSend(big || via.from, mail);
     const entry = { t: Date.now(), what: `Emailed "${filename}" to ${to.join(', ')}`, by: s.name };
     const cur = (await store.get('appts', id)) ?? j; // read again: sending takes a few seconds
     await store.put('appts', id, { ...cur, history: [...((cur.history as unknown[]) ?? []), entry] });
@@ -75,7 +80,7 @@ export async function POST(req: Request) {
     if (carrier) await carrierMail().then((m) => getStore().setSetting(CARRIER_KEY, { ...m, [carrier]: to.join(', ') })).catch((e) => console.error('[dock mail send] carrier address', e));
     return NextResponse.json({ ok: true, to, entry });
   } catch (e) {
-    if (e instanceof Error && /^Gmail/.test(e.message)) return NextResponse.json({ error: e.message }, { status: 502 });
+    if (e instanceof Error && /^(Gmail|Microsoft)/.test(e.message)) return NextResponse.json({ error: e.message }, { status: 502 });
     return serverError('dock mail send', e);
   }
 }

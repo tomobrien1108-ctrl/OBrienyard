@@ -52,18 +52,23 @@ It checks every 2 minutes while the dock app or yard board is open, and every 5 
 
 The first check only looks at the last day of email, so turning it on doesn't book an old backlog.
 
-**Emailing PDFs from the same Gmail:** once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
+**Emailing PDFs from the same Gmail:** with a Gmail inbox, once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
 
 **Carrier booking links:** under **Operators, carriers & users > Carrier booking links**, a Super user makes a link (`/book/<code>`) to send to carriers. It opens a booking request form with no sign in. Requests come in as **Requested** and go through the same supervisor approval as any other. One link can be shared with every carrier (they type their company name), or a carrier can have their own (name filled in, and it lists the requests made with it). The page never gets anyone else's bookings, the bays or the customer list. Each link takes at most 20 requests an hour, and turning one off stops it straight away. If the carrier gives an email address, they're emailed that the request was received (from the dock app's Microsoft 365 mailbox if it has one, otherwise its Gmail account), and the booking's history says whether it went. If the email can't send, the request still comes through. Under **Your requests** the carrier sees each booking in full, a warning when the day or time was changed, and (once approved) the site address with a maps link, the arrival instructions typed in on the same settings panel, and the site rules. The code is `lib/carrier-links.ts`, `lib/carrier-mail.ts` and `app/api/dock/book`.
 
-**Microsoft 365 mailbox (IT, once):** don't add Mail.Read to the app in Entra (that opens every mailbox). Instead, in Exchange Online PowerShell, give the app Mail.Read on just the one mailbox (RBAC for Applications):
+**Microsoft 365 mailbox (IT, once):** the app reads the mailbox and, if allowed, emails PDFs from it, using an Entra app registration (`MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` in Vercel). Don't add Mail.Read or Mail.Send to the app in Entra (that opens every mailbox in the company). Instead, in Exchange Online PowerShell, give the app read (and send) on just the one mailbox (RBAC for Applications):
 
 ```powershell
 New-ServicePrincipal -AppId <MS_CLIENT_ID> -ObjectId <Enterprise app Object ID> -DisplayName "O'Brien Yard Board"
-New-ManagementScope -Name "Dock bookings mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'bookings@obrientransport.com.au'"
+New-ManagementScope -Name "Dock bookings mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '<mailbox address>'"
 New-ManagementRoleAssignment -App <MS_CLIENT_ID> -Role "Application Mail.Read" -CustomResourceScope "Dock bookings mailbox"
-Test-ServicePrincipalAuthorization -Identity <MS_CLIENT_ID> -Resource bookings@obrientransport.com.au
+New-ManagementRoleAssignment -App <MS_CLIENT_ID> -Role "Application Mail.Send" -CustomResourceScope "Dock bookings mailbox"
+Test-ServicePrincipalAuthorization -Identity <MS_CLIENT_ID> -Resource <mailbox address>
 ```
+
+The Object ID is the one on the app's **Enterprise applications** page, not App registrations. The test should say InScope True for this mailbox (and False for anyone else's); it can take up to about 2 hours to start working. If the mailbox is renamed later, update the scope: `Set-ManagementScope "Dock bookings mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '<new address>'"`, and change the address in the dock app.
+
+With a Microsoft 365 mailbox set in the dock app, **Email PDF** sends from that mailbox (a copy goes in its Sent Items). Microsoft takes about 3 MB per send from the app, so a bigger PDF goes by the Gmail account if that's set up too, or the app asks you to download it and email it from Outlook.
 
 **Without IT (a helper on a computer):** set `DOCK_IMPORT_TOKEN` in Vercel (any long random string). Anything on a computer that can read the emails, such as a Claude Desktop scheduled task using Outlook, can then send the attachments in:
 

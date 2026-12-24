@@ -537,8 +537,15 @@ export function addresses(s: string): string[] | null {
   return list;
 }
 
-// The Gmail address PDFs are emailed from, or '' if sending isn't set up.
-export const canSend = (mailbox: string) => (hasGmail() ? gmailSender(mailbox) : '');
+// Where PDFs are emailed from: a Microsoft 365 mailbox sends from itself (IT gives the app Mail.Send on it),
+// otherwise the dock app's Gmail account. '' if sending isn't set up.
+export function sender(mailbox: string): { from: string; via: 'microsoft' | 'gmail' } | null {
+  const m = mailbox.trim().toLowerCase();
+  if (m && !isGmail(m) && hasGraph()) return { from: m, via: 'microsoft' };
+  const g = hasGmail() ? gmailSender(mailbox) : '';
+  return g ? { from: g, via: 'gmail' } : null;
+}
+export const canSend = (mailbox: string) => sender(mailbox)?.from ?? '';
 
 // How this mailbox is read, and whether that's set up.
 export const mailReader = (mailbox: string) => (isGmail(mailbox) ? { kind: 'gmail' as const, ready: hasGmail() } : { kind: 'microsoft' as const, ready: hasGraph() });
