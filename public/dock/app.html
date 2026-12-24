@@ -1276,10 +1276,10 @@ function carrierBox(j){if(j.task!=='Load'||j.isNew||!(j.fk||j.tcd))return'';cons
  return`<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><b>Carrier copy</b><div class="note">Load confirmation with the key details, main checks and ${n?n+' load photo'+(n>1?'s':''):'load photos (none taken yet)'}.</div><div class="acts" style="margin-top:8px"><button type="button" class="btn o sm" data-a="cardl">Download carrier copy (PDF)</button>${canApprove()?' <button type="button" class="btn sm" data-a="carmail">Email to carrier</button>':''}</div><p class="warn" id="carmsg" role="status" style="margin:6px 0 0"></p></div>`}
 /* ---------- Asahi outbound loads: the driver declaration on Asahi's own form, and the forklift check sheet ---------- */
 const isAsahiLoad=j=>j.task==='Load'&&/\basahi\b/i.test(String(j.supplier||''));
-function asahiPanel(j){if(j.isNew||!isAsahiLoad(j))return'';const dc=j.decl,hasD=!!(dc&&(dc.at||dc.d)),hasS=!!(j.fk&&j.fk.sheetAt);
- return`<div class="panel"><h3 style="margin-bottom:6px">Asahi paperwork</h3><div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn ${hasD?'o':''} sm" data-a="asdec" ${hasD?'':'disabled style="opacity:.5"'}>Driver declaration (PDF)</button><button type="button" class="btn ${hasS?'o':''} sm" data-a="assheet" ${hasS?'':'disabled style="opacity:.5"'}>Forklift check sheet (PDF)</button></div>${hasD?'':'<p class="note" style="margin:6px 0 0">The driver hasn\'t filled in the declaration yet.</p>'}${hasS?'':'<p class="note" style="margin:6px 0 0">The forklift check sheet isn\'t done yet.</p>'}${hasD&&!dc.e?'<p class="note" style="margin:6px 0 0">Section E is blank until someone signs off the declaration below.</p>':''}<p class="warn" id="asmsg" role="status" style="margin:6px 0 0"></p></div>`}
+function asahiPanel(j){if(j.isNew||!isAsahiLoad(j))return'';const dc=j.decl,[hasD,hasS]=asahiHas(j);
+ return`<div class="panel"><h3 style="margin-bottom:6px">Asahi paperwork</h3><button type="button" class="btn ${hasD||hasS?'o':''} sm" data-a="asdl" ${hasD||hasS?'':'disabled style="opacity:.5"'}>Download Asahi paperwork (PDF)</button><p class="note" style="margin:6px 0 0">${hasD&&hasS?'The driver declaration and the forklift check sheet, in one PDF.':hasD?'Only the driver declaration is ready.':hasS?'Only the forklift check sheet is ready.':''}</p>${hasD?'':'<p class="note" style="margin:6px 0 0">The driver hasn\'t filled in the declaration yet.</p>'}${hasS?'':'<p class="note" style="margin:6px 0 0">The forklift check sheet isn\'t done yet.</p>'}${hasD&&!dc.e?'<p class="note" style="margin:6px 0 0">Section E is blank until someone signs off the declaration below.</p>':''}<p class="warn" id="asmsg" role="status" style="margin:6px 0 0"></p></div>`}
 // A blank A4 page with the drawing helpers both forms use.
-function pdfSheet(){const PW=1241,PH=1754,c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle=x.strokeStyle='#000';x.textBaseline='middle';
+function pdfSheet(paper='#fff'){const PW=1241,PH=1754,c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');x.fillStyle=paper;x.fillRect(0,0,PW,PH);x.fillStyle=x.strokeStyle='#000';x.textBaseline='middle';
  const font=(s,b)=>x.font=`${b?'bold ':''}${s}px Arial, "Liberation Sans", Helvetica, sans-serif`;
  const lines=(txt,w,s,b)=>{font(s,b);const out=[];String(txt??'').split('\n').forEach(p=>{let cur='';p.split(' ').forEach(wd=>{const n=cur?cur+' '+wd:wd;if(x.measureText(n).width>w&&cur){out.push(cur);cur=wd}else cur=n});out.push(cur)});return out};
  const box=(x0,y0,x1,y1,fill)=>{if(fill){x.fillStyle=fill;x.fillRect(x0,y0,x1-x0,y1-y0);x.fillStyle='#000'}x.lineWidth=1.4;x.strokeRect(x0,y0,x1-x0,y1-y0)};
@@ -1292,8 +1292,8 @@ const clock12=v=>{const m=/^(\d{1,2}):(\d{2})/.exec(typeof v==='number'?(v?hm(v)
 // "AB Driver Declaration Form", Asahi doc no. 65443, version 1.10, in the paper form's own wording and order.
 const ABB=['Is your driver’s licence current and valid for the vehicle you are in control of driving?','','Do you have the available working hours to complete the journey within legal limits and lawful speed?','Have you had your required minimum rest periods?','Do you have a zero drug and blood alcohol level?','Have you conducted a daily inspection on all vehicles you are operating?','Do you believe that the vehicle you are operating is roadworthy? (to the limit of the inspection you have conducted)'];
 const ABC=['Is the load you are carrying restrained correctly? OR Is your vehicle empty?','Is the load you are carrying within legal vehicle weight and axle limits and dimensions? OR Is your vehicle empty?','Do you still have the available working hours to complete the next part of your journey within legal limits and lawful speed?'];
-async function abPdf(j){const dc=j.decl;if(!dc||!(dc.at||dc.d))throw new Error('the driver hasn\'t filled in the declaration yet');const A=dc.a||{},B=dc.b||{},C=dc.c||{},D=dc.d||{},E=dc.e;
- const {PW,PH,c,x,font,box,text,pick,sig}=pdfSheet();const M=90,R=PW-M,G='#d4d4d4';let y=40;
+async function abPage(j){const dc=j.decl,A=dc.a||{},B=dc.b||{},C=dc.c||{},D=dc.d||{},E=dc.e;
+ const {PW,PH,c,x,font,box,text,pick,sig}=pdfSheet('#d9ecd9');/* green, like the paper form */const M=90,R=PW-M,G='#b7cbb7';let y=40;
  const ampm=(v,x1,y0,y1)=>{const k=clock12(v),cy=(y0+y1)/2+9;pick('AM',x1-78,cy,k&&!k.pm,17);pick('PM',x1-28,cy,k&&k.pm,17);font(12);x.textAlign='center';x.fillText('(Circle)',x1-53,y0+9);x.textAlign='left';return k?k.t:''};
  // title block
  const L0=M+40,LR=R-40,lx=LR-180;box(L0,y,LR,y+96);box(lx,y,LR,y+96);font(38,1);x.fillText('AB Driver Declaration Form',L0+14,y+50);
@@ -1336,10 +1336,9 @@ async function abPdf(j){const dc=j.decl;if(!dc||!(dc.at||dc.d))throw new Error('
  {const h=92,e=[nx,M+400,R-330,R-200,R];box(M,y,nx,y+h);for(let i=0;i<4;i++)box(e[i],y,e[i+1],y+h);text('12',M,nx,y,y+h,19,false,true);['Full Name:','Signature:','Date','Time'].forEach((t,i)=>text(t,e[i],e[i+1],y,y+30,18));
   if(E){text(E.name,e[0],e[1],y+30,y+h,21);await sig(E.sig,e[1],y+24,e[2],y+h);text(dmy(ymd(new Date(E.t))),e[2],e[3],y+30,y+h,18)}const k=ampm(E?E.t:'',R,y+28,y+h);text(k,e[3],R-98,y+30,y+h,19);y+=h}
  font(14);x.fillStyle='#666';x.fillText(`Filled in from the driver's check-in · booking #${j.no} · ${SITE()} · printed ${dmy(today())} ${hm(Date.now())}`,M,PH-28);
- return pdfFromJpegs([await canvasJpeg(c)])}
-const abName=j=>`Asahi driver declaration - booking ${j.no}${j.date?' - '+j.date:''}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
+ return c}
 // The outbound load check sheet the forklift operator signs, with the signed vehicle inspection behind it.
-async function sheetPdf(j){const f=j.fk||{};if(!f.sheetAt)throw new Error('the check sheet isn\'t done yet');const s=f.sheet||{},t=j.tcd||{};
+async function sheetPages(j){const f=j.fk||{},s=f.sheet||{},t=j.tcd||{};
  const {PW,PH,c,x,font,lines,box,text,pick,sig}=pdfSheet();const M=80,R=PW-M,G='#e6e6e6';let y=50;
  font(42,1);x.fillText('Outbound load check sheet',M,y+36);const lg=await ldImg(TCDLOGO);if(lg){const w=lg.width*80/lg.height;x.drawImage(lg,R-w,y,w,80)}y+=104;
  const bar=t=>{box(M,y,R,y+36,G);text(t,M,R,y,y+36,19,true);y+=36};
@@ -1356,8 +1355,11 @@ async function sheetPdf(j){const f=j.fk||{};if(!f.sheetAt)throw new Error('the c
  wide('Seal numbers',f.seal);wide('Comments',f.comments,70);y+=18;
  bar('Signed by forklift operator');{const h=96,m=M+400,n=R-260;box(M,y,m,y+h);box(m,y,n,y+h);box(n,y,R,y+h);text('Name',M,m,y,y+28,15);text('Signature',m,n,y,y+28,15);text('Date and time',n,R,y,y+28,15);text(f.by,M,m,y+26,y+h,22);await sig(f.sig,m+90,y,n,y+h);text(`${dmy(ymd(new Date(f.sheetAt)))} ${hm(f.sheetAt)}`,n,R,y+26,y+h,20);y+=h}
  font(14);x.fillStyle='#666';x.fillText(`Booking #${j.no} · ${SITE()} · printed ${dmy(today())} ${hm(Date.now())}`,M,PH-28);
- const pages=[c];if(isVci(j.tcd))pages.push(await vciPage(j));const jp=[];for(const p of pages)jp.push(await canvasJpeg(p));return pdfFromJpegs(jp)}
-const sheetName=j=>`Forklift check sheet - booking ${j.no}${j.date?' - '+j.date:''}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
+ const pages=[c];if(isVci(j.tcd))pages.push(await vciPage(j));return pages}
+// One PDF: the declaration, then the check sheet. If only one is done, just that one, and the file name says so.
+const asahiHas=j=>[!!(j.decl&&(j.decl.at||j.decl.d)),!!(j.fk&&j.fk.sheetAt)];
+async function asahiPdf(j){const [d,s]=asahiHas(j);if(!d&&!s)throw new Error('neither form is done yet');const jp=[];for(const p of [...(d?[await abPage(j)]:[]),...(s?await sheetPages(j):[])])jp.push(await canvasJpeg(p));return pdfFromJpegs(jp)}
+const asahiName=j=>{const [d,s]=asahiHas(j);return`Asahi paperwork - booking ${j.no}${j.date?' - '+j.date:''}${d&&s?'':d?' (declaration only)':' (check sheet only)'}.pdf`.replace(/[\\/:*?"<>|]/g,'-')};
 /* Email a booking's PDF (with its declarations), or a load's carrier copy, from the dock app's Gmail account. */
 async function openMailPdf(id,car){const j=appt(id);if(!j)return;const dl=$('#dlg');let cfg={};const title=car?`Email load ${esc(j.no)} to ${esc(j.carrier||'the carrier')}`:`Email booking ${esc(j.no)} as a PDF`;
  dl.innerHTML=`<h3>${title}</h3><p class="note">Loading…</p><div class="bar" style="margin:0"><button type="button" class="btn" data-a="dclose">Cancel</button></div>`;dl.showModal();
@@ -1859,7 +1861,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  else if(d.a==='clone'&&S.edit){const src=S.edit,b=blank();const keep=['task','title','carrier','supplier','dest','dispatch','pallets','ptype','duration','door','start','ref','jobref','driver','phone','rego','ttype','trailer','trailer2','notes'];keep.forEach(k=>{if(src[k]!==undefined)b[k]=JSON.parse(JSON.stringify(src[k]))});b.date=src.date||b.date;b.cloneOf=src.no;S.edit=b;render();window.scrollTo(0,0)}
  else if(d.a==='toportal'){sendToPortal(t);return}
  else if(d.a==='carmail'&&S.edit){openMailPdf(S.edit.id,true);return}
- else if((d.a==='asdec'||d.a==='assheet')&&S.edit){const dec=d.a==='asdec';bookingDownload(appt(S.edit.id)||S.edit,t,dec?abPdf:sheetPdf,dec?abName:sheetName,'#asmsg');return}
+ else if(d.a==='asdl'&&S.edit){bookingDownload(appt(S.edit.id)||S.edit,t,asahiPdf,asahiName,'#asmsg');return}
  else if(d.a==='cardl'&&S.edit){bookingDownload(appt(S.edit.id)||S.edit,t,carrierPdf,carrierName,'#carmsg');return}
  else if(d.a==='bkmail'&&S.edit&&!S.edit.isNew){openMailPdf(S.edit.id);return}
  else if(d.a==='bkpdf'&&S.edit){bookingDownload(($('#jf [name=carrier]')||{}).disabled?S.edit:readForm(),t);return}
