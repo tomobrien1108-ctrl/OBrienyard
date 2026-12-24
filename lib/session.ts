@@ -3,6 +3,8 @@ import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import type { Session } from './types';
 import { hasDatabase, sessionSecret } from './env';
+import { getStore } from './store';
+import crypto from 'node:crypto';
 
 const COOKIE = 'yard_session';
 const HOURS = 14; // one long shift
@@ -16,8 +18,9 @@ function secret() {
   return new TextEncoder().encode(s);
 }
 
-export async function createSession(s: Session) {
-  const token = await new SignJWT({ name: s.name, canMove: s.canMove, isAdmin: s.isAdmin })
+export async function createSession(s: Session, dev?: string | null) {
+  // dev: the yard tablet this PIN sign in happened on, so unregistering that tablet ends it too.
+  const token = await new SignJWT({ name: s.name, canMove: s.canMove, isAdmin: s.isAdmin, ...(dev ? { dev } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(s.sub)
     .setIssuedAt()
@@ -32,6 +35,7 @@ export async function getSession(): Promise<Session | null> {
   try {
     const { payload } = await jwtVerify(token, secret());
     if (payload.typ || !payload.sub) return null;
+    if (typeof payload.dev === 'string' && !(await tabletKnown(payload.dev))) return null;
     return { sub: String(payload.sub), name: String(payload.name), canMove: payload.canMove === true, isAdmin: payload.isAdmin === true };
   } catch {
     return null;
@@ -43,37 +47,112 @@ export async function clearSession() {
 }
 
 // A registered yard tablet: set once by a manager under Settings > This device, or by the yard tablet login.
-// It lets the device use the quick name + PIN sign in. Browsers cap cookies at 400 days, so each PIN sign in
-// starts the time again (renewDevice): a tablet in use never has to be set up twice.
+// It lets the device use the quick name + PIN sign in.
+// Every tablet is also on a list (settings 'yard-tablets'), so a Super user can unregister a lost one from any
+// computer: its PINs stop working and anyone signed in on it is signed out within a few seconds.
+// Browsers cap cookies at 400 days, so each PIN sign in starts the time again (renewDevice).
 const DEVICE = 'yard_device';
 const DEVICE_DAYS = 395;
+const TABLETS = 'yard-tablets';
+export type Tablet = { id: string; name: string; by: string; at: string; seen?: string; seenBy?: string };
+type Tablets = { list: Tablet[]; legacyOff?: boolean };
 
-export async function registerDevice(by: string) {
-  const token = await new SignJWT({ typ: 'device', by }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime(`${DEVICE_DAYS}d`).sign(secret());
+// Read at most every 10 seconds per server, since every request from a tablet checks it.
+let cached: { at: number; v: Tablets } | null = null;
+export async function tablets(fresh = false): Promise<Tablets> {
+  if (!fresh && cached && Date.now() - cached.at < 10_000) return cached.v;
+  const v = (await getStore().getSetting<Tablets>(TABLETS)) ?? { list: [] };
+  if (!Array.isArray(v.list)) v.list = [];
+  cached = { at: Date.now(), v };
+  return v;
+}
+async function saveTablets(v: Tablets) {
+  await getStore().setSetting(TABLETS, v);
+  cached = { at: Date.now(), v };
+}
+async function tabletKnown(id: string) {
+  return (await tablets()).list.some((t) => t.id === id);
+}
+
+function kindOf(ua: string) {
+  if (/iPad|Macintosh.*Mobile/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) return 'Android tablet';
+  if (/Windows/i.test(ua)) return 'Windows';
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  return 'Tablet';
+}
+
+async function issueDevice(id: string, by: string) {
+  const token = await new SignJWT({ typ: 'device', by, id }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime(`${DEVICE_DAYS}d`).sign(secret());
   (await cookies()).set(DEVICE, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: DEVICE_DAYS * 86400 });
 }
 
-export async function isRegisteredDevice(): Promise<boolean> {
+async function addTablet(by: string, ua: string, note = '') {
+  const v = await tablets(true);
+  const id = crypto.randomUUID();
+  const n = v.list.reduce((m, t) => Math.max(m, Number(/^Tablet (\d+)/.exec(t.name)?.[1]) || 0), 0) + 1;
+  v.list = [...v.list, { id, name: `Tablet ${n} · ${kindOf(ua)}${note}`, by, at: new Date().toISOString() }];
+  await saveTablets(v);
+  return id;
+}
+
+export async function registerDevice(by: string, ua = '') {
+  const old = await currentDevice();
+  if (old) return old; // already registered
+  await issueDevice(await addTablet(by, ua), by);
+}
+
+// This device's tablet id, or null if it isn't a registered tablet (or was unregistered).
+export async function currentDevice(): Promise<string | null> {
   const token = (await cookies()).get(DEVICE)?.value;
-  if (!token) return false;
+  if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret());
-    return payload.typ === 'device';
+    if (payload.typ !== 'device') return null;
+    if (typeof payload.id === 'string') return (await tabletKnown(payload.id)) ? payload.id : null;
+    // Registered before the tablet list existed: still fine until a Super user unregisters "all tablets".
+    // Put it on the list now, so it can be unregistered on its own from here on.
+    if ((await tablets()).legacyOff) return null;
+    const id = await addTablet(String(payload.by ?? ''), '', ' (set up before the tablet list)');
+    await issueDevice(id, String(payload.by ?? ''));
+    return id;
   } catch {
-    return false;
+    return null;
   }
 }
 
+export async function isRegisteredDevice(): Promise<boolean> {
+  return !!(await currentDevice());
+}
+
+// Note who last signed in on a tablet, so a lost one is easy to spot on the list.
+export async function tabletUsed(id: string, who: string) {
+  const v = await tablets(true);
+  const t = v.list.find((x) => x.id === id);
+  if (!t) return;
+  t.seen = new Date().toISOString();
+  t.seenBy = who;
+  await saveTablets(v);
+}
+
+// Unregister one tablet by id, or every tablet ('all'), including any set up before the list existed.
+export async function unregisterTablet(id: string | 'all') {
+  const v = await tablets(true);
+  if (id === 'all') await saveTablets({ list: [], legacyOff: true });
+  else await saveTablets({ ...v, list: v.list.filter((t) => t.id !== id) });
+}
+
+// Start this tablet's 395 days again, keeping the same place on the tablet list.
 export async function renewDevice() {
-  const token = (await cookies()).get(DEVICE)?.value;
-  if (!token) return;
-  try {
-    const { payload } = await jwtVerify(token, secret());
-    if (payload.typ === 'device') await registerDevice(String(payload.by ?? ''));
-  } catch {}
+  const id = await currentDevice();
+  if (!id) return;
+  const t = (await tablets()).list.find((x) => x.id === id);
+  await issueDevice(id, t?.by ?? '');
 }
 
 export async function forgetDevice() {
+  const id = await currentDevice();
+  if (id) await unregisterTablet(id);
   (await cookies()).delete(DEVICE);
 }
 

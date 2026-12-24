@@ -40,7 +40,13 @@ body.ch-op main{padding-bottom:110px}
 #cht{bottom:64px}
 body.ch-on main{padding-bottom:76px}
 body.ch-on #reqb,body.ch-on #ncb{margin-bottom:52px}
-}`;
+}
+/* Supervisors on a computer: the button sits in the top bar beside their name, and the box drops down below it. */
+#chb.ch-top{position:relative;left:auto;right:auto;bottom:auto;order:2;flex:none;min-height:40px;padding:0 14px;border-radius:7px;border:1px solid #ffffff55;background:transparent;font-size:15px;gap:8px;box-shadow:none;white-space:nowrap}
+#chb.ch-top svg{width:18px;height:18px}#chb.ch-top:hover,#chb.ch-top[aria-expanded=true]{border-color:#66ccff;color:#66ccff}#chb.ch-top.new{background:${WARN};border-color:${WARN};color:#fff}
+#chp.ch-top,#cht.ch-top{left:auto;right:18px;bottom:auto;top:calc(var(--hdr,60px) + 8px);z-index:51}
+#chp.ch-top{height:min(560px,calc(100vh - var(--hdr,60px) - 26px))}
+@media(max-width:1200px){#chb.ch-top>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}`;
   document.head.appendChild(css);
 
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -57,6 +63,18 @@ body.ch-on #reqb,body.ch-on #ncb{margin-bottom:52px}
   const form = el('form', { id: 'chf' }, box, el('button', { type: 'submit', textContent: 'Send' }));
   const panel = el('section', { id: 'chp', hidden: true, ariaLabel: 'Chat' }, el('div', { className: 'chh' }, back, el('div', {}, title, sub), shut), list, warn, form);
   document.body.append(btn, toast, panel);
+
+  // Where the button goes. The top bar has no room on a phone or a narrow window, so there it stays at the bottom.
+  const wide = matchMedia('(min-width:1001px) and (min-height:481px)');
+  const aside = document.querySelector('aside');
+  const inBar = () => C.side === 'sup' && wide.matches && !!aside;
+  function place() {
+    const bar = inBar(), home = bar ? aside : document.body;
+    if (btn.parentNode !== home) { if (bar) aside.insertBefore(btn, document.getElementById('mebox')); else document.body.append(btn); }
+    for (const e of [btn, toast, panel]) e.classList.toggle('ch-top', bar);
+    fit();
+  }
+  wide.addEventListener('change', () => draw());
 
   const time = (t) => new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
   const day = (t) => { const d = new Date(t).toDateString(); return d === new Date().toDateString() ? 'Today' : new Date(t).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); };
@@ -91,12 +109,14 @@ body.ch-on #reqb,body.ch-on #ncb{margin-bottom:52px}
     const isOp = C.side === 'op';
     // Supervisors already have "requests to approve" and "to sign off" buttons on the right.
     for (const e of [btn, toast, panel]) { e.classList.toggle('ch-r', isOp); e.classList.toggle('ch-l', !isOp); }
+    place();
     document.body.classList.toggle('ch-op', isOp);
     document.body.classList.add('ch-on');
     const n = ops().reduce((t, o) => t + unread(o), 0);
-    btn.hidden = C.open; panel.hidden = !C.open;
+    btn.hidden = C.open && !inBar(); panel.hidden = !C.open;
+    btn.setAttribute('aria-expanded', C.open);
     btn.classList.toggle('new', n > 0);
-    btn.replaceChildren(svg('M4 5h16v11H9l-5 4z'), isOp ? 'Chat to supervisor' : 'Forklift chat', ...(n ? [el('i', { textContent: n, ariaLabel: n + ' new' })] : []));
+    btn.replaceChildren(svg('M4 5h16v11H9l-5 4z'), el('span', { textContent: isOp ? 'Chat to supervisor' : 'Forklift chat' }), ...(n ? [el('i', { textContent: n, ariaLabel: n + ' new' })] : []));
     if (C.open || !n) toast.hidden = true;
     if (!C.open) return;
 
@@ -233,7 +253,7 @@ body.ch-on #reqb,body.ch-on #ncb{margin-bottom:52px}
     C.open = true; C.op = C.side === 'sup' ? op || null : null;
     fit(); draw(); bottom(); markRead(); tick();
   }
-  btn.onclick = () => { const w = C.side === 'sup' ? ops().filter(unread) : []; open(w.length === 1 ? w[0] : null); };
+  btn.onclick = () => { if (C.open) { C.open = false; draw(); return; } const w = C.side === 'sup' ? ops().filter(unread) : []; open(w.length === 1 ? w[0] : null); };
   shut.onclick = () => { C.open = false; draw(); };
   back.onclick = () => { C.op = null; box.value = ''; draw(); bottom(); };
   form.onsubmit = (e) => {
@@ -249,6 +269,7 @@ body.ch-on #reqb,body.ch-on #ncb{margin-bottom:52px}
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); form.requestSubmit(); } });
   // Keep the box above the tablet's on-screen keyboard.
   function fit() {
+    if (inBar()) { panel.style.bottom = ''; return; }
     const v = window.visualViewport; if (!v) return;
     panel.style.setProperty('--chh', v.height + 'px');
     panel.style.bottom = Math.max(0, innerHeight - v.height - v.offsetTop) + 18 + 'px';
