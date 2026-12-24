@@ -283,10 +283,23 @@ export function driverVisible(a: Doc) {
 // A driver looking for their booking: an exact booking number, rego or PO / reference.
 // Phones only ever get the bookings they search for this way (or already have open), never the whole list.
 const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// A PO / reference can hold more than one number ("13791598 24-12", "PO 13791598 / 13791602"): each part of 4 or
+// more characters counts on its own, with or without a "PO" in front. Still whole-number matches only.
+const noPO = (v: string) => v.replace(/^PO(?=\d)/, '');
+function refKeys(v: unknown) {
+  const s = String(v ?? '').toUpperCase();
+  const k = new Set<string>([norm(s), noPO(norm(s))]);
+  for (const t of s.split(/[^A-Z0-9]+/)) if (t.length >= 4) { k.add(t); k.add(noPO(t)); }
+  k.delete('');
+  return k;
+}
 export function driverMatch(a: Doc, q: string) {
   const n = norm(q);
   if (n.length < 3) return false;
-  return String(a.no ?? '') === n || norm(a.rego) === n || norm(a.ref) === n || norm(a.trailer) === n;
+  if (String(a.no ?? '') === n || norm(a.rego) === n || norm(a.trailer) === n) return true;
+  const m = noPO(n);
+  const ref = refKeys(a.ref), job = refKeys(a.jobref);
+  return ref.has(n) || ref.has(m) || job.has(n) || job.has(m);
 }
 
 // ---- Archive ----
@@ -388,11 +401,13 @@ function mergeDriverDecl(cur: unknown, sent: Record<string, unknown>) {
   if (a) out.a = clean(a, 120);
   if (b) out.b = clean(b, 10);
   if (typeof sent.at === 'number' && Number.isFinite(sent.at)) out.at = sent.at;
+  // Section C declared Yes up front on arrival (0 once the driver comes back and answers it themselves).
+  if (typeof sent.pre === 'number' && Number.isFinite(sent.pre)) out.pre = sent.pre;
   if (c) out.c = clean(c, 10);
   if (d) {
     const had = (out.d as Record<string, unknown> | undefined)?.sig;
     const sig = typeof d.sig === 'string' && d.sig.startsWith('data:image/') && d.sig.length < 400000 ? d.sig : typeof had === 'string' ? had : undefined;
-    out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
+    out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) && d.dep >= 0 ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
   }
   return out;
 }
