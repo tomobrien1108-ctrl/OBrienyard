@@ -374,6 +374,17 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     next.pod = { ...had, ...rest, ...(newSig ? { sig: newSig } : {}) };
   }
   if (sent.decl && typeof sent.decl === 'object') next.decl = mergeDriverDecl(cur.decl, sent.decl as Record<string, unknown>);
+  // The regos the driver gave on the declaration fill in the booking's own Truck rego, Trailer and Truck type when the office left them blank.
+  if (next.decl && typeof next.decl === 'object') {
+    const A = ((next.decl as Record<string, unknown>).a ?? {}) as Record<string, unknown>;
+    const blank = (k: string) => !String(next[k] ?? '').trim();
+    for (const k of ['rego', 'trailer', 'trailer2'] as const) {
+      const v = str(A[k], 20);
+      if (v && blank(k)) next[k] = v.toUpperCase();
+    }
+    const tt = A.combo === 'B Double' ? 'B-double' : A.combo === 'Single' ? 'Single' : '';
+    if (tt && blank('ttype')) next.ttype = tt;
+  }
   // History: keep the office's list and add what the phone appended (at most a few lines a save).
   const had = Array.isArray(cur.history) ? cur.history : [];
   const got = Array.isArray(sent.history) ? sent.history : [];

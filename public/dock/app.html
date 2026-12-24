@@ -274,6 +274,21 @@ html.light .stats b{font-size:15px;background:#e5eef5;border-radius:999px;min-wi
 .ob-kiosk .ck{font-size:18px}.ob-kiosk .ck input{width:28px;height:28px}
 .ob-kiosk canvas.sig{height:220px}
 .ob-kiosk .dq{font-size:19px}.ob-kiosk .dq .seg .btn{min-width:96px;min-height:58px;font-size:19px}
+
+/* driver declaration: bigger text, and anything still to fill in stands out (amber) until it's done */
+.dclf{--need:#f5a300}
+.dclf .note{font-size:16px}.dclf label{font-size:16px;color:var(--ink)}.dclf .kv small{font-size:15px;color:var(--ink)}.dclf .kv span{font-size:17px}
+.dclf .dq{font-size:17px}.dclf .dq>b{color:var(--ink)}.dclf .dsec{font-size:17px;color:var(--ink)}.dclf .bar h3{font-size:18px}
+.dclf .chips .btn{font-size:16px;min-height:48px;padding:0 16px}.dclf [data-a=dcpre]{font-size:17px}
+.ob-kiosk .dclf .note{font-size:19px}.ob-kiosk .dclf label{font-size:19px}.ob-kiosk .dclf .kv small{font-size:18px;color:var(--ink)}.ob-kiosk .dclf .kv span{font-size:20px}
+.ob-kiosk .dclf .dq{font-size:21px}.ob-kiosk .dclf .dsec{font-size:20px}.ob-kiosk .dclf .bar h3{font-size:22px}
+.ob-kiosk .dclf .chips .btn{font-size:19px;min-height:58px;padding:0 20px}.ob-kiosk .dclf [data-a=dcpre]{font-size:20px}
+.dclf input.need{border:2px solid var(--need);background:color-mix(in srgb,var(--need) 14%,transparent)}
+.dclf .dq.need{background:color-mix(in srgb,var(--need) 14%,transparent);border-left:5px solid var(--need);border-radius:8px;padding-left:8px}
+.dclf .dq.need .seg{border-color:var(--need)}
+.dclf .needbox{background:color-mix(in srgb,var(--need) 14%,transparent);border-left:5px solid var(--need);border-radius:8px;padding:10px}
+.dclf .btn.need[data-a=dcpre]{border:2px solid var(--need);background:color-mix(in srgb,var(--need) 14%,transparent)}
+.dclf canvas.sig.need{border:3px dashed var(--need)}
 </style>
 </head>
 <body>
@@ -870,36 +885,36 @@ function vDriver(){const dv=S.dv;const j=appt(dv.id);let body='';const back=`<bu
   ${!st.arrived?kv('Carrier',esc(j.carrier))+kv('Arrival slot',esc(j.date===today()?'Today':dmy(j.date))+' '+esc(j.start)+' - '+esc(endT(j)))+kv('Bay',esc(d?d.name:'To be confirmed'))+kv('Task',esc(j.task)+' · '+esc(j.pallets||0)+' pallets')+kv('PO / reference',esc(j.ref||'-'))+kv('Rego',esc(j.rego||'-'))+(j.notes?kv('Notes',esc(j.notes)):'')
   :`<ol class="steps">${steps.map((s,i)=>`<li class="${st[s[0]]?'d':i===ni?'c':''}"><i>${st[s[0]]?'✓':i+1}</i><span>${esc(s[1])}${i===ni?'<br><small class="note">Next</small>':''}</span><small class="num">${st[s[0]]?hm(st[s[0]]):''}</small></li>`).join('')}</ol>`}
   ${j.issue?`<p class="err">Note from the dock: ${esc(j.issue)}</p>`:''}<div class="ph-grow"></div>${act}`}
- return`<div class="phone">${body}</div><p class="note" style="text-align:center;margin-top:12px">This is what drivers see on their phone. They open <b>${esc(location.origin)}/checkin</b>: put that link on a QR code at the gate and send it to carriers. For the tablet in the check-in office, open <b>${esc(location.origin)}/checkin/tablet</b>: it forgets each driver once they're done.</p>`}
+ return`<div class="phone${dv.screen==='dec1'||dv.screen==='dec2'?' dclf':''}">${body}</div><p class="note" style="text-align:center;margin-top:12px">This is what drivers see on their phone. They open <b>${esc(location.origin)}/checkin</b>: put that link on a QR code at the gate and send it to carriers. For the tablet in the check-in office, open <b>${esc(location.origin)}/checkin/tablet</b>: it forgets each driver once they're done.</p>`}
 // Same rule as the server (lib/dock.ts driverMatch): exact booking number, rego or trailer, or one whole number in the PO / transport job.
 function dvMatch(b,q){const N=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,''),P=v=>v.replace(/^PO(?=\d)/,'');const n=N(q),m=P(n);if(n.length<3)return false;if(String(b.no)===n||N(b.rego)===n||N(b.trailer)===n)return true;
  const K=v=>{const s=String(v??'').toUpperCase();const k=new Set([N(s),P(N(s))]);s.split(/[^A-Z0-9]+/).forEach(t=>{if(t.length>=4){k.add(t);k.add(P(t))}});k.delete('');return k};const r=K(b.ref),jb=K(b.jobref);return r.has(n)||r.has(m)||jb.has(n)||jb.has(m)}
 function dvReset(){S.dv={id:null,screen:'find',q:'',lic:'',licq:''};try{sessionStorage.removeItem(DVS)}catch(e){}S.sig=null;S.pn=null;Object.keys(S.sigs).filter(k=>k.startsWith('dv')).forEach(k=>delete S.sigs[k]);keep();render();scrollTo(0,0)}
 function vDecl(j,me,two){const dv=S.dv;if(me&&!me.ind&&window.obDriver&&dv.indq!==me.lic){dv.indq=me.lic;const l=me.lic;setTimeout(()=>window.obDriver(l).then(x=>{if(x&&x.ind&&dv.dc&&!dv.dc.induction){dv.dc.induction=x.ind;render()}}),1500)}let f=dv.dc;if(!f||f.id!==j.id||f.two!==two){const A=(j.decl&&j.decl.a)||{};f=dv.dc={id:j.id,two,name:A.name||(me&&me.name)||j.driver||'',company:A.company||j.carrier||(me&&me.carrier)||'',induction:A.induction||(me&&me.ind)||'',rego:A.rego||j.rego||'',trailer:A.trailer||j.trailer||'',trailer2:A.trailer2||j.trailer2||'',pallets:A.pallets!=null&&A.pallets!==''?A.pallets:(j.pallets??''),ship:A.ship||j.ref||'',combo:A.combo||'',pre:!!(j.decl&&j.decl.pre),b:{...((j.decl&&j.decl.b)||{})},c:{...((j.decl&&j.decl.c)||{})}}}
  const yn=(set,n,opts)=>`<div class="seg">${opts.map(v=>`<button type="button" class="btn ${f[set][n]===v?'on':''}" data-dq="${set}${n}" data-dqv="${v}">${v}</button>`).join('')}</div>`;
- const q=(set,n,t,opts)=>`<div class="dq ${f[set][n]==='No'?'no':''}"><b>${n}</b><span>${esc(t)}</span>${yn(set,n,opts)}</div>`;
- const inp=(k,lab,x='')=>`<label>${lab}<input data-dcf="${k}" value="${esc(f[k]??'')}" ${x} autocomplete="off"></label>`;
+ const q=(set,n,t,opts)=>`<div class="dq ${f[set][n]==='No'?'no':f[set][n]?'':'need'}"><b>${n}</b><span>${esc(t)}</span>${yn(set,n,opts)}</div>`;
+ const REQ=['name','company','rego','trailer','trailer2'];const inp=(k,lab,x='')=>{const rq=REQ.includes(k);return`<label>${lab}<input data-dcf="${k}" value="${esc(f[k]??'')}" ${x} ${rq?'data-req="1"':''} class="${rq&&!String(f[k]??'').trim()?'need':''}" autocomplete="off"></label>`};
  const head=`<div class="ph"><button class="btn ghost sm" data-ds="prog" aria-label="Back">←</button><h3>Driver declaration<br><span class="note">Booking #${esc(j.no)}</span></h3><span style="width:40px"></span></div>`;
  if(!two)return head+`<p class="note" style="margin:0">Fill this in on arrival. If you answer No to any question, tell the office.</p>
   <h3 class="dsec">Section A: your details</h3><div class="kv"><small>Date</small><span>${esc(longD(today()))}</span></div><div class="kv"><small>Timeslot at site</small><span>${esc(j.start||'Not set')}</span></div><div class="kv"><small>Driver inducted</small><span>${me?'Yes · '+esc(dmy(ymd(new Date(me.inducted)))):'No'}</span></div>
   ${inp('name','Driver’s full name')}${inp('company','Transport company')}${me&&me.ind?`<div class="kv"><small>Induction number</small><span>${esc(me.ind)}</span></div>`:inp('induction','Induction number (if you have one)')}${inp('rego','Truck rego','style="text-transform:uppercase"')}
-  <div><span class="note">Combination type</span><div class="chips" style="margin-top:6px">${COMBO.map(c=>`<button type="button" class="btn ${f.combo===c?'on':''}" data-dcombo="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
+  <div class="${f.combo?'':'needbox'}"><span class="note">Combination type</span><div class="chips" style="margin-top:6px">${COMBO.map(c=>`<button type="button" class="btn ${f.combo===c?'on':''}" data-dcombo="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
   ${trailersOf(f.combo)===2?`<div class="row2">${inp('trailer','Lead trailer rego','style="text-transform:uppercase"')}${inp('trailer2','Rear trailer rego','style="text-transform:uppercase"')}</div>`:trailersOf(f.combo)===1?inp('trailer','Trailer rego','style="text-transform:uppercase"'):f.combo?'<p class="note" style="margin:0">No trailer on a '+esc(f.combo)+'.</p>':''}
   <div class="row2">${inp('pallets','Pallet quantity','inputmode="numeric"')}${inp('ship','Shipment / load / container / inbound no.')}</div>
   <h3 class="dsec">Section B: fitness for duty</h3>${DQB.map(([n,t])=>q('b',n,t,['Yes','No'])).join('')}
   <h3 class="dsec">Section C: after ${esc(verb(j).toLowerCase())}</h3>
-  <button type="button" class="btn ${f.pre?'on':''}" data-a="dcpre" aria-pressed="${!!f.pre}" style="display:flex;gap:12px;align-items:flex-start;text-align:left;white-space:normal;padding:14px;min-height:0"><span style="font-size:26px;line-height:1">${f.pre?'☑':'☐'}</span><span>I declare that the answer to questions 8, 9 and 10 below will be <b>Yes</b> once ${esc(verb(j).toLowerCase())} is done. If any of them is not right, I <b>must</b> come back to the check-in tablet and change my answer before I leave site.</span></button>
+  <button type="button" class="btn ${f.pre?'on':'need'}" data-a="dcpre" aria-pressed="${!!f.pre}" style="display:flex;gap:12px;align-items:flex-start;text-align:left;white-space:normal;padding:14px;min-height:0"><span style="font-size:26px;line-height:1">${f.pre?'☑':'☐'}</span><span>I declare that the answer to questions 8, 9 and 10 below will be <b>Yes</b> once ${esc(verb(j).toLowerCase())} is done. If any of them is not right, I <b>must</b> come back to the check-in tablet and change my answer before I leave site.</span></button>
   ${DQC.map(([n,t])=>`<div class="dq"><b>${n}</b><span>${esc(t)}</span></div>`).join('')}
   <h3 class="dsec">Section D: sign</h3>
   <p class="note" style="margin:0">Once signed, you (as the representative of your organisation) accept responsibility that all load, pallet details and security tagging requirements meet the customer’s requirements.</p>
-  <div class="bar" style="margin:0"><h3>Driver’s signature</h3><button class="btn sm ghost" data-a="dvsigclr">Clear</button></div><canvas class="sig" id="dvsig"></canvas>
+  <div class="bar" style="margin:0"><h3>Driver’s signature</h3><button class="btn sm ghost" data-a="dvsigclr">Clear</button></div><canvas class="sig${S.sigs['dv'+j.id]?'':' need'}" id="dvsig"></canvas>
   <p class="err" id="dverr"></p><div class="ph-grow"></div><button class="btn o big" data-a="dec1">${(j.steps||{}).arrived?'Save declaration':'Submit and check in'}</button>`;
  if(j.decl&&j.decl.pre&&!Object.keys(f.c).length)f.c={...(j.decl.c||{})};
  return head+`<p class="note" style="margin:0">${j.decl&&j.decl.pre?'Change the answer that is not right, sign again and tell the office.':'Fill this in after '+esc(verb(j).toLowerCase())+', before you leave. If you answer No to any question, tell the office.'}</p>
   <h3 class="dsec">Section C: after ${esc(verb(j).toLowerCase())}</h3>${DQC.map(([n,t,e])=>q('c',n,t,e?['Yes','No','Empty']:['Yes','No'])).join('')}
   <h3 class="dsec">Section D: sign and depart</h3><div class="kv"><small>Time of departure</small><span>${esc(hm(tnow()))} (saved when you submit)</span></div>${inp('name','Driver’s full name')}
   <p class="note" style="margin:0">Once signed, you (as the representative of your organisation) accept responsibility that all load, pallet details and security tagging requirements meet the customer’s requirements.</p>
-  <div class="bar" style="margin:0"><h3>Driver’s signature</h3><button class="btn sm ghost" data-a="dvsigclr">Clear</button></div><canvas class="sig" id="dvsig"></canvas>
+  <div class="bar" style="margin:0"><h3>Driver’s signature</h3><button class="btn sm ghost" data-a="dvsigclr">Clear</button></div><canvas class="sig${S.sigs['dv'+j.id]?'':' need'}" id="dvsig"></canvas>
   <p class="err" id="dverr"></p><div class="ph-grow"></div><button class="btn o big" data-a="dec2">Submit declaration</button>`}
 function declPanel(j){const dc=j.decl;if(!dc||!(dc.at||dc.d))return'';const A=dc.a||{};const no=declNo(dc);
  const ans=(n,t,v)=>`<div class="dr"><span>${n}. ${esc(t)}</span><b class="${v==='No'?'no':''}">${esc(v||'-')}</b></div>`;
@@ -1708,7 +1723,7 @@ function render0(){if(S.mode==='loading')return;const r0=route();
  $('#main').innerHTML=views[r]();fleetDL();roLock();reqCheck();ncCheck();document.querySelectorAll('aside a,#setmenu a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)+(r==='docks'&&curSec()?'/'+curSec()[0]:'')));{const sb=$('#setbtn');if(sb)sb.classList.toggle('on',bk(r)==='docks'||bk(r)==='dash')}
  if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=opNm(dock(jj.door))||'Not set'}}}
  if(r==='recur'){const f=$('#rf');if(f){f.onsubmit=e=>e.preventDefault();f.oninput=f.onchange=()=>readRec();if(!canApprove())f.querySelectorAll('input,select,textarea,[data-rday]').forEach(x=>x.disabled=true)}}
- if(r==='driver'&&S.dv.screen==='pod')sigPad();if(r==='driver'&&(S.dv.screen==='dec2'||S.dv.screen==='dec1'))sigSetup('dvsig','dv'+S.dv.id);if(r==='booking'&&S.edit&&$('#decsig'))sigSetup('decsig','dec'+S.edit.id);
+ if(r==='driver'&&S.dv.screen==='pod')sigPad();if(r==='driver'&&(S.dv.screen==='dec2'||S.dv.screen==='dec1')){sigSetup('dvsig','dv'+S.dv.id);const c=$('#dvsig');if(c)c.addEventListener('pointerup',()=>c.classList.remove('need'))}if(r==='booking'&&S.edit&&$('#decsig'))sigSetup('decsig','dec'+S.edit.id);
  if(r==='forklift'&&S.fk.job){const j=appt(S.fk.job);sigSetup('fksig','fk'+S.fk.job,j&&j.fk&&j.fk.sig);sigSetup('tcop','tcop'+S.fk.job);sigSetup('tcsup','tcsup'+S.fk.job)}
  if(fid&&fid!=='me'&&$('#'+fid)){const el=$('#'+fid);el.focus();try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}
 addEventListener('hashchange',render);
@@ -1779,7 +1794,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  else if(d.dq&&S.dv.dc){const set=d.dq[0],n=d.dq.slice(1);S.dv.dc[set][n]=d.dqv;render()}
  else if(d.dcombo&&S.dv.dc){S.dv.dc.combo=d.dcombo;render()}
  else if(d.a==='dcpre'&&S.dv.dc){S.dv.dc.pre=!S.dv.dc.pre;render()}
- else if(d.a==='dvsigclr'){const c=$('#dvsig');if(c)c.getContext('2d').clearRect(0,0,c.width,c.height);delete S.sigs['dv'+S.dv.id]}
+ else if(d.a==='dvsigclr'){const c=$('#dvsig');if(c){c.getContext('2d').clearRect(0,0,c.width,c.height);c.classList.add('need')}delete S.sigs['dv'+S.dv.id]}
  else if(d.a==='dec1'){const j=appt(S.dv.id);if(!j)return;const me=drvBy(S.dv.lic);const f=S.dv.dc;const er=$('#dverr');const T=v=>String(v??'').trim();
   if(!T(f.name)){er.textContent='Enter your full name.';return}if(!T(f.company)){er.textContent='Enter your transport company.';return}if(!T(f.rego)){er.textContent='Enter your truck rego.';return}if(!f.combo){er.textContent='Pick the combination type.';return}
   {const nt=trailersOf(f.combo);if(nt>=1&&!T(f.trailer)){er.textContent=nt===2?'Enter both trailer regos (lead and rear).':'Enter the trailer rego.';return}if(nt===2&&!T(f.trailer2)){er.textContent='Enter both trailer regos (lead and rear).';return}}
@@ -1790,7 +1805,8 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
   const a={date:today(),arrive:st.arrived||t,name:T(f.name),inducted:me?'Yes':'No',company:T(f.company),induction:(me&&me.ind)||T(f.induction),rego:T(f.rego).toUpperCase(),trailer:trailersOf(f.combo)?T(f.trailer).toUpperCase():'',trailer2:trailersOf(f.combo)===2?T(f.trailer2).toUpperCase():'',slot:j.start||'',combo:f.combo,pallets:T(f.pallets),ship:T(f.ship)};
   const decl={...(j.decl||{}),a,b:{...f.b},at:t,...(keepD?{}:{c:Object.fromEntries(DQC.map(([n])=>[n,'Yes'])),pre:t,d:{dep:0,name:a.name,sig}})};const nm=me?me.name:a.name;
   const what=(st.arrived?'Driver declaration A and B filled in':'Driver '+nm+(me?' (licence '+me.lic+')':'')+' checked in at gate, declaration filled in')+(no.length?'. Answered No to question '+no.join(', '):'')+(keepD?'':'. Declared C (after '+verb(j).toLowerCase()+') all Yes and signed');
-  await upd(j,{decl,steps:st.arrived?st:{...st,arrived:t},delayed:false,...(me?{lic:me.lic,driver:j.driver||me.name,phone:j.phone||me.phone}:{driver:j.driver||a.name})},what,nm);S.dv.dc=null;delete S.sigs['dv'+j.id];S.dv.screen='prog';render();scrollTo(0,0)}
+  const fill={};['rego','trailer','trailer2'].forEach(k=>{if(a[k]&&!String(j[k]??'').trim())fill[k]=a[k]});{const tt=a.combo==='B Double'?'B-double':a.combo==='Single'?'Single':'';if(tt&&!String(j.ttype??'').trim())fill.ttype=tt}
+  await upd(j,{decl,steps:st.arrived?st:{...st,arrived:t},delayed:false,...fill,...(me?{lic:me.lic,driver:j.driver||me.name,phone:j.phone||me.phone}:{driver:j.driver||a.name})},what,nm);S.dv.dc=null;delete S.sigs['dv'+j.id];S.dv.screen='prog';render();scrollTo(0,0)}
  else if(d.a==='dec2'){const j=appt(S.dv.id);if(!j)return;const f=S.dv.dc;const er=$('#dverr');const nm=String(f.name||'').trim();const sig=S.sigs['dv'+j.id];
   const miss=DQC.filter(([n])=>!f.c[n]).map(([n])=>n);if(miss.length){er.textContent='Answer question '+miss.join(', ')+'.';return}if(!nm){er.textContent='Enter your full name.';return}if(!sig){er.textContent='Sign in the box first.';return}
   const no=DQC.filter(([n])=>f.c[n]==='No').map(([n])=>n);const wasPre=!!(j.decl&&j.decl.pre);const decl={...(j.decl||{}),c:{...f.c},d:{dep:tnow(),name:nm,sig},pre:0};
@@ -1847,7 +1863,7 @@ document.addEventListener('change',async e=>{const t=e.target;if(t.id==='hfrom'|
    const p=j.pod||{};await put('appts',{...j,pod:{...p,photos:[...(p.photos||[]),{url,t:tnow()}]},history:hist(j,'Photo added',j.driver||'Driver')})}catch(err){n.textContent='Photo did not upload: '+(err.message||err)}}
  else if(t.id==='docf'&&t.files[0]){const f=t.files[0];try{const r=await assets.upload(f);const j=S.edit;j.docs=[...(j.docs||[]),{name:f.name,url:r.url,t:tnow()}];if(!j.isNew){const cur=appt(j.id);if(cur)await put('appts',{...cur,docs:j.docs,history:hist(cur,'Document attached: '+f.name)})}render()}catch(err){$('#fw').textContent=err.message||'Upload failed'}}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pinin'){const b=document.querySelector('[data-a="signin"]');if(b)b.click()}if(e.key==='Enter'&&e.target.id==='fkpin'){const b=document.querySelector('[data-a="opin"]');if(b)b.click()}});
-document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.dcf;if(k&&S.dv.dc)S.dv.dc[k]=e.target.value});
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.dcf;if(k&&S.dv.dc){S.dv.dc[k]=e.target.value;if(e.target.dataset.req)e.target.classList.toggle('need',!e.target.value.trim())}});
 document.addEventListener('input',e=>{const id=e.target.id;const ds0=e.target.dataset||{};if((ds0.tc||ds0.tcc)&&S.fk.job){const D=fd(S.fk.job);const T=D.tc||(D.tc={items:{},c:{},act:[]});if(ds0.tc)T[ds0.tc]=e.target.value;else T.c[ds0.tcc]=e.target.value;return}if(e.target.dataset&&e.target.dataset.fd&&S.fk.job){const D=fd(S.fk.job);D[e.target.dataset.fd]=e.target.type==='checkbox'?e.target.checked:e.target.value;return}if(id==='podname')S.pn={id:S.dv.id,v:e.target.value};else if(id==='q'){S.q=e.target.value;S.page=0;render()}else if(ds0.cf&&e.target.tagName!=='SELECT'){S.cf[ds0.cf]=e.target.value;S.page=0;render()}else if(id==='tq'){S.tq=e.target.value;render()}else if(id==='rq'){S.rq=e.target.value;render()}else if(id==='dvq'){S.dv.q=e.target.value;render()}else if(id==='dvlic'){S.dv.licq=e.target.value}else if(ds0.dvf){(S.dv.f||(S.dv.f={ok:{}}))[ds0.dvf]=e.target.value}else if(ds0.dvr){(S.dv.f||(S.dv.f={ok:{}})).ok[ds0.dvr]=e.target.checked}});
 $('#dlg').addEventListener('close',()=>setTimeout(render,0));
 setInterval(()=>{const r=route();if(['timeline','forklift','bookings'].includes(r)&&!$('#dlg').open&&!(document.activeElement&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))render()},60000);
