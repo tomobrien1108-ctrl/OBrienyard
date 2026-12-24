@@ -9,7 +9,8 @@ import crypto from 'node:crypto';
 const COOKIE = 'yard_session';
 const HOURS = 14; // one long shift
 
-function secret() {
+// Signs every cookie the server gives out (staff, tablets, drivers and TVs).
+export function sessionKey() {
   const s = sessionSecret();
   if (!s) {
     if (hasDatabase()) throw new Error('No session secret available');
@@ -25,7 +26,7 @@ export async function createSession(s: Session, dev?: string | null) {
     .setSubject(s.sub)
     .setIssuedAt()
     .setExpirationTime(`${HOURS}h`)
-    .sign(secret());
+    .sign(sessionKey());
   (await cookies()).set(COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: HOURS * 3600 });
 }
 
@@ -33,7 +34,7 @@ export async function getSession(): Promise<Session | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret());
+    const { payload } = await jwtVerify(token, sessionKey());
     if (payload.typ || !payload.sub) return null;
     if (typeof payload.dev === 'string' && !(await tabletKnown(payload.dev))) return null;
     return { sub: String(payload.sub), name: String(payload.name), canMove: payload.canMove === true, isAdmin: payload.isAdmin === true };
@@ -83,7 +84,7 @@ function kindOf(ua: string) {
 }
 
 async function issueDevice(id: string, by: string) {
-  const token = await new SignJWT({ typ: 'device', by, id }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime(`${DEVICE_DAYS}d`).sign(secret());
+  const token = await new SignJWT({ typ: 'device', by, id }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime(`${DEVICE_DAYS}d`).sign(sessionKey());
   (await cookies()).set(DEVICE, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: DEVICE_DAYS * 86400 });
 }
 
@@ -107,7 +108,7 @@ export async function currentDevice(): Promise<string | null> {
   const token = (await cookies()).get(DEVICE)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret());
+    const { payload } = await jwtVerify(token, sessionKey());
     if (payload.typ !== 'device') return null;
     if (typeof payload.id === 'string') return (await tabletKnown(payload.id)) ? payload.id : null;
     // Registered before the tablet list existed: still fine until a Super user unregisters "all tablets".
@@ -162,7 +163,7 @@ const DRIVER = 'driver_session';
 const DRIVER_DAYS = 30;
 
 export async function createDriverSession(id: string, name: string) {
-  const token = await new SignJWT({ typ: 'driver', name }).setProtectedHeader({ alg: 'HS256' }).setSubject(id).setIssuedAt().setExpirationTime(`${DRIVER_DAYS}d`).sign(secret());
+  const token = await new SignJWT({ typ: 'driver', name }).setProtectedHeader({ alg: 'HS256' }).setSubject(id).setIssuedAt().setExpirationTime(`${DRIVER_DAYS}d`).sign(sessionKey());
   (await cookies()).set(DRIVER, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: DRIVER_DAYS * 86400 });
 }
 
@@ -170,7 +171,7 @@ export async function getDriverSession(): Promise<{ id: string; name: string } |
   const token = (await cookies()).get(DRIVER)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret());
+    const { payload } = await jwtVerify(token, sessionKey());
     if (payload.typ !== 'driver' || !payload.sub) return null;
     return { id: String(payload.sub), name: String(payload.name) };
   } catch {
