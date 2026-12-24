@@ -439,7 +439,7 @@ const task=t=>`<span class="task t-${esc(String(t).replace('-',''))}"><i></i>${e
 /* Destination: only Load bookings have one. Suggestions are the places typed on other bookings. */
 const destOf=j=>j&&j.task==='Load'?String(j.dest||'').trim():'';
 const destIn=v=>`<label class="ld">Destination<input name="dest" list="destl" autocomplete="off" maxlength="200" value="${esc(v||'')}"></label><datalist id="destl">${[...new Set(S.appts.map(destOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
-/* Dispatch date: the day a load leaves the site. Only Load bookings have one. The booking's own date is the day it's loaded. */
+/* Dispatch date: the day a load is delivered. Only Load bookings have one. The booking's own date is the day it's loaded. */
 const dispOf=j=>j&&j.task==='Load'?String(j.dispatch||''):'';
 const titleIn=v=>`<label class="tko">What needs doing<input name="title" list="ttl" autocomplete="off" maxlength="200" placeholder="e.g. Clean the dock, stocktake" value="${esc(v||'')}"></label><datalist id="ttl">${[...new Set(S.appts.filter(isTask).map(j=>j.title).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
 const endT=j=>toT(toM(j.start)+Number(j.duration||60));
