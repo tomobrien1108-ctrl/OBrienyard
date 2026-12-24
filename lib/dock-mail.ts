@@ -383,9 +383,10 @@ async function markPickStarted(m: Mail, ps: PickStarted, today: string): Promise
   if (same.picked) return { result: `no change to booking ${same.no}, already picked`, booking, ref };
   if (same.status === 'In Progress') return { result: `no change to booking ${same.no}, already loading`, booking, ref };
   if (same.pickStarted) return { result: `no change to booking ${same.no}, pick already started`, booking, ref };
+  // The history gets the time it was read, like Pick Released and Picked, so emails read together stay in order.
   const t = Date.parse(m.receivedDateTime) || Date.now();
   const by = ps.by ? ` by ${ps.by}` : '';
-  await store.put('appts', same.id, { ...same, pickStarted: { t, by: ps.by }, history: [...((same.history as unknown[]) ?? []), { t, what: `Pick started${by} (.wms)`, by: WHO }] });
+  await store.put('appts', same.id, { ...same, pickStarted: { t, by: ps.by }, history: [...((same.history as unknown[]) ?? []), { t: Date.now(), what: `Pick started${by} (.wms)`, by: WHO }] });
   return { result: `booking ${same.no} marked pick started${by}`, booking, ref };
 }
 
