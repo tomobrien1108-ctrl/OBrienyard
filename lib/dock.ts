@@ -283,10 +283,23 @@ export function driverVisible(a: Doc) {
 // A driver looking for their booking: an exact booking number, rego or PO / reference.
 // Phones only ever get the bookings they search for this way (or already have open), never the whole list.
 const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// A PO / reference can hold more than one number ("13791598 24-12", "PO 13791598 / 13791602"): each part of 4 or
+// more characters counts on its own, with or without a "PO" in front. Still whole-number matches only.
+const noPO = (v: string) => v.replace(/^PO(?=\d)/, '');
+function refKeys(v: unknown) {
+  const s = String(v ?? '').toUpperCase();
+  const k = new Set<string>([norm(s), noPO(norm(s))]);
+  for (const t of s.split(/[^A-Z0-9]+/)) if (t.length >= 4) { k.add(t); k.add(noPO(t)); }
+  k.delete('');
+  return k;
+}
 export function driverMatch(a: Doc, q: string) {
   const n = norm(q);
   if (n.length < 3) return false;
-  return String(a.no ?? '') === n || norm(a.rego) === n || norm(a.ref) === n || norm(a.trailer) === n;
+  if (String(a.no ?? '') === n || norm(a.rego) === n || norm(a.trailer) === n) return true;
+  const m = noPO(n);
+  const ref = refKeys(a.ref), job = refKeys(a.jobref);
+  return ref.has(n) || ref.has(m) || job.has(n) || job.has(m);
 }
 
 // ---- Archive ----
@@ -348,7 +361,8 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
   for (const k of DRIVER_STEPS) if (typeof s[k] === 'number' && !steps[k]) steps[k] = s[k];
   next.steps = steps;
   if (typeof sent.delayed === 'boolean') next.delayed = sent.delayed;
-  if (typeof sent.status === 'string' && STATUSES.includes(sent.status)) next.status = sent.status;
+  // A request (a walk-in with no booking) stays a request until a supervisor approves it, whatever the driver does.
+  if (typeof sent.status === 'string' && STATUSES.includes(sent.status) && cur.status !== 'Requested') next.status = sent.status;
   for (const k of ['lic', 'driver', 'phone'] as const) {
     const v = str(sent[k]);
     if (v !== undefined) next[k] = v;
@@ -361,6 +375,20 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     next.pod = { ...had, ...rest, ...(newSig ? { sig: newSig } : {}) };
   }
   if (sent.decl && typeof sent.decl === 'object') next.decl = mergeDriverDecl(cur.decl, sent.decl as Record<string, unknown>);
+  // The regos the driver gave on the declaration fill in the booking's own Truck rego, Trailer and Truck type when the office left them blank.
+  if (next.decl && typeof next.decl === 'object') {
+    const A = ((next.decl as Record<string, unknown>).a ?? {}) as Record<string, unknown>;
+    const blank = (k: string) => !String(next[k] ?? '').trim();
+    for (const k of ['rego', 'trailer', 'trailer2'] as const) {
+      const v = str(A[k], 20);
+      if (v && blank(k)) next[k] = v.toUpperCase();
+    }
+    const tt = A.combo === 'B Double' ? 'B-double' : A.combo === 'Single' ? 'Single' : '';
+    if (tt && blank('ttype')) next.ttype = tt;
+    // The company the driver typed fills a blank carrier; the office then adds it to the carrier list or matches it (Carriers & customers).
+    const co = str(A.company, 80)?.trim();
+    if (co && blank('carrier')) { next.carrier = co; next.carrierBy = 'driver'; }
+  }
   // History: keep the office's list and add what the phone appended (at most a few lines a save).
   const had = Array.isArray(cur.history) ? cur.history : [];
   const got = Array.isArray(sent.history) ? sent.history : [];
@@ -388,11 +416,13 @@ function mergeDriverDecl(cur: unknown, sent: Record<string, unknown>) {
   if (a) out.a = clean(a, 120);
   if (b) out.b = clean(b, 10);
   if (typeof sent.at === 'number' && Number.isFinite(sent.at)) out.at = sent.at;
+  // Section C declared Yes up front on arrival (0 once the driver comes back and answers it themselves).
+  if (typeof sent.pre === 'number' && Number.isFinite(sent.pre)) out.pre = sent.pre;
   if (c) out.c = clean(c, 10);
   if (d) {
     const had = (out.d as Record<string, unknown> | undefined)?.sig;
     const sig = typeof d.sig === 'string' && d.sig.startsWith('data:image/') && d.sig.length < 400000 ? d.sig : typeof had === 'string' ? had : undefined;
-    out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
+    out.d = { dep: typeof d.dep === 'number' && Number.isFinite(d.dep) && d.dep >= 0 ? d.dep : Date.now(), name: str(d.name, 80) ?? '', ...(sig ? { sig } : {}) };
   }
   return out;
 }
