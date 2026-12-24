@@ -46,12 +46,13 @@ export type Parsed = {
   driver: string;
   door: string; // bay name as written in the email
   notes: string;
+  dispatch?: string; // yyyy-mm-dd, from the end of a .wms order number
   dest?: string; // from a pack manifest: where the load is going
   picked?: { pallets: number; items: string }; // from a pack manifest: the order has been picked
 };
 
 // Labels the warehouse system might use, in order of preference. Matched without case or punctuation.
-const LABELS: Record<Exclude<keyof Parsed, 'notes' | 'dest' | 'picked'>, string[]> = {
+const LABELS: Record<Exclude<keyof Parsed, 'notes' | 'dispatch' | 'dest' | 'picked'>, string[]> = {
   ref: ['booking reference', 'customer order', 'customer order no', 'order no', 'order number', 'pack job no', 'pack job number', 'pack job', 'job no', 'booking ref', 'booking no', 'booking number', 'pick no', 'pick number', 'pick ref', 'order no', 'order number', 'sales order', 'so number', 'so no', 'po number', 'po no', 'customer po', 'consignment', 'connote', 'reference', 'ref', 'order', 'po', 'booking id', 'job no', 'job number'],
   customer: ['customer name', 'customer', 'consignee', 'deliver to', 'ship to', 'client', 'account', 'supplier'],
   carrier: ['carrier name', 'carrier', 'transport company', 'transporter', 'haulier', 'trucking company', 'transport'],
@@ -285,7 +286,7 @@ export const sheetsToOrders = (bufs: Buffer[], today = todayISO()) =>
   bufs.flatMap((b) => {
     try {
       const m = wmsManifest(b);
-      return m.length ? m : wmsOrders(b, today);
+      return (m.length ? m : wmsOrders(b, today)).map((p) => ({ ...p, dispatch: dispatchOf(p.ref, p.date || today) }));
     } catch {
       return [];
     }
@@ -297,24 +298,38 @@ const idFor = (messageId: string) => 'm' + crypto.createHash('sha256').update(me
 const DONE = ['Completed', 'Cancelled', 'No-show'];
 const matchName = (list: unknown, v: string) => (Array.isArray(list) ? (list as string[]).find((x) => norm(String(x)) === norm(v)) : undefined) ?? v;
 
-// .wms order numbers carry the load's day on the end ("13791773 30-12"); the office usually types just the PO.
-// -> the numbers in it (5+ characters, "PO" in front ignored) and that day as MM-DD ('' if there isn't one).
+// .wms order numbers end with the dispatch date, the day the load is delivered ("13791773 30-12", "return 1 21-12-26").
+// The office often types just the PO.
+// -> the numbers in it (5+ characters, "PO" in front ignored) and that day as MM-DD ('' if there isn't one), with its year if given.
 function refParts(v: unknown) {
   let s = String(v ?? '').toUpperCase().trim();
   let day = '';
-  const m = s.match(/^(.*?)[\s_-]+(\d{1,2})[-/.](\d{1,2})(?:[-/.]\d{2,4})?$/);
+  let year = '';
+  const m = s.match(/^(.*?)[\s_-]+(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{4}|\d{2}))?$/);
   if (m && +m[2] >= 1 && +m[2] <= 31 && +m[3] >= 1 && +m[3] <= 12) {
     s = m[1];
     day = `${pad(+m[3])}-${pad(+m[2])}`;
+    if (m[4]) year = m[4].length === 2 ? '20' + m[4] : m[4];
   }
   const nums = [...new Set(s.split(/[^A-Z0-9]+/).map((t) => t.replace(/^PO(?=\d)/, '')).filter((t) => t.length >= 5 && /\d/.test(t)))].sort();
-  return { nums, day };
+  return { nums, day, year };
 }
 
-// The open booking a warehouse order belongs to. The same reference wins. Otherwise a Load the office made by hand
-// with the same PO, on the day in the order number. One PO can be several loads, so anything less certain
-// (another day, two possible bookings, only some of the numbers) isn't merged: it comes back in `maybe`.
-export function findBooking(appts: Doc[], ref: string): { same?: Doc; maybe: Doc[] } {
+// The dispatch date on the end of an order number. No year given: the one that puts it closest to `near`.
+export function dispatchOf(ref: string, near: string): string {
+  const { day, year } = refParts(ref);
+  if (!day) return '';
+  const real = (d: string) => { const t = Date.parse(d + 'T00:00:00Z'); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d; };
+  const y = +near.slice(0, 4);
+  const away = (d: string) => Math.abs(Date.parse(d) - Date.parse(near));
+  return (year ? [year] : [y - 1, y, y + 1]).map((n) => `${n}-${day}`).filter(real).sort((a, b) => away(a) - away(b))[0] ?? '';
+}
+
+// The open booking a warehouse order belongs to. The .wms order number it came from (or was matched to) wins, even if the
+// office has since shortened the PO, then the same reference. Otherwise a Load with the same PO that isn't another order's.
+// One PO can be several loads, so when it isn't clear which (another dispatch date, two that fit equally, only some of
+// the numbers) nothing is merged: they come back in `maybe`.
+export function findBooking(appts: Doc[], ref: string, dispatch = ''): { same?: Doc; maybe: Doc[] } {
   const n = norm(ref);
   if (!n) return { maybe: [] };
   const open = appts.filter((a) => !DONE.includes(String(a.status)));
@@ -322,14 +337,20 @@ export function findBooking(appts: Doc[], ref: string): { same?: Doc; maybe: Doc
   if (exact) return { same: exact, maybe: [] };
   const w = refParts(ref);
   const maybe = open.filter((a) => a.task === 'Load' && refParts(a.ref).nums.some((x) => w.nums.includes(x)));
-  const sure = maybe.filter((a) => {
-    if (a.wmsref || fromEmail(a)) return false; // already belongs to another warehouse order
-    const b = refParts(a.ref);
-    if (b.nums.join() !== w.nums.join()) return false;
-    const day = b.day || String(a.date ?? '').slice(5);
-    return !w.day || !day || day === w.day;
+  const day = (a: Doc) => refParts(a.wmsref).day || String(a.dispatch ?? '').slice(5) || refParts(a.ref).day;
+  const free = maybe.filter((a) => {
+    // Already another order's booking. The same order can come with its date in one email and without it in the other.
+    if (a.wmsref && (refParts(a.wmsref).nums.join() !== w.nums.join() || (!w.day && !refParts(a.wmsref).day))) return false;
+    if (refParts(a.ref).nums.join() !== w.nums.join()) return false;
+    if (w.day && day(a) && day(a) !== w.day) return false;
+    return !dispatch || !!day(a) || String(a.date ?? '') <= dispatch; // can't be loaded after it's delivered
   });
-  return sure.length === 1 ? { same: sure[0], maybe: [] } : { maybe };
+  // Several fit: the one with this dispatch date, else the one loading that day.
+  for (const fits of [free.filter((a) => !!w.day && day(a) === w.day), free.filter((a) => !!dispatch && a.date === dispatch), free]) {
+    if (fits.length === 1) return { same: fits[0], maybe: [] };
+    if (fits.length) break;
+  }
+  return { maybe };
 }
 const fromEmail = (a: Doc) => (a.source as { kind?: string } | undefined)?.kind === 'email';
 
@@ -362,10 +383,15 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
   const from = m.from?.emailAddress?.address ?? '';
 
   // Already booked (by the office, or the warehouse sent a change): update that booking instead.
-  const { same, maybe } = findBooking(appts, p.ref);
+  const { same, maybe } = findBooking(appts, p.ref, p.dispatch);
   const bay = p.door ? docks.find((d) => norm(String(d.name)) === norm(p.door) || norm(String(d.name)).replace(/^(bay|dock|door) /, '') === norm(p.door).replace(/^(bay|dock|door) /, '')) : undefined;
   const fill: Record<string, unknown> = {};
-  if (p.date) fill.date = p.date;
+  // The .wms Order Date is only the day the order was raised. When the order number gives the dispatch date, a new booking
+  // starts with that as its loading date too, and a booking that's already there keeps the loading date it has.
+  if (p.dispatch) {
+    if (!same?.dispatch) fill.dispatch = p.dispatch;
+    if (!same?.date) fill.date = p.dispatch;
+  } else if (p.date) fill.date = p.date;
   if (p.start) fill.start = p.start;
   if (p.pallets) fill.pallets = p.pallets;
   if (p.carrier) fill.carrier = matchName(lists?.carriers, p.carrier);
@@ -379,7 +405,7 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
     const what = `Picked: ${p.picked.pallets} pallet${p.picked.pallets === 1 ? '' : 's'} ready to load (pack manifest)`;
     if (same) {
       if (same.picked) return { result: `booking ${same.no} was already marked picked`, booking: Number(same.no) };
-      await store.put('appts', same.id, { ...same, wmsref: same.wmsref || p.ref, dest: same.dest || p.dest || '', pallets: String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
+      await store.put('appts', same.id, { ...same, wmsref: same.wmsref || p.ref, dispatch: same.dispatch || p.dispatch || '', dest: same.dest || p.dest || '', pallets: String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
       return { result: `booking ${same.no} marked picked, ${p.picked.pallets} pallets`, booking: Number(same.no) };
     }
   }
@@ -410,13 +436,14 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
   }
 
   const no = Math.max(300, ...appts.map((a) => Number(a.no) || 0)) + 1;
-  const missing = [!p.ref && 'reference', !p.date && 'date', !p.start && 'time'].filter(Boolean);
+  const missing = [!p.ref && 'reference', p.dispatch ? 'loading date' : !p.date && 'date', !p.start && 'time'].filter(Boolean);
   const twin = maybe.length ? `Same PO as booking ${maybe.map((a) => a.no).join(', ')}: check it isn't the same load.` : '';
   const notes = [p.notes, twin, missing.length ? `Check this booking: the warehouse email didn't give the ${missing.join(', ')}.` : '', p.picked ? 'Made from the pack manifest (no Pack Job email was found for this order).' : ''].filter(Boolean).join('\n');
   const appt: Doc = {
     id,
     no,
     ref: p.ref,
+    wmsref: p.ref, // stays when the office edits the PO, so the next email for this order still finds it
     created: now,
     task: 'Load',
     carrier: '',
