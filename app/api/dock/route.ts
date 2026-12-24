@@ -24,7 +24,13 @@ async function accessOf(s: Session) {
 
 // Requesters and forklift tablets don't need carriers' and customers' emails and phone numbers.
 // Neither can save the lists, so what's left out here is never written back.
-const withoutContacts = (l: Record<string, unknown> | null) => (l ? { ...l, contacts: undefined } : l);
+// Nor do they need drivers' licence numbers from Settings › Drivers, trucks & trailers.
+const withoutContacts = (l: Record<string, unknown> | null) => {
+  if (!l) return l;
+  const f = l.fleet as { drivers?: Record<string, unknown>[] } | undefined;
+  const fleet = f && Array.isArray(f.drivers) ? { ...f, drivers: f.drivers.map(({ lic: _lic, ...d }) => d) } : f;
+  return { ...l, contacts: undefined, fleet };
+};
 
 export const dynamic = 'force-dynamic';
 

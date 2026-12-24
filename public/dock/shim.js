@@ -19,6 +19,19 @@
     document.documentElement.classList.add('ob-driver');
     if (location.hash !== '#driver') history.replaceState(null, '', '#driver');
     addEventListener('hashchange', function () { if (location.hash !== '#driver') location.replace('#driver'); }, true);
+    // A swipe down at the top of the page must not reload it (that used to lose the driver's place).
+    // Browsers that ignore the overscroll-behavior CSS still honour this. Boxes that scroll on their own still scroll.
+    var y0 = 0;
+    addEventListener('touchstart', function (e) { if (e.touches.length === 1) y0 = e.touches[0].clientY; }, { passive: true });
+    addEventListener('touchmove', function (e) {
+      if (e.touches.length !== 1 || e.touches[0].clientY <= y0) return;
+      var se = document.scrollingElement || document.documentElement;
+      if (se.scrollTop > 0) return;
+      for (var el = e.target; el && el !== document.body && el.nodeType === 1; el = el.parentNode) {
+        if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight) return;
+      }
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
   }
   if (KIOSK) {
     document.documentElement.classList.add('ob-kiosk');
@@ -171,16 +184,31 @@
       emit();
     }, function (e) { if (!e.status) status('offline'); throw e; });
   }
+  // A check-in the page was part way through when it reloaded (saved by app.html as ob-dvs, for 150 seconds).
+  function midCheckin() {
+    try { var m = JSON.parse(sessionStorage.getItem('ob-dvs') || 'null'); if (m && m.dv && Date.now() - m.t < 150e3) return m.dv; } catch (e) {}
+    return {};
+  }
   // Driver page: the server only sends the bookings this phone has open, plus what the driver searched for.
   var find = { q: '', lic: '' }, findTimer = null;
   function driverUrl() {
     var ids = {};
     cache.appts.forEach(function (d) { ids[d.id] = 1; });
     try { var dv = (JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}).dv; if (dv) ids[dv] = 1; } catch (e) {}
+    var mid = midCheckin(); if (mid.id) ids[mid.id] = 1;
     var p = ['ids=' + encodeURIComponent(Object.keys(ids).slice(-10).join(','))];
     if (find.q.replace(/[^A-Za-z0-9]/g, '').length >= 3 && find.lic) p.push('q=' + encodeURIComponent(find.q), 'lic=' + encodeURIComponent(find.lic));
     return BASE + '?' + p.join('&');
   }
+  // Check-in tablet: a driver with no booking asks for one (a request a supervisor approves). The new booking shows straight away.
+  window.obWalkin = DRIVER ? function (body) {
+    return api('POST', BASE + '/walkin', body).then(function (j) {
+      var b = j.booking;
+      if (b && !cache.appts.some(function (x) { return x.id === b.id; })) { cache.appts.push(b); emit(); }
+      return b;
+    });
+  } : null;
+
   window.obFind = DRIVER ? function (q, lic) {
     q = String(q || '').trim(); lic = String(lic || '');
     if (q === find.q && lic === find.lic) return;
@@ -222,7 +250,13 @@
     if (firstLoad) return firstLoad;
     var pre = Promise.resolve();
     if (DRIVER) {
-      try { var lic = (JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}).dvl; if (lic) pre = window.obDriver(lic); } catch (e) {}
+      try {
+        var lic = (JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}).dvl;
+        // The page reloaded part way through a check-in (see ob-dvs in app.html): look that driver up again.
+        var mid = midCheckin();
+        if (!lic && mid.lic) lic = mid.lic;
+        if (lic) pre = window.obDriver(lic);
+      } catch (e) {}
     }
     firstLoad = pre.then(function () {
       function first() {

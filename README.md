@@ -33,9 +33,11 @@ In the dock app, **Settings > Operators, carriers & users** opens out into one p
 
 The .wms warehouse system emails `no-reply@dotwms.com` when a pick is booked and again when it's picked. The dock app reads those emails from a Gmail inbox (simplest, free) or a Microsoft 365 mailbox, and:
 
-- **"Pack Job details" email** (attachment `Pack Job details.XLS`: Tenant, Order Slip #, Order Date, items, Delivery Address, Carrier): makes one **Load** booking per Order Slip #. Order Date is the booking date; the time is left blank for the office to set, and the booking notes say so. Delivery address and items go in the notes.
+- **"Pack Job details" email** (attachment `Pack Job details.XLS`: Tenant, Order Slip #, Order Date, items, Delivery Address, Carrier): makes one **Load** booking per Order Slip #. The date on the end of the order number (`13791773 30-12`) is the dispatch date, the day the load is delivered. The loading date starts the same, for the office to change, and the time is left blank; the booking notes say so. Order Date is only the day the order was raised, so it's used as the booking date only when the order number has no date. Delivery address and items go in the notes.
 - **"Pack Manifest With Source ULDs" email** (attachment `Pack Manifest <order>.xls`, one row per pallet): finds the booking with that order number, marks it **Picked** and sets the pallet count to the number of ULDs. If there's no booking yet, it makes one.
-- A second Pack Job email for an order already booked updates that booking (date, carrier…) and says what changed in its history.
+- Each booking remembers its .wms order number, so later emails find it even if the office changes the PO box. If the office made the Load itself, the first email with the same PO is matched to it: what the office entered stays, and the email only fills in blanks and adds its delivery address and items to the notes. The loading date doesn't have to be the dispatch date, but it can't be after it. A PO with a different dispatch date, or that fits two bookings equally, still makes a new booking, with a note naming the other one.
+- A second Pack Job email for a booking that came from an email updates that booking (carrier…, but not the loading date) and says what changed in its history.
+- **".wms Pick Started" email** (no attachment; subject `.wms Pick Started 13793846 29-12`, body `… this packjob has started picking by <name>`): finds the booking the same way and shows it as **Pick Started** until the Pack Manifest marks it picked, with who started it in the history. It never makes a booking, and changes nothing if the booking is already picked or loading. These emails are read whatever **Subject contains** says, as long as **Only emails from** is set.
 
 It checks every 2 minutes while the dock app or yard board is open, and every 5 minutes around the clock from a Supabase timer: each production build sets up a `pg_cron` job (`dock-mail-check`) that calls `/api/dock/mail/cron` through `pg_net`, with a secret kept in the `settings` table (`cron_secret`). The build log says `migrate: inbox check every 5 minutes` when it's in place. To stop it, run `select cron.unschedule('dock-mail-check');` in the Supabase SQL editor. Set the mailbox under **Operators, carriers & users > Warehouse booking emails**. The same panel lets you choose an attachment by hand to book it.
 
@@ -78,6 +80,14 @@ Sending the same file twice changes nothing.
 For the check-in office, open `/checkin/tablet` on the tablet and use **Add to Home Screen**. It's the drivers' check-in page, bigger, with no menu and no sign in. It keeps the screen on, and it forgets each driver when they tap **Done** or leave it alone for a couple of minutes, so the next driver starts fresh.
 
 Drivers fill in the **driver declaration** as part of checking in (sections A and B: their details and seven fitness questions) and again before they leave (section C: three load questions, section D: departure time and signature). Every inducted driver gets an induction number (IND-0001, IND-0002, …, in the order they were inducted; drivers inducted before this got theirs the first time the check-in page loads), and it fills in on the declaration by itself. Any "No" is shown in red to the driver and on the booking. The office signs section E on the booking, and the whole declaration goes into the booking's PDF.
+
+## Bookings TV
+
+`/tv` shows today's bookings on a wall TV: big text, nothing to tap or scroll, 9 bookings a page (extra pages turn by themselves every 15 seconds), finished bookings left out. It updates every 20 seconds, moves on to the new day by itself, and picks up new releases of the app.
+
+To connect a TV, open `/tv` on it (for example as the start address in Fully Kiosk Browser). It shows a 6-character code. A Super user types that code under **Settings > Operators, carriers & users > TV screens**. Nobody signs in on the TV. It only gets read access to today's list, without driver names, phone numbers, licences, regos or notes. **Disconnect** on the same page cuts a TV off within about 30 seconds. A TV stays connected unless its browser data is cleared or it isn't used for about a year.
+
+The statuses are worked out in `lib/tv.ts` the same way as `nowSt()` in `public/dock/app.html`. Change both together.
 
 ## Archive of old dock bookings
 
