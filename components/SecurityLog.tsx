@@ -22,6 +22,8 @@ const KIND: Record<string, string> = {
   'staff-removed': 'Staff removed',
   'tablet-registered': 'Yard tablet set up',
   'tablet-removed': 'Yard tablet removed',
+  'tv-added': 'Bookings TV connected',
+  'tv-removed': 'Bookings TV disconnected',
 };
 
 const when = (iso: string) =>

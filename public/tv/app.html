@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Today's bookings · O'Brien Logistics</title>
+<link rel="icon" href="/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap" rel="stylesheet">
+<!-- Today's bookings for a wall TV: nothing to tap or scroll. Runs for months in a kiosk browser on a TV, which can be
+     an older Chrome, so plain CSS and script only. Everything is sized in rem, and 1rem is 1/120 of the screen width. -->
+<style>
+html{font-size:.8333vw;font-size:min(calc(100vw/120),calc(100vh/67.5))}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;height:100vh;overflow:hidden;background:#f4f6f8;color:#16191d;font:1.75rem/1.25 Lato,system-ui,sans-serif;font-variant-numeric:tabular-nums;display:grid;grid-template-rows:auto minmax(0,1fr);cursor:none}
+header{background:#0f2a44;color:#fff;display:flex;align-items:center;padding:1.4rem 3rem}
+header img{height:3.4rem;display:block;margin-right:3rem}
+#day{font-size:2.6rem;font-weight:700;margin-right:3rem;white-space:nowrap}
+#stats{font-size:1.9rem;color:#c3d3e2;white-space:nowrap}#stats span{margin-right:2.2rem}#stats b{color:#fff;font-size:2.4rem;margin-right:.5rem}#stats .r,#stats .r b{color:#ff9d94}
+#clock{margin-left:auto;font-size:4.2rem;font-weight:900;line-height:1}
+main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
+.list{background:#fff;border:1px solid #d9dee3;border-radius:1rem;display:grid;grid-template-rows:4.2rem repeat(9,minmax(0,1fr)) 4rem;overflow:hidden}
+.row{display:grid;grid-template-columns:8.5rem minmax(0,1fr) 13rem 15rem 12.5rem minmax(0,1.05fr) 9rem 5.5rem;grid-column-gap:1.6rem;align-items:center;padding:0 2rem;border-top:1px solid #d9dee3}
+.row>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head{border:0;color:#5d6670;font-size:1.5rem}
+.time{font-size:2.5rem;font-weight:900}.cust{font-size:2.1rem;font-weight:700}
+.on{background:#fbf0f8}.lt{background:#fdeeed}
+.st{display:inline-block;font-weight:700;font-size:1.7rem;padding:.45rem 1.2rem;border-radius:.6rem}
+.foot{grid-row:11;border-top:1px solid #d9dee3;display:flex;justify-content:space-between;align-items:center;padding:0 2rem;color:#5d6670;font-size:1.5rem}
+.foot .bad{background:#d2403a;color:#fff;font-weight:700;padding:.5rem 1.4rem;border-radius:.6rem}
+.none{grid-row:2/11;display:grid;place-items:center;font-size:3.4rem;font-weight:700;color:#5d6670;border-top:1px solid #d9dee3}
+.pair{display:grid;align-content:center;justify-items:center;text-align:center;font-size:2.4rem}
+.pair h1{font-size:4rem;margin:0}.pair .code{font-size:14rem;font-weight:900;letter-spacing:.12em;margin:2.5rem 0 2.5rem .12em;line-height:1;color:#0f2a44}
+.pair p{margin:0 0 .8rem}.pair .bad{color:#a92b24;font-weight:700}
+</style>
+</head>
+<body>
+<header><img src="/logo.svg" alt="O'Brien Logistics"><span id="day"></span><span id="stats"></span><span id="clock"></span></header>
+<main id="main"></main>
+<script>
+(function () {
+  'use strict';
+  var EVERY = 20000, WAITING = 5000, TURN = 15000, ROWS = 9, TZ = 'Australia/Melbourne';
+  // Text and background for each status, matching the status colours in the dock app.
+  var COL = { Requested: '#8a5cd0', Booked: '#6b7480', Confirmed: '#2f6fde', 'Pick Released': '#9a6a2f', Allocated: '#12808f', 'Pick Started': '#c9413f', Picked: '#2e9e4f', Arrived: '#c98f12', 'With operator': '#e06a2b', 'In Progress': '#b8339a', Late: '#d2403a', Delayed: '#d2403a' };
+  var data = null, page = 0, version = null, ahead = 0, lastOk = 0, failing = false;
+
+  function el(id) { return document.getElementById(id); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function mix(hex, to, part) {
+    return 'rgb(' + [1, 3, 5].map(function (i) { return Math.round(parseInt(hex.substr(i, 2), 16) * part + to * (1 - part)); }).join(',') + ')';
+  }
+  // The server's time, shown as yard time, so a TV with the wrong clock or time zone still shows the right one.
+  function hm(ms) { return new Date(ms).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }); }
+  function longDay(ymd) { return new Date(ymd + 'T00:00:00Z').toLocaleDateString('en-AU', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).replace(',', ''); }
+
+  function row(j) {
+    var c = COL[j.status] || '#6b7480', cls = j.status === 'In Progress' ? ' on' : j.status === 'Late' || j.status === 'Delayed' ? ' lt' : '';
+    return '<div class="row' + cls + '"><span class="time">' + esc(j.time || '-') + '</span><span class="cust">' + esc(j.customer || '-') + '</span><span>' + esc(j.po || '-') +
+      '</span><span><span class="st" style="background:' + mix(c, 255, 0.16) + ';color:' + mix(c, 0, 0.72) + '">' + esc(j.status) + '</span></span><span><b>' + esc(j.operator || '-') +
+      '</b></span><span>' + esc(j.carrier || '-') + '</span><span>' + esc(j.task || '-') + '</span><span>' + esc(j.pallets || '-') + '</span></div>';
+  }
+
+  function draw() {
+    var offline = failing && lastOk ? 'No connection since ' + hm(lastOk + ahead) + '. Trying again.' : failing ? 'No connection. Trying again.' : '';
+    el('clock').textContent = lastOk ? hm(Date.now() + ahead) : '';
+    if (!data || data.code) {
+      el('day').textContent = el('stats').textContent = '';
+      el('main').innerHTML = '<div class="pair">' + (data ? '<h1>Connect this TV</h1><div class="code">' + esc(data.code) + '</div><p>In the dock app, open <b>Settings</b>, <b>Operators, carriers &amp; users</b>, <b>TV screens</b>, and type this code.</p><p>Only a Super user can do this.</p>' : '<h1>' + (failing ? '' : 'Loading…') + '</h1>') + (offline ? '<p class="bad">' + offline + '</p>' : '') + '</div>';
+      return;
+    }
+    var pages = Math.max(1, Math.ceil(data.rows.length / ROWS));
+    if (page >= pages) page = 0;
+    el('day').textContent = longDay(data.date);
+    el('stats').innerHTML = '<span><b>' + data.total + '</b>today</span><span><b>' + data.onSite + '</b>on site</span><span><b>' + data.done + '</b>done</span>' + (data.late ? '<span class="r"><b>' + data.late + '</b>late</span>' : '');
+    var body = data.rows.slice(page * ROWS, page * ROWS + ROWS).map(row).join('') || '<div class="none">' + (data.total ? 'All of today’s bookings are finished' : 'No bookings today') + '</div>';
+    el('main').innerHTML = '<div class="list"><div class="row head"><span>Time</span><span>Customer</span><span>PO / reference</span><span>Status</span><span>Operator</span><span>Carrier</span><span>Task</span><span>Pallets</span></div>' + body +
+      '<div class="foot"><span>' + (data.hidden ? data.hidden + ' finished booking' + (data.hidden === 1 ? '' : 's') + ' not shown' : '') + '</span><span' + (offline ? ' class="bad">' + offline : '>' + (pages > 1 ? 'Page ' + (page + 1) + ' of ' + pages : '')) + '</span></div></div>';
+  }
+
+  function load() {
+    // Give up on a request that hangs, or one lost answer would stop the TV updating for good.
+    var ctl = window.AbortController ? new AbortController() : null;
+    var stop = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+    return fetch('/api/tv', { cache: 'no-store', credentials: 'same-origin', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) {
+        // A new release of the app: load the new page. Only ever done right after the server has answered.
+        if (version !== null && j.version !== version) { location.reload(); return; }
+        version = j.version; ahead = j.now - Date.now(); lastOk = Date.now(); failing = false; data = j;
+      })
+      .catch(function () { failing = true; })
+      .then(function () { clearTimeout(stop); draw(); setTimeout(load, data && !data.code && !failing ? EVERY : WAITING); });
+  }
+
+  draw();
+  load();
+  setInterval(function () { el('clock').textContent = lastOk ? hm(Date.now() + ahead) : ''; }, 1000);
+  setInterval(function () { if (data && !data.code && data.rows.length > ROWS) { page++; draw(); } }, TURN);
+})();
+</script>
+</body>
+</html>
