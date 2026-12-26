@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { clearSession, currentDevice, forgetDevice, getSession, registerDevice, tablets, unregisterTablet } from '@/lib/session';
+import { clearSession, currentDevice, forgetDevice, getSession, registerDevice, tabletList, tablets, unregisterTablet } from '@/lib/session';
 import { getStore } from '@/lib/store';
 import { track } from '@/lib/security';
 
@@ -18,8 +18,8 @@ export async function GET(req: Request) {
     const me = await currentDevice();
     if (!new URL(req.url).searchParams.get('list')) return NextResponse.json({ tablet: !!me });
     if (!(await isSuper())) return NextResponse.json({ error: 'Only a Super user can see the tablets.' }, { status: 403 });
-    const v = await tablets(true);
-    return NextResponse.json({ tablet: !!me, tablets: v.list.map((t) => ({ ...t, current: t.id === me })), legacyOff: !!v.legacyOff }, { headers: { 'Cache-Control': 'no-store' } });
+    const list = await tabletList();
+    return NextResponse.json({ tablet: !!me, tablets: list.map(({ code: _code, ...t }) => ({ ...t, current: t.id === me })), legacyOff: !!(await tablets()).legacyOff }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('tablets', e);
   }
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
 }
 
 // Stop a device being a yard tablet. No id: this device. ?id=<tablet>: a lost or stolen one, from any computer.
-// ?all=1: every tablet (each then needs a manager's email sign in again to be set up).
+// ?all=1: every tablet (each then needs setting up again).
 // Its PINs stop working and anyone signed in on it is signed out within a few seconds.
 export async function DELETE(req: Request) {
   const s = await isSuper();

@@ -333,6 +333,7 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
           </form>
         )}
         {staff && staff.length === 0 && !needsSetup && mode === 'pin' && <p className="lp">No staff set up yet.</p>}
+        {mode === 'email' && !needsSetup && !forkliftOnly && !needCode && <a className="linkbtn wl-tablet" href="/tablet">Set up as a yard tablet</a>}
         {problem && <p className="err wl-problem" role="alert">{problem}</p>}
         {demo && mode === 'pin' && <p className="wl-note">Demo mode: every PIN is 1234.</p>}
       </div>
