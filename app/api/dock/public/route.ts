@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { addInductedDriver, dockStore, driverMatch, driverVisible, driverWindow, ensureInductionNumbers, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
+import { addInductedDriver, dockStore, driverCanReturn, driverMatch, driverVisible, driverWindow, ensureInductionNumbers, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +23,7 @@ export async function GET(req: Request) {
     if (q && lic.length >= 5) {
       const drivers = Array.isArray(d.lists?.drivers) ? (d.lists!.drivers as { lic?: string }[]) : [];
       if (drivers.some((x) => x.lic === lic)) {
-        for (const a of open.filter((x) => !['Completed'].includes(String(x.status)) && driverMatch(x, q)).slice(0, 6)) if (!ids.has(a.id)) out.push(a);
+        for (const a of open.filter((x) => (x.status !== 'Completed' || driverCanReturn(x)) && driverMatch(x, q)).slice(0, 6)) if (!ids.has(a.id)) out.push(a);
       }
     }
     return NextResponse.json(
@@ -47,10 +47,11 @@ export async function POST(req: Request) {
   try {
     if (body.col === 'appts') {
       const cur = await store.get('appts', body.id);
-      if (!cur || !driverVisible(cur) || ['Cancelled', 'No-show', 'Completed'].includes(String(cur.status))) {
+      const back = !!cur && driverCanReturn(cur);
+      if (!cur || !driverVisible(cur) || (!back && ['Cancelled', 'No-show', 'Completed'].includes(String(cur.status)))) {
         return NextResponse.json({ error: 'That booking can’t be changed here. Please call the office.' }, { status: 403 });
       }
-      await store.put('appts', body.id, mergeDriverChange(cur, body.data, String(cur.driver ?? '')));
+      await store.put('appts', body.id, mergeDriverChange(cur, back ? { id: cur.id, decl: body.data.decl, history: body.data.history } : body.data, String(cur.driver ?? '')));
       return NextResponse.json({ ok: true });
     }
     if (body.col === 'settings' && body.id === 'docklists') {
