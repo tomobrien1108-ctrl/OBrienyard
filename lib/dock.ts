@@ -2,6 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { supabaseServiceKey, supabaseUrl } from './env';
+import { isNestleLoad } from './nestle';
 
 // Storage for the Dock bookings app. It keeps its data as JSON documents in three collections:
 // 'appts' (bookings), 'docks' (bays) and 'settings' (one document, 'docklists': carriers, suppliers, drivers…).
@@ -280,6 +281,14 @@ export function driverVisible(a: Doc) {
   return date >= w.from && date <= w.to;
 }
 
+// A load is Completed once the forklift check sheet is signed. A driver who declared the after-loading questions up front (decl.pre)
+// can still come back and change that answer until they sign off, and nothing else on the booking.
+export function driverCanReturn(a: Doc) {
+  const decl = a.decl as { pre?: unknown } | null | undefined;
+  const steps = a.steps as { signed?: unknown } | null | undefined;
+  return a.status === 'Completed' && !!decl?.pre && !steps?.signed;
+}
+
 // A driver looking for their booking: an exact booking number, rego or PO / reference.
 // Phones only ever get the bookings they search for this way (or already have open), never the whole list.
 const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -330,6 +339,7 @@ export function forDriver(a: Doc): Doc {
   const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'trailer', 'status', 'steps', 'delayed'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
+  if (isNestleLoad(a)) out.form = 'nestle'; // which declaration to show; the customer's name itself isn't sent
   if (a.pod && typeof a.pod === 'object') {
     const { sig: _sig, ...pod } = a.pod as Record<string, unknown>;
     out.pod = pod;
