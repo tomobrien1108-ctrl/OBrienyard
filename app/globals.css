@@ -231,6 +231,14 @@ a.hbtn { flex-shrink: 0; display: inline-flex; align-items: center; text-decorat
 .wl-note { color: #666; font-size: 14px; margin-top: 14px; text-align: center; }
 .wl .lp { color: #5d6670; }
 
+/* Setting up a yard tablet with a one-time code (/tablet). The link to it only shows on touch screens tablet size and up. */
+.wl .ts { width: min(620px, 100%); text-align: center; }
+.ts-code { font-size: clamp(52px, 15vw, 104px); font-weight: 900; letter-spacing: .12em; margin: 24px 0 24px .12em; line-height: 1; color: #0f2a44; white-space: nowrap; }
+.ts-gap { margin-top: 18px; }
+.ts-back, .wl-tablet { display: inline-flex; align-items: center; text-decoration: none; }
+.wl-tablet { display: none; }
+@media (pointer: coarse) and (min-width: 600px) and (min-height: 500px) { .wl-tablet { display: flex; justify-content: center; } }
+
 /* Smaller screens: phones and portrait tablets */
 @media (max-width: 1000px) {
   .hdr { padding: 6px 8px; gap: 6px 8px; }

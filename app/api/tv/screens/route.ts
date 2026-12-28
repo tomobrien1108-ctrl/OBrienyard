@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
+import { cleanCode, isCode } from '@/lib/pair-code';
 import { track } from '@/lib/security';
 import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
-import { addScreen, cleanCode, isCode, removeScreen, screens, screensSeen } from '@/lib/tv';
+import { addScreen, removeScreen, screens, screensSeen } from '@/lib/tv';
 
 export const dynamic = 'force-dynamic';
 
