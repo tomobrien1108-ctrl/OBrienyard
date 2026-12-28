@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   if (!OK.test(mime)) {
     const s = await getSession();
     const p = s ? await getStore().getStaff(s.sub) : null;
-    if (!p || dockRoleOf(p) === 'forklift') return NextResponse.json({ error: 'Only photos and PDFs can be uploaded.' }, { status: 415 });
+    if (!p || ['forklift', 'requester'].includes(dockRoleOf(p))) return NextResponse.json({ error: 'Only photos and PDFs can be uploaded.' }, { status: 415 });
   }
   const bytes = new Uint8Array(await req.arrayBuffer());
   if (!bytes.length) return NextResponse.json({ error: 'Empty file' }, { status: 400 });

@@ -1,7 +1,7 @@
 import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
-import { clearSession, createSession, isRegisteredDevice, registerDevice, renewDevice } from '@/lib/session';
+import { clearSession, createSession, currentDevice, registerDevice, renewDevice, tabletUsed } from '@/lib/session';
 import { dockRoleOf, pinAllowed, yardOK } from '@/lib/roles';
 import { checkCode, newSecret, otpauthUrl } from '@/lib/totp';
 import QRCode from 'qrcode';
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
       const tabletLogin = dockRoleOf(r.staff) === 'forklift';
       // Setting up a yard tablet doesn't leave anyone signed in on it: the tablet goes straight to the name + PIN screen.
       if (tabletLogin) {
-        await registerDevice(r.staff.name);
+        await registerDevice(r.staff.name, req.headers.get('user-agent') ?? '');
         await clearSession();
         await track({ kind: 'tablet-registered', staffId: r.staff.id, name: r.staff.name, tablet: true, detail: `${r.staff.name} signed in with email + password and set up a new yard tablet` });
         return NextResponse.json({ tablet: true });
@@ -64,7 +64,8 @@ export async function POST(req: Request) {
     }
 
     if (!body?.staffId || !/^\d{4}$/.test(body.pin ?? '')) return NextResponse.json({ error: 'Enter your 4-digit PIN' }, { status: 400 });
-    const tablet = await isRegisteredDevice();
+    const dev = await currentDevice();
+    const tablet = !!dev;
     if (!tablet && (await store.hasEmailLogins())) {
       const p = await store.getStaff(body.staffId).catch(() => null);
       await track({ kind: 'device-refused', staffId: body.staffId, name: p?.name, role: p ? dockRoleOf(p) : null });
@@ -89,7 +90,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'This tablet is for forklift operators. Use Office sign in with your email and password.' }, { status: 403 });
     }
     await renewDevice();
-    await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
+    // Tied to this tablet: unregistering it signs this person out too.
+    await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin }, dev);
+    if (dev) await tabletUsed(dev, r.staff.name).catch(() => {});
     await track({ kind: 'login-ok', staffId: r.staff.id, name: r.staff.name, admin: r.staff.is_admin, tablet, detail: tablet ? 'Name + PIN on a yard tablet' : 'Name + PIN' });
     return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
   } catch (e) {
