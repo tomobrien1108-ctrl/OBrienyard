@@ -29,9 +29,9 @@ try {
 // emails are booked even when nobody has the dock app open. The secret it sends lives in the settings table.
 // Any failure here is logged and the build carries on (the app still checks while it's open).
 async function scheduleMailCheck() {
-  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  if (process.env.VERCEL_ENV !== 'production' || !host) return;
+  if (process.env.VERCEL_ENV !== 'production' || !process.env.VERCEL_PROJECT_PRODUCTION_URL) return;
   try {
+    const host = await finalHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
     const { randomBytes } = await import('node:crypto');
     await client.query("insert into settings (key, value) values ('cron_secret', to_jsonb($1::text)) on conflict (key) do nothing", [randomBytes(24).toString('hex')]);
     const secret = (await client.query("select value #>> '{}' as s from settings where key = 'cron_secret'")).rows[0].s;
@@ -42,6 +42,17 @@ async function scheduleMailCheck() {
     console.log(`migrate: inbox check every 5 minutes -> https://${host}/api/dock/mail/cron`);
   } catch (e) {
     console.log('migrate: could not set up the 5-minute inbox check:', e instanceof Error ? e.message : e);
+  }
+}
+// Vercel gives the shortest address, which may only redirect to another one (example.com -> www.example.com).
+// The timer must call the final address: a redirect to another host drops the Authorization header.
+async function finalHost(host) {
+  try {
+    const r = await fetch(`https://${host}/manifest.webmanifest`, { signal: AbortSignal.timeout(10e3) });
+    return new URL(r.url).host;
+  } catch (e) {
+    console.log(`migrate: could not check ${host} for a redirect, using it as is:`, e instanceof Error ? e.message : e);
+    return host;
   }
 }
 function lit(s) {
