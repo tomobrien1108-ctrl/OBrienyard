@@ -357,9 +357,44 @@ const fromEmail = (a: Doc) => (a.source as { kind?: string } | undefined)?.kind 
 export type Mail = { id: string; internetMessageId?: string; subject?: string; receivedDateTime: string; hasAttachments?: boolean; from?: { emailAddress?: { address?: string; name?: string } }; body?: { contentType?: string; content?: string }; sheetText?: string; orders?: Parsed[] };
 export type Booked = { result: string; booking?: number; ref?: string };
 
+// ---------------- Pick started ----------------
+
+// The .wms "Pick Started" email has no attachment, just a line of text:
+//   Subject: ".wms Pick Started 13793846 29-12"
+//   Body:    "13793846 29-12 this packjob has started picking by Sam Picker"
+// The order number is the same one the Pack Job and Pack Manifest emails use.
+export type PickStarted = { ref: string; by: string };
+export function parsePickStarted(subject: string, body: string): PickStarted | null {
+  const text = htmlToText(body).replace(/\s+/g, ' ').trim();
+  if (!/pick(ing)? started/i.test(subject) && !/packjob has started picking/i.test(text)) return null;
+  const ref = subject.match(/pick(?:ing)? started\W+(.+)$/i)?.[1] ?? text.match(/(?:^|\s)([A-Z0-9/-]+(?: \d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?)?) this packjob has started picking/i)?.[1] ?? '';
+  const by = text.match(/started picking by (.{2,60}?)\s*(?:This message\b|[.\n]|$)/i)?.[1] ?? '';
+  return { ref: ref.trim().slice(0, 60), by: by.trim() };
+}
+
+// Marks "Pick started" on the booking for that order. Never makes a booking, and never takes one back from picked or loading.
+async function markPickStarted(m: Mail, ps: PickStarted, today: string): Promise<Booked> {
+  const ref = ps.ref;
+  if (!ref) return { result: 'pick started, but the email has no order number' };
+  const store = dockStore();
+  const { same, maybe } = findBooking((await store.all()).appts, ref, dispatchOf(ref, today));
+  if (!same) return { result: maybe.length ? `pick started, but it isn't clear which booking it's for: ${maybe.map((a) => a.no).join(', ')}` : 'pick started, but no open booking has this order', ref };
+  const booking = Number(same.no);
+  if (same.picked) return { result: `no change to booking ${same.no}, already picked`, booking, ref };
+  if (same.status === 'In Progress') return { result: `no change to booking ${same.no}, already loading`, booking, ref };
+  if (same.pickStarted) return { result: `no change to booking ${same.no}, pick already started`, booking, ref };
+  // The history gets the time it was read, like Pick Released and Picked, so emails read together stay in order.
+  const t = Date.parse(m.receivedDateTime) || Date.now();
+  const by = ps.by ? ` by ${ps.by}` : '';
+  await store.put('appts', same.id, { ...same, pickStarted: { t, by: ps.by }, history: [...((same.history as unknown[]) ?? []), { t: Date.now(), what: `Pick started${by} (.wms)`, by: WHO }] });
+  return { result: `booking ${same.no} marked pick started${by}`, booking, ref };
+}
+
 // One email can carry several orders (the .wms attachment has a row per item, maybe across orders).
 export async function bookFromEmail(m: Mail, today = todayISO()): Promise<Booked[]> {
   const subject = m.subject ?? '';
+  const ps = m.orders?.length ? null : parsePickStarted(subject, m.body?.content ?? '');
+  if (ps) return [await markPickStarted(m, ps, today)];
   let orders = m.orders ?? [];
   if (!orders.length) {
     const html = m.body?.contentType === 'html';
@@ -484,7 +519,8 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
 function skipReason(m: Mail, s: MailSettings) {
   const f = (m.from?.emailAddress?.address ?? '').toLowerCase();
   if (s.from && !s.from.toLowerCase().split(/[,;\s]+/).filter(Boolean).some((x) => f === x || f.endsWith(x.startsWith('@') ? x : '@' + x))) return `skipped: sent by ${f || 'unknown'}, not ${s.from} (clear "Only emails from" to read it)`;
-  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject))) return `skipped: subject doesn't contain "${s.subject}"`;
+  // "Pick Started" emails from the warehouse are always read, whatever the subject setting says.
+  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject)) && !(s.from && /pick(ing)? started/i.test(m.subject ?? ''))) return `skipped: subject doesn't contain "${s.subject}"`;
   return '';
 }
 

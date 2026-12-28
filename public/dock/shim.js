@@ -200,6 +200,15 @@
     if (find.q.replace(/[^A-Za-z0-9]/g, '').length >= 3 && find.lic) p.push('q=' + encodeURIComponent(find.q), 'lic=' + encodeURIComponent(find.lic));
     return BASE + '?' + p.join('&');
   }
+  // Check-in tablet: a driver with no booking asks for one (a request a supervisor approves). The new booking shows straight away.
+  window.obWalkin = DRIVER ? function (body) {
+    return api('POST', BASE + '/walkin', body).then(function (j) {
+      var b = j.booking;
+      if (b && !cache.appts.some(function (x) { return x.id === b.id; })) { cache.appts.push(b); emit(); }
+      return b;
+    });
+  } : null;
+
   window.obFind = DRIVER ? function (q, lic) {
     q = String(q || '').trim(); lic = String(lic || '');
     if (q === find.q && lic === find.lic) return;
