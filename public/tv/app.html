@@ -82,7 +82,7 @@ main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
     el('day').textContent = longDay(data.date);
     el('stats').innerHTML = '<span><b>' + data.total + '</b>today</span><span><b>' + data.onSite + '</b>on site</span><span><b>' + data.done + '</b>done</span>' + (data.late ? '<span class="r"><b>' + data.late + '</b>late</span>' : '');
     var body = data.rows.slice(0, ROWS).map(row).join('') || '<div class="none">' + (data.total ? 'No bookings left today' : 'No bookings today') + '</div>';
-    el('main').innerHTML = '<div class="list' + (anyDock() ? ' dk' : '') + '"><div class="row head"><span>Time</span><span>Customer</span><span>PO / reference</span><span>Status</span><span>Operator</span>' + (anyDock() ? '<span>Dock</span>' : '') + '<span>Carrier</span><span>Task</span><span>Pallets</span></div>' + body +
+    el('main').innerHTML = '<div class="list' + (anyDock() ? ' dk' : '') + '"><div class="row head"><span>Time</span><span>Customer</span><span>PO / reference</span><span>Status</span><span>Operator</span>' + (anyDock() ? '<span>Bay / dock</span>' : '') + '<span>Carrier</span><span>Task</span><span>Pallets</span></div>' + body +
       '<div class="foot"><span>' + (restOpen ? '<b class="more">+ ' + restOpen + ' more still to do</b>' : '') + (others ? others + ' not shown' : '') + '</span>' + (offline ? '<span class="bad">' + offline + '</span>' : '') + '</div></div>';
   }
 
