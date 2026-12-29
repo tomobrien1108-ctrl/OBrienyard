@@ -106,6 +106,7 @@ canvas.sig{width:100%;height:150px;background:#202226;border-radius:8px;border:1
 .empty{padding:26px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:10px}
 .note{color:var(--mute);font-size:13.5px}
 .err{color:#ff8a7a}
+#newjob{width:min(620px,94vw);max-height:92vh;overflow:auto;border:4px solid var(--or);padding:22px}#newjob h3{font-size:30px;margin:0 0 14px}#newjob .nj{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px;font-size:19px;display:grid;gap:4px}#newjob .nj b.t{font-size:26px}#newjob .btn{width:100%;min-height:72px;font-size:24px;justify-content:center;position:sticky;bottom:0}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--pan);color:var(--ink);width:min(460px,94vw);padding:20px}dialog::backdrop{background:#000a}
 .pager{display:flex;gap:6px;align-items:center;justify-content:space-between;margin-top:12px;color:var(--mute);font-size:13.5px}
 @media(max-width:1100px){.form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.form .side{grid-column:1/-1}}
@@ -311,6 +312,7 @@ html.light .stats b{font-size:15px;background:#e5eef5;border-radius:999px;min-wi
 <main id="main"><p class="note">Loading bookings…</p></main>
 </div>
 <dialog id="dlg"></dialog>
+<dialog id="newjob" aria-labelledby="njh"></dialog>
 <script src="/dock/shim.js"></script>
 <script>
 {
@@ -631,7 +633,7 @@ function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
   <label class="nt">Transport job reference<input name="jobref" value="${esc(j.jobref||'')}"></label>
   <div class="row2 nt"><label>Pallets<input name="pallets" type="number" min="0" inputmode="numeric" value="${esc(j.pallets)}" class="num"></label><label>Pallet type<select name="ptype">${opt(['CHEP','Loscam','Plain','Mixed','Loose cartons'],j.ptype)}</select></label></div>
   ${wtIn(j.weight,chepIn(j))}</div>
- <div class="panel"><label>Operator<select name="door"><option value="">Not set</option>${doors().map(d=>`<option value="${esc(d.id)}" ${d.id===j.door?'selected':''}>${esc(opNm(d))} (${esc(d.type)})</option>`).join('')}</select></label>
+ <div class="panel"><label>Operator<select name="door"><option value="">Not set</option>${doors().map(d=>`<option value="${esc(d.id)}" ${d.id===j.door?'selected':''}>${esc(opNm(d))} (${esc(d.type)})</option>`).join('')}</select>${ackTxt(j)?`<small class="note">Acknowledged on the tablet: ${esc(ackTxt(j))}</small>`:''}</label>
   <div><label>Bay / dock<select name="dk">${dkOpts(j.dk)}</select></label><p class="warn" id="dkw" role="status" style="margin:5px 0 0;min-height:0">${esc(dkMsg(j))}</p></div>
   <div><span class="note"><span class="nt nl">Arrival slot</span><span class="ld">Loading date and time</span><span class="tko">Date and start time</span></span><div class="row2" style="margin-top:5px"><input type="date" name="date" value="${esc(j.date)}" aria-label="Date"><select name="start" aria-label="Time"><option value="">-</option>${opt(times,j.start)}</select></div></div>
   <label class="ld">Dispatch date<input type="date" name="dispatch" value="${esc(dispOf(j))}"></label>
@@ -974,8 +976,10 @@ const taskGo=(j,by)=>{const t=(j.steps||{}).loading?TDONE:TSTART;return upd(j,{.
 const taskBtn=(j,c='btn sm')=>['Requested','Completed','Cancelled','No-show'].includes(j.status)?'':(j.steps||{}).loading?`<button class="${c} g" data-tkgo="${esc(j.id)}">Done</button>`:`<button class="${c} o" data-tkgo="${esc(j.id)}">Start</button>`;
 function qvHtml(j){const nx=srvRole()==='booker'?null:nextOf(j);const bay=dock(j.door);const row=(k,v)=>v===''||v==null?'':`<dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd>`;
  return`<div class="qh"><b class="num">#${esc(j.no)}</b><span class="num">${esc(dmy(j.date))}${j.start?' '+esc(j.start)+' - '+esc(endT(j)):''}</span></div>
- <dl>${(x=>x?row('Actual',x.t0?x.t0+' - '+(x.t1||'in progress'):'Finished '+x.t1):'')(act(j))}${row('Operator',bay?opNm(bay):'Not set')}${row('Bay / dock',dkNm(j.dk))}${row('Task',isTask(j)?j.title:j.task)}${isTask(j)?row('Notes',j.notes):''}${row('Carrier',j.carrier)}${row(j.task==='Load'?'Customer':'Supplier',j.supplier)}${row('Destination',destOf(j))}${row('Dispatch date',dispOf(j)?dmy(j.dispatch):'')}${isCU(j)?row('Container',j.container)+row('Seal',j.seal)+row('Shipping line',j.line):''}${row('Rego',j.rego)}${row('Truck type',j.ttype)}${row('Pallets',j.pallets)}${row('Weight',wtOf(j))}${row('CHEP docket',chepOf(j))}${row('Ref',j.ref)}${row('Transport job',j.jobref)}</dl>
+ <dl>${(x=>x?row('Actual',x.t0?x.t0+' - '+(x.t1||'in progress'):'Finished '+x.t1):'')(act(j))}${row('Operator',bay?opNm(bay):'Not set')}${row('Acknowledged',ackTxt(j))}${row('Bay / dock',dkNm(j.dk))}${row('Task',isTask(j)?j.title:j.task)}${isTask(j)?row('Notes',j.notes):''}${row('Carrier',j.carrier)}${row(j.task==='Load'?'Customer':'Supplier',j.supplier)}${row('Destination',destOf(j))}${row('Dispatch date',dispOf(j)?dmy(j.dispatch):'')}${isCU(j)?row('Container',j.container)+row('Seal',j.seal)+row('Shipping line',j.line):''}${row('Rego',j.rego)}${row('Truck type',j.ttype)}${row('Pallets',j.pallets)}${row('Weight',wtOf(j))}${row('CHEP docket',chepOf(j))}${row('Ref',j.ref)}${row('Transport job',j.jobref)}</dl>
  <div class="qa"><button class="btn sm qst" ${nx?`data-qnext="${esc(j.id)}" title="${esc(nx[0])}"`:'disabled'} style="background:${COL[j.status]||'#555'}"><span>${esc(lbl(j.status))}</span>${nx?`<span>${esc(nx[0])} →</span>`:''}</button><button class="btn sm qed" data-open="${esc(j.id)}" aria-label="Edit booking ${esc(j.no)}" title="Edit"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button></div>`}
+/* who has acknowledged a job on the forklift tablet, for the office; '' when there's nothing to say */
+const ackTxt=j=>{if(!j.alloc||!dock(j.door))return'';const a=j.ack||[];return a.length?a.map(x=>x.by+' '+(ymd(new Date(x.t))===today()?hm(x.t):dhm(x.t))).join(', '):(j.steps||{}).loading||['Completed','Cancelled','No-show'].includes(j.status)?'':'Not yet'};
 const QV={el:null,id:null,pin:false,t:0};
 function qvEl(){if(!QV.el){QV.el=document.createElement('div');QV.el.className='qv';QV.el.setAttribute('role','dialog');document.body.appendChild(QV.el);QV.el.addEventListener('pointerleave',()=>{if(!QV.pin)qvHide()})}return QV.el}
 function qvShow(id,pin){const j=appt(id);if(!j)return qvHide();const b=document.querySelector(`#main .jb[data-open="${CSS.escape(id)}"]`);if(!b)return qvHide();const el=qvEl();QV.id=id;QV.pin=pin||QV.pin&&QV.id===id;el.innerHTML=qvHtml(j);el.classList.add('on');qvPlace(b)}
@@ -2154,7 +2158,7 @@ function vTvs(){if(!mgr())return'';const head='<div class="bar" style="margin-to
  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label>Code on the TV<input id="tvcode" value="${esc(TV.code)}" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" style="width:150px;text-transform:uppercase;letter-spacing:.12em;font-weight:700"></label><label>Where the TV is<input id="tvname" value="${esc(TV.name)}" maxlength="40" autocomplete="off" placeholder="e.g. Lunch room" style="width:220px"></label><button class="btn o" data-tv="add" ${TV.busy?'disabled':''}>Connect TV</button></div></div>
  ${TV.err?`<p class="err" role="alert">${esc(TV.err)}</p>`:''}${TV.msg?`<p class="note" role="status">${esc(TV.msg)}</p>`:''}
  ${TV.list.length?`<div class="panel" style="padding:4px 8px"><div class="scroll"><table><thead><tr><th>TV</th><th>Connected by</th><th>Status</th><th></th></tr></thead><tbody>${TV.list.map(t=>`<tr><td><b>${esc(t.name)}</b></td><td>${esc(t.by)}<br><span class="note">${esc(when(t.at))}</span></td><td>${on(t)}</td><td style="text-align:right"><button class="btn sm" data-tv="off" data-tvid="${esc(t.id)}">${TV.rm===t.id?'Tap again to disconnect':'Disconnect'}</button></td></tr>`).join('')}</tbody></table></div></div>`:''}
- <p class="note">A TV shows today’s bookings and updates by itself. It can’t open anything else or change a booking, and it never gets driver names, phone numbers or licences. Customers, POs, carriers and forklift operators’ names do show, so think about who can see it. A disconnected TV goes back to showing a code within about 30 seconds.</p>`}
+ <p class="note">A TV shows today’s bookings and updates by itself. It can’t open anything else or change a booking, and it never gets driver names, phone numbers or licences. Customers, POs, trailer numbers, carriers and forklift operators’ names do show, so think about who can see it. A disconnected TV goes back to showing a code within about 30 seconds.</p>`}
 document.addEventListener('input',e=>{if(e.target.id==='tvcode')TV.code=e.target.value;if(e.target.id==='tvname')TV.name=e.target.value});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.target.id==='tvcode'||e.target.id==='tvname')){e.preventDefault();const b=document.querySelector('[data-tv="add"]');if(b)b.click()}});
 document.addEventListener('click',async e=>{const b=e.target&&e.target.closest&&e.target.closest('[data-tv]');if(!b||TV.busy)return;const id=b.dataset.tvid||'',off=b.dataset.tv==='off';
@@ -2441,6 +2445,40 @@ setInterval(()=>{const r=route();if(['timeline','forklift','bookings'].includes(
  addEventListener('keydown',e=>{if(e.key==='Escape'&&!m.hidden){shut();b.focus()}});
  addEventListener('resize',shut);addEventListener('scroll',()=>{if(!m.hidden)place()},true);
 })();
+/* ---------- new job alert: a job allocated to this operator pops up on the tablet, with a sound, until they acknowledge it ----------
+   The server marks the job when it's allocated (j.alloc) and keeps who acknowledged it (j.ack), see lib/dock-alert.ts. It has its own
+   dialog and never redraws the page, so whatever is half filled in underneath stays as it was. */
+(()=>{const dl=$('#newjob'),KEY='ob-acks';let audio=null,busyAt=0,down=false,rang=0,since=0,shown='',sending=false;
+ let sent=[];try{sent=JSON.parse(localStorage.getItem(KEY)||'[]')||[]}catch(e){} // acknowledged here, not on the server yet
+ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(sent))}catch(e){}};
+ const sound=()=>{try{audio=audio||new AudioContext();if(audio.state==='suspended')audio.resume()}catch(e){}};
+ const touch=e=>{busyAt=Date.now();if(e.type==='pointerdown'){down=true;sound()}else if(e.type!=='keydown'&&e.type!=='input')down=false};
+ ['pointerdown','pointerup','pointercancel','keydown','input'].forEach(n=>addEventListener(n,touch,true));
+ const ring=()=>{sound();if(!audio)return;const go=()=>[0,.25,.5,1,1.25,1.5].forEach((s,i)=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+s;o.type='square';o.frequency.value=i%3===2?1320:990;g.gain.setValueAtTime(.4,t);g.gain.exponentialRampToValueAtTime(.001,t+.22);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.22)});
+  if(audio.state==='running')go();else{const t=Date.now();audio.resume().then(()=>{if(Date.now()-t<3000&&dl.open)go()},()=>{})}};
+ const fresh=()=>S.mode!=='db'||route()!=='forklift'||!S.me?[]:S.appts.filter(j=>j.alloc&&j.date===today()&&onBay(dock(j.door),S.me)&&!(j.steps||{}).loading&&!['Requested','Completed','Cancelled','No-show'].includes(j.status)
+  &&!(j.ack||[]).some(a=>a.by===S.me)&&!sent.some(a=>a.id===j.id&&a.t===j.alloc.t&&a.by===S.me)).sort((a,b)=>String(a.start).localeCompare(String(b.start)));
+ const what=j=>isTask(j)?j.title||'Task':[j.supplier,conOf(j)||j.ref].filter(Boolean).join(' ')||j.carrier;
+ const item=j=>`<div class="nj"><b class="t">${esc([j.start,what(j)].filter(Boolean).join(' · '))}</b><span>${isTask(j)?'Task':`${esc(j.task)}${Number(j.pallets)?' '+esc(j.pallets)+' pallets':''}`} · #${esc(j.no)}</span>${isTask(j)?'':`<span>${esc([j.carrier,j.rego].filter(Boolean).join(' · '))}</span>`}<span>${esc([opNm(dock(j.door)),dkNm(j.dk)].filter(Boolean).join(' · '))}</span></div>`;
+ const send=async()=>{const mine=sent.filter(a=>a.by===S.me);if(sending||!mine.length||S.mode!=='db')return;sending=true;
+  try{const r=await fetch('/api/dock/ack',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({jobs:mine.map(({id,t})=>({id,t}))})});
+   // Kept for a minute after it's saved, until the bookings on this tablet show it too.
+   if(r.ok||r.status===400||r.status===403){mine.forEach(a=>{a.ok=a.ok||Date.now()})}}catch(e){}
+  sending=false;save()};
+ const tick=()=>{sent=sent.filter(a=>!a.ok||Date.now()-a.ok<60000);if(sent.some(a=>!a.ok))send();
+  const L=fresh();if(!L.length){if(dl.open)dl.close();shown='';return}
+  const key=L.map(j=>j.id+j.alloc.t).join();
+  // Not in the middle of a signature, a tap or some typing: wait until they pause.
+  if(key!==shown&&(down&&Date.now()-busyAt<15000||Date.now()-busyAt<1500))return;
+  if(key!==shown){const more=L.some(j=>!shown.includes(j.id+j.alloc.t));
+   dl.innerHTML=`<h3 id="njh">${L.length>1?L.length+' new jobs':'New job'}</h3>${L.map(item).join('')}<button type="button" class="btn o" disabled>✓ Acknowledge${L.length>1?' '+L.length+' jobs':''}</button>`;
+   const b=dl.querySelector('button');setTimeout(()=>{b.disabled=false},800); // a tap meant for the page underneath doesn't count
+   b.onclick=()=>{sent.push(...L.map(j=>({id:j.id,t:j.alloc.t,by:S.me})));save();shown='';dl.close();send()};
+   shown=key;if(more){rang=0;since=Date.now()}}
+  if(!dl.open)dl.showModal();
+  if(Date.now()-rang>15000&&Date.now()-since<300000){rang=Date.now();ring()}};
+ dl.addEventListener('cancel',e=>e.preventDefault());
+ setInterval(tick,1000)})();
 /* ---------- live chat (chat.js): the job open on the tablet, so the supervisor knows what a message is about ---------- */
 window.obChatAbout=()=>{const j=S.fk&&S.fk.job&&appt(S.fk.job);if(!j)return'';const b=dock(j.door);return[b&&b.name,'#'+j.no].filter(Boolean).join(' · ')};
 /* ---------- stay on the latest version: a tablet or office PC left open keeps running the old app until reloaded ---------- */

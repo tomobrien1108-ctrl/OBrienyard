@@ -143,7 +143,20 @@ function forkliftNames(j: Doc, bay: Doc | undefined): string[] {
   return ops; // the TV only shows today, so today's names are the right ones
 }
 
-// Visitors and drivers can see the TV, so this is all it is ever sent. The only names are the forklift operators': no driver names, phones, licences, regos or notes.
+// Every trailer on a booking: both on a B-double, or the from and to trailers on a cross-dock. Saving a booking in the
+// office clears a B-double's rear trailer, so it falls back to the driver's declaration if that is for the same lead trailer.
+// A pair of fleet numbers goes on one line (102/103), and a pair typed in the Trailer box is already both trailers, so the rear rego the driver gave isn't added to it.
+function trailers(j: Doc): string[] {
+  const plate = (v: unknown) => String(v ?? '').trim().toUpperCase();
+  const given = ((j.decl as { a?: Doc } | undefined)?.a ?? {}) as Record<string, unknown>;
+  const lead = plate(j.trailer);
+  if (j.task !== 'Cross-dock' && /\d\s*[/&+,]\s*\d/.test(lead)) return [lead.replace(/\s*([/&+,])\s*/g, '$1')];
+  const rear = plate(j.trailer2) || (j.task !== 'Cross-dock' && lead && plate(given.trailer) === lead ? plate(given.trailer2) : '');
+  if (j.task !== 'Cross-dock' && /^\d{1,4}$/.test(lead) && /^\d{1,4}$/.test(rear)) return [`${lead}/${rear}`];
+  return [lead, rear && j.task === 'Cross-dock' ? `to ${rear}` : rear].filter(Boolean);
+}
+
+// Visitors and drivers can see the TV, so this is all it is ever sent. The only names are the forklift operators', and the only regos are the trailers': no driver names, phones, licences, truck regos or notes.
 export function tvBoard({ appts, docks }: DockData, d = new Date()) {
   const now = yardNow(d);
   const nos = opNumbers(docks);
@@ -173,6 +186,7 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
         status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
         operator: forkliftNames(j, bay).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
         dock: text(j.dk).replace(/^[A-Z]\d+$/i, 'Bay $&'),
+        trailers: isTask ? [] : trailers(j),
         carrier: text(j.carrier),
         task: text(j.task),
         pallets: isTask ? '' : String(Number(j.pallets) || 0),
