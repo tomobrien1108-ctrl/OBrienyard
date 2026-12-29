@@ -145,11 +145,14 @@ function forkliftNames(j: Doc, bay: Doc | undefined): string[] {
 
 // Every trailer on a booking: both on a B-double, or the from and to trailers on a cross-dock. Saving a booking in the
 // office clears a B-double's rear trailer, so it falls back to the driver's declaration if that is for the same lead trailer.
+// A pair of fleet numbers goes on one line (102/103), and a pair typed in the Trailer box is already both trailers, so the rear rego the driver gave isn't added to it.
 function trailers(j: Doc): string[] {
   const plate = (v: unknown) => String(v ?? '').trim().toUpperCase();
   const given = ((j.decl as { a?: Doc } | undefined)?.a ?? {}) as Record<string, unknown>;
   const lead = plate(j.trailer);
+  if (j.task !== 'Cross-dock' && /\d\s*[/&+,]\s*\d/.test(lead)) return [lead.replace(/\s*([/&+,])\s*/g, '$1')];
   const rear = plate(j.trailer2) || (j.task !== 'Cross-dock' && lead && plate(given.trailer) === lead ? plate(given.trailer2) : '');
+  if (j.task !== 'Cross-dock' && /^\d{1,4}$/.test(lead) && /^\d{1,4}$/.test(rear)) return [`${lead}/${rear}`];
   return [lead, rear && j.task === 'Cross-dock' ? `to ${rear}` : rear].filter(Boolean);
 }
 
