@@ -10,6 +10,8 @@ import { isNestleLoad } from './nestle';
 
 export const DOCK_COLS = ['appts', 'docks', 'settings'] as const;
 export type DockCol = (typeof DOCK_COLS)[number];
+// Kept beside them for undo (see lib/dock-undo.ts) and never sent to the page with the bookings.
+export type UndoCol = 'undo' | 'deleted';
 export type Doc = Record<string, unknown> & { id: string };
 export type DockData = { appts: Doc[]; docks: Doc[]; lists: Record<string, unknown> | null };
 // Only what changed since a time, plus every id (so a phone can drop deleted ones). listsChanged: lists is new.
@@ -38,9 +40,11 @@ export const MAX_FILE = 8 * 1024 * 1024;
 type Store = {
   all(): Promise<DockData>;
   since(t: string): Promise<DockDelta>;
-  get(col: DockCol, id: string): Promise<Doc | null>;
-  put(col: DockCol, id: string, data: Doc): Promise<void>;
-  del(col: DockCol, id: string): Promise<void>;
+  get(col: DockCol | UndoCol, id: string): Promise<Doc | null>;
+  put(col: DockCol | UndoCol, id: string, data: Doc): Promise<void>;
+  del(col: DockCol | UndoCol, id: string): Promise<void>;
+  // Clear out undo records last saved before a time.
+  purge(col: UndoCol, before: string): Promise<void>;
   saveFile(bytes: Uint8Array, mime: string): Promise<string>;
   // Archive: old bookings move out of the live list so the app stays quick as the years go by.
   archiveBefore(date: string): Promise<number>;
@@ -108,17 +112,21 @@ class SupabaseDock implements Store {
     }
     return delta(changed ?? [], ids);
   }
-  async get(col: DockCol, id: string) {
+  async get(col: DockCol | UndoCol, id: string) {
     const { data, error } = await this.db.from('dock_docs').select('data').eq('col', col).eq('id', id).maybeSingle();
     if (error) throw new Error(error.message);
     return data ? ({ ...(data.data as object), id } as Doc) : null;
   }
-  async put(col: DockCol, id: string, data: Doc) {
+  async put(col: DockCol | UndoCol, id: string, data: Doc) {
     const { error } = await this.db.from('dock_docs').upsert({ col, id, data, updated_at: new Date().toISOString() });
     if (error) throw new Error(error.message);
   }
-  async del(col: DockCol, id: string) {
+  async del(col: DockCol | UndoCol, id: string) {
     const { error } = await this.db.from('dock_docs').delete().eq('col', col).eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+  async purge(col: UndoCol, before: string) {
+    const { error } = await this.db.from('dock_docs').delete().eq('col', col).lt('updated_at', before);
     if (error) throw new Error(error.message);
   }
   async archiveBefore(date: string) {
@@ -208,15 +216,18 @@ class MemoryDock implements Store {
     const rows = [...this.docs.values()];
     return delta(rows.filter((r) => (r.updated_at ?? '') > t), rows);
   }
-  async get(col: DockCol, id: string) {
+  async get(col: DockCol | UndoCol, id: string) {
     const r = this.docs.get(col + '/' + id);
     return r ? ({ ...(r.data as object), id } as Doc) : null;
   }
-  async put(col: DockCol, id: string, data: Doc) {
+  async put(col: DockCol | UndoCol, id: string, data: Doc) {
     this.docs.set(col + '/' + id, { col, id, data: structuredClone(data), updated_at: new Date().toISOString() });
   }
-  async del(col: DockCol, id: string) {
+  async del(col: DockCol | UndoCol, id: string) {
     this.docs.delete(col + '/' + id);
+  }
+  async purge(col: UndoCol, before: string) {
+    for (const [k, r] of this.docs) if (r.col === col && (r.updated_at ?? '') < before) this.docs.delete(k);
   }
   private arch = new Map<string, Doc>();
   async window(from: string, to: string) {
@@ -327,6 +338,9 @@ export async function autoArchive(settings: Settings, force = false) {
   await settings.setSetting(ARCHIVE_KEY, { ...last, lastRun: new Date().toISOString() });
   const before = archiveBefore();
   const moved = await dockStore().archiveBefore(before);
+  // Undo records don't need keeping: a day for deleted bookings, 30 days for changes.
+  await dockStore().purge('deleted', new Date(Date.now() - 24 * 3600e3).toISOString());
+  await dockStore().purge('undo', new Date(Date.now() - 30 * 86400e3).toISOString());
   const total = (last?.total ?? 0) + moved;
   await settings.setSetting(ARCHIVE_KEY, { lastRun: new Date().toISOString(), before, moved, total });
   if (moved) console.log(`[dock archive] moved ${moved} bookings dated before ${before}`);
