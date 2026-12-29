@@ -10,7 +10,7 @@ import { dockStore, nextBookingNo, opNumbers, type Doc } from './dock';
 // The office's own fields. Signed sheets, photos, documents and pallet counts aren't here, so undo can't touch them.
 // An empty label means it goes back along with the others but isn't worth listing.
 const FIELDS: Record<string, string> = {
-  status: 'Status', door: 'Operator', date: 'Date', start: 'Time', duration: 'Time needed', task: 'Task', title: 'What needs doing',
+  status: 'Status', door: 'Operator', dk: 'Dock', date: 'Date', start: 'Time', duration: 'Time needed', task: 'Task', title: 'What needs doing',
   carrier: 'Carrier', supplier: 'Supplier / customer', dest: 'Destination', dispatch: 'Dispatch date', ref: 'PO / reference', jobref: 'Transport job reference',
   pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', container: 'Container number', seal: 'Seal number', ttype: 'Truck type',
   driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
@@ -70,7 +70,7 @@ export async function remember(old: Doc, next: Doc, who: { sub: string; name: st
 
 const dmy = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v).split('-').reverse().join('/') : String(v));
 function show(f: string, v: unknown, ops: Map<string, number>): string {
-  if (norm(v) === '') return f === 'door' ? 'Not set' : 'blank';
+  if (norm(v) === '') return f === 'door' || f === 'dk' ? 'Not set' : 'blank';
   if (f === 'door') return ops.has(String(v)) ? `Operator ${ops.get(String(v))}` : 'an operator no longer in use';
   if (f === 'date' || f === 'dispatch') return dmy(v);
   if (f === 'duration') return `${v} mins`;
@@ -116,7 +116,7 @@ function blocked(step: Step, cur: Doc): string {
   const moved = Object.entries(step.set).filter(([f, v]) => !same(read(cur, f), v.now)).map(([f]) => FIELDS[f].toLowerCase() || 'the booking');
   if (moved.length) return `${[...new Set(moved)].join(', ')} changed again after that`;
   if (signedOff(cur) && !step.signed) return 'the job has been signed off since';
-  if (['status', 'door', 'date', 'start', 'task', 'steps'].some((f) => f in step.set) && jobAt(cur) !== step.job) return 'the truck has moved on since';
+  if (['status', 'door', 'dk', 'date', 'start', 'task', 'steps'].some((f) => f in step.set) && jobAt(cur) !== step.job) return 'the truck has moved on since';
   if (['rego', 'trailer', 'trailer2', 'container', 'seal', 'driver', 'carrier'].some((f) => f in step.set) && papersOf(cur) !== step.papers) return 'a sheet has been signed with these truck and driver details since';
   return '';
 }
