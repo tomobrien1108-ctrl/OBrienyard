@@ -5,7 +5,7 @@ import { addInductedDriver, dockStore, driverCanReturn, driverMatch, driverVisib
 export const dynamic = 'force-dynamic';
 
 // The driver check-in page (no sign in). It never gets the list of bookings:
-//   ?q=<booking number, rego or PO>&lic=<licence>  finds up to 6 bookings that match exactly (the licence must be inducted)
+//   ?q=<booking number or PO>&lic=<licence>  finds up to 6 bookings that match exactly (the licence must be inducted)
 //   ?ids=a,b                                       the bookings this phone already has open (for live updates)
 // Only near-term bookings, trimmed to what the driver screens show.
 export async function GET(req: Request) {
