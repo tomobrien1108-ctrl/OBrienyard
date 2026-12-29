@@ -85,6 +85,7 @@ function show(f: string, v: unknown, ops: Map<string, number>): string {
   if (f === 'duration') return `${v} mins`;
   if (f === 'weight') return `${v} kg`;
   if (f === 'status' && v === 'At Door') return 'With operator';
+  if (f === 'status' && v === 'On Dock') return 'On dock';
   const s = String(v).replace(/\s+/g, ' ');
   return s.length > 80 ? s.slice(0, 77) + '...' : s;
 }

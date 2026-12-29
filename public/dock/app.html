@@ -112,7 +112,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--pan);col
 @media(max-width:900px){.app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;align-items:center;overflow-x:auto;padding:10px 12px;border-right:0;border-bottom:1px solid var(--line)}aside .logo{font-size:20px;padding:0 10px 0 0}aside .logo span{font-size:10.5px}aside a{flex:none}aside .me{display:none}}
 @media(max-width:640px){.form{grid-template-columns:1fr}main{padding:18px 12px 50px}.phone{border:0;border-radius:0;padding:4px 0;min-height:0;background:none}}
 @media(prefers-reduced-motion:no-preference){.jb,.jc{transition:filter .15s}.jb:hover,.jc:hover{filter:brightness(1.15)}}
-.s-Requested{background:#8a5cd0}.s-Confirmed{background:var(--blue)}.s-Arrived{background:var(--amber);color:#1a1a1a}.s-AtDoor{background:var(--orange)}.s-Noshow{background:#8e2b27}
+.s-Requested{background:#8a5cd0}.s-Confirmed{background:var(--blue)}.s-Arrived{background:var(--amber);color:#1a1a1a}.s-OnDock{background:#647d1a}.s-AtDoor{background:var(--orange)}.s-Noshow{background:#8e2b27}
 .t-Task{color:#5fd0c5}.t-Task i{background:#1fa396}/* .nt: not for a Task (truck details). .tko: only for a Task */#main:has(input[name="task"][value="Task"]:checked) .nt{display:none!important}#main:not(:has(input[name="task"][value="Task"]:checked)) .tko{display:none!important}
 .t-Crossdock{color:#c9a4ff}.t-Crossdock i{background:#9b6cf0}
 /* .cu: only for a Container unload */.t-Containerunload{color:#ff9d6b}.t-Containerunload i{background:#e8632a}form:not(:has(input[name="task"][value="Container unload"]:checked)) .cu{display:none!important}
@@ -248,7 +248,7 @@ html.light aside #srvout{flex:none;margin:0 0 0 12px!important;background:transp
 html.light .count{border-left:0;padding:2px 10px;margin-left:10px;background:#e5eef5;color:#1f4f72;border-radius:999px;font-size:15px;font-weight:700;vertical-align:middle}
 html.light .badge{--sc:#6b7480;background:color-mix(in srgb,var(--sc) 14%,#fff);color:color-mix(in srgb,var(--sc) 72%,#000);border:0;border-radius:999px;padding:3px 10px 3px 8px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
 html.light .badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sc)}
-html.light .s-Confirmed,html.light .s-Allocated{--sc:#2f6fde}html.light .s-Arrived,html.light .s-DriverAccepted{--sc:#c98f12}html.light .s-AtDoor,html.light .s-OnSite{--sc:#e06a2b}
+html.light .s-Confirmed,html.light .s-Allocated{--sc:#2f6fde}html.light .s-Arrived,html.light .s-DriverAccepted{--sc:#c98f12}html.light .s-OnDock{--sc:#647d1a}html.light .s-AtDoor,html.light .s-OnSite{--sc:#e06a2b}
 html.light .s-InProgress{--sc:#b8339a}html.light .s-Ok{--sc:#2e9e4f}html.light .s-Picked{--sc:#0ea5e9}html.light .s-Alloc{--sc:#12808f}html.light .s-Picking{--sc:#c9413f}html.light .s-PickRel{--sc:#9a6a2f}html.light .s-Delayed{--sc:#d2403a}html.light .s-Completed{--sc:#1f7a3c}html.light .s-Noshow{--sc:#8e2b27}html.light .s-Cancelled{--sc:#8a929b}
 html.light table thead tr:first-child th{text-transform:uppercase;font-size:11.5px;letter-spacing:.08em}
 html.light .jb{background:color-mix(in srgb,var(--c,#555) 13%,#fff);color:#16191d;border:1px solid color-mix(in srgb,var(--c,#555) 45%,#fff);border-top:4px solid var(--c,#555);border-radius:8px;box-shadow:0 1px 2px #10182814}
@@ -368,10 +368,11 @@ const ampm=m=>{const h=Math.floor(m/60)%24;return(h%12||12)+(h<12?'am':'pm')};
 const greet=()=>{const h=new Date().getHours();return h>=5&&h<12?'Good morning':h>=12&&h<17?'Good afternoon':'Good evening'};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const sc=s=>'s-'+String(s).replace(/[\s-]/g,'');
-const STAT=['Requested','Booked','Confirmed','Arrived','At Door','In Progress','Delayed','Completed','No-show','Cancelled'];
+// On Dock is only for container unloads. The office picks it, and it stays until unloading starts or another status is picked (see statusFrom).
+const STAT=['Requested','Booked','Confirmed','Arrived','On Dock','At Door','In Progress','Delayed','Completed','No-show','Cancelled'];
 // What the Bookings list can show, filter by and count: the statuses above plus the ones worked out by nowSt.
-const STATN=['Requested','Booked','Confirmed','Pick Released','Allocated','Pick Started','Picked','Arrived','At Door','In Progress','Completed','Late','Delayed','No-show','Cancelled'];
-const COL={Requested:'#8a5cd0',Booked:'#4a505a',Confirmed:'#2f6fde',Arrived:'#c98f12','At Door':'#e06a2b','In Progress':'#b8339a',Delayed:'#d2403a',Completed:'#1f7a3c','No-show':'#8e2b27',Cancelled:'#3a3c40'};
+const STATN=['Requested','Booked','Confirmed','Pick Released','Allocated','Pick Started','Picked','Arrived','On Dock','At Door','In Progress','Completed','Late','Delayed','No-show','Cancelled'];
+const COL={Requested:'#8a5cd0',Booked:'#4a505a',Confirmed:'#2f6fde',Arrived:'#c98f12','On Dock':'#647d1a','At Door':'#e06a2b','In Progress':'#b8339a',Delayed:'#d2403a',Completed:'#1f7a3c','No-show':'#8e2b27',Cancelled:'#3a3c40'};
 // A Task is a booking that isn't a truck (clean a bay, stocktake): j.title says what needs doing. It goes straight from
 // Confirmed to started to complete, with no gate check-in, inspection or pallet count.
 const isTask=j=>!!j&&j.task==='Task';
@@ -459,7 +460,7 @@ const me=()=>S.me||'Office';
 const hist=(j,what,by)=>[...(j.history||[]),{t:Date.now(),what,by:by||me()}];
 const late=b=>(b.status==='Booked'||b.status==='Confirmed')&&b.date===today()&&b.start&&nowM()>toM(b.start)+15;
 const alert0=e=>{const x=$('#fkerr');if(x)x.textContent='Photo did not upload: '+(e.message||e)};
-const lbl=s=>s==='At Door'?(route()==='driver'?'At Bay':'With operator'):s;
+const lbl=s=>s==='At Door'?(route()==='driver'?'At Bay':'With operator'):s==='On Dock'?'On dock':s;
 const picked=b=>b&&b.picked&&!['In Progress','Completed','Cancelled','No-show'].includes(b.status);
 const badge=(s,b)=>`<span class="badge ${sc(s)}">${esc(lbl(s))}</span>${b&&late(b)?' <span class="badge s-Delayed">Late</span>':''}${picked(b)?` <span class="badge s-Picked" title="Picked ${esc(dhm(b.picked.t))}${b.picked.pallets?', '+esc(b.picked.pallets)+' pallets':''}">Picked</span>`:''}`;
 // The office shows one status per booking: whichever happened last. Before unloading or loading starts, that's the newest of
@@ -509,7 +510,7 @@ const dkOpts=v=>{const L=dkList();return`<option value="">Not set</option>${(v&&
 /* Another booking on the same dock at the same time. Only ever a warning: it never stops a save. */
 function dkClash(j){if(!j.dk||!j.start||['Cancelled','No-show','Completed'].includes(j.status))return null;const s=toM(j.start),e=s+Number(j.duration||60);return S.appts.find(o=>o.id!==j.id&&o.dk===j.dk&&o.date===j.date&&o.start&&!['Cancelled','No-show','Completed'].includes(o.status)&&toM(o.start)<e&&toM(o.start)+Number(o.duration||60)>s)}
 const dkMsg=j=>{const c=dkClash(j);return c?`${j.dk} is also on booking ${c.no} (${nameOf(c)}) from ${c.start} to ${endT(c)}. You can still save.`:''};
-function statusFrom(j){const s=j.steps||{};if(['Cancelled','No-show','Completed','Requested'].includes(j.status))return j.status;if(s.signed||(s.loaded&&(isTask(j)||j.fk&&j.fk.sheetAt)))return'Completed';if(j.delayed&&!s.arrived)return'Delayed';if(s.loading)return'In Progress';if(s.called)return'At Door';if(s.arrived)return'Arrived';return j.status==='Delayed'?'Confirmed':j.status}
+function statusFrom(j){const s=j.steps||{};if(['Cancelled','No-show','Completed','Requested'].includes(j.status))return j.status;if(s.signed||(s.loaded&&(isTask(j)||j.fk&&j.fk.sheetAt)))return'Completed';if(j.delayed&&!s.arrived)return'Delayed';if(s.loading)return'In Progress';if(j.status==='On Dock'&&isCU(j))return'On Dock';if(s.called)return'At Door';if(s.arrived)return'Arrived';return j.status==='Delayed'?'Confirmed':j.status}
 
 async function upd(j,patch,what,by){const n={...j,...patch};n.status=statusFrom(n);n.history=hist(j,what,by);await put('appts',n);return n}
 
@@ -629,7 +630,7 @@ function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
   <label class="nt">Truck type<select name="ttype"><option value="">Not set</option>${TTYPES.map(x=>`<option ${x===j.ttype?'selected':''}>${x}</option>`).join('')}</select></label>
   <div class="row2 nt"><label>Driver name<input name="driver" list="fl-drv" autocomplete="off" value="${esc(j.driver)}"></label><label>Driver mobile<input name="phone" type="tel" value="${esc(j.phone)}"></label></div>
   <p class="warn" id="fw">${c?`${esc(opNm(dock(j.door)))} already has booking ${esc(c.no)} (${esc(nameOf(c))}) from ${esc(c.start)} to ${esc(endT(c))}.`:''}</p>
-  ${j.isNew?'':`<label>Status<select name="status">${STAT.filter(x=>!isTask(j)||x===j.status||!['Arrived','At Door'].includes(x)).map(x=>`<option value="${x}" ${x===j.status?'selected':''}>${lbl(x)}</option>`).join('')}</select></label>${finIn(j)}`}</div>
+  ${j.isNew?'':`<label>Status<select name="status">${STAT.filter(x=>!isTask(j)||x===j.status||!['Arrived','On Dock','At Door'].includes(x)).map(x=>`<option value="${x}"${x==='On Dock'?' class="cu"':''} ${x===j.status?'selected':''}>${lbl(x)}</option>`).join('')}</select></label>${finIn(j)}`}</div>
  <div class="side" style="display:grid;gap:14px;align-content:start"><div class="panel"><h3 style="margin-bottom:12px">History</h3>${(j.history||[]).length?milestones(j):'<p class="note">Nothing yet.</p>'}</div>
   <div class="panel"><h3 style="margin-bottom:6px">Documents</h3>${(j.docs||[]).map(d=>`<div class="doc">📄<a href="${esc(okUrl(d.url)?d.url:'#')}" target="_blank" rel="noopener">${esc(d.name)}</a><small class="note" style="margin-left:auto">${esc(dmy(ymd(new Date(d.t))))}</small></div>`).join('')}${(j.pod&&j.pod.photos||[]).map((p,i)=>`<div class="doc">📷<a href="${esc(okUrl(p.url)?p.url:'#')}" target="_blank" rel="noopener">Driver photo ${i+1}</a></div>`).join('')}${j.pod&&j.pod.skip&&!(j.pod.photos||[]).length?`<div class="note">Driver skipped the paperwork photo at ${esc(hm(j.pod.skip.t))}</div>`:''}${j.pod&&j.pod.name?`<div class="doc">✍️ Signed off by ${esc(j.pod.name)}</div>`:''}
   ${assets?`<label class="drop" style="margin-top:10px">+ Attach document<input type="file" id="docf" hidden></label>`:'<p class="note">Attaching files works once the page is open on claude.ai.</p>'}</div>${asahiPanel(j)}${nesPanel(j)}${fkPanel(j)}${declPanel(j)}</div>
@@ -708,6 +709,7 @@ function prepJob(conf){const j=readForm();const w=$('#fw');
   let h=j.history||[];if(j.isNew)h=[...h,{t:Date.now(),what:'Booking created',by:me()}];
   if(timed){j.status='Requested';j.door=old?old.door||'':'';j.req={by:me(),t:Date.now()};h=[...h,{t:Date.now(),what:'Time requested: '+dmy(j.date)+' '+j.start+' for '+j.duration+' mins',by:me()}]}else{j.status=old.status;j.door=old.door||''}
   const{isNew,cloneOf,finT,...rest}=j;rest.history=h;return rest}
+ if(j.status==='On Dock'){if(!isCU(j))j.status=statusFrom({...j,status:'Confirmed'});/* a container on the dock has arrived */else if(!(j.steps||{}).arrived)j.steps={...j.steps,arrived:Date.now()}}
  if(conf){if(clashMsg(j)){w.textContent=clashMsg(j);return null}}
  const old=appt(j.id);const fin=j.isNew?{}:finSave(j,old);if(fin.err){w.textContent=fin.err;return null}
  let h=j.history||[];
@@ -903,7 +905,7 @@ function vDash(){const D=S.date,isT=D===today(),now=Date.now();const every=S.app
  const tl=arrived.map(tos).filter(x=>x!=null);const avg=tl.length?tl.reduce((a,b)=>a+b,0)/tl.length:null;
  const ontime=arrived.filter(j=>j.start&&mOf(st(j).arrived)<=toM(j.start)+15).length;const otc=arrived.length?Math.round(ontime/arrived.length*100):null;
  const late=all.filter(j=>!st(j).arrived&&['Booked','Confirmed','Delayed'].includes(j.status)&&j.start&&(isT?nowM()>toM(j.start)+15:D<today())).length;
- const parked=onSite.filter(j=>!st(j).called).length;
+ const parked=onSite.filter(j=>!st(j).called&&!st(j).loading&&j.status!=='On Dock').length;
  const over=arrived.filter(j=>{const t=tos(j);return t!=null&&t>Number(j.duration||60)+30}).length;
  const noshow=all.filter(j=>j.status==='No-show').length;
  const H=S.lists.hours||{from:'06:00',to:'18:00'};const span=Math.max(60,toM(H.to)-toM(H.from));const bays=doors().length||1;
@@ -951,6 +953,7 @@ const mvOK=j=>!['Completed','Cancelled','No-show'].includes(j.status)&&!act(j);
 const mvA=j=>mvOK(j)?' data-mv="1"':'';
 /* quick-view card: hover (mouse) or tap a booking on the timeline */
 const NEXT={Requested:['Approve',j=>({status:'Confirmed'}),j=>'Request approved'+(dock(j.door)?' for '+opNm(dock(j.door)):'')+(j.start?' at '+j.start:'')],Booked:['Confirm',j=>({status:'Confirmed'}),'Confirmed'],Confirmed:['Check in',j=>({steps:{...j.steps,arrived:tnow()},delayed:false}),'Checked in at gate'],Delayed:['Check in',j=>({steps:{...j.steps,arrived:tnow()},delayed:false}),'Checked in at gate'],Arrived:['Call to operator',j=>({steps:{...j.steps,called:tnow()}}),j=>'Called to '+(opNm(dock(j.door))||'operator')],'At Door':['Start',j=>({steps:{...j.steps,loading:tnow()}}),j=>verb(j)+' started']};
+NEXT['On Dock']=NEXT['At Door'];
 const TSTART=['Start',j=>({steps:{...j.steps,loading:tnow()},delayed:false}),'Task started'],TDONE=['Done',j=>({steps:{...j.steps,loaded:tnow()}}),'Task complete'];
 const nextOf=j=>!isTask(j)||['Requested','Booked'].includes(j.status)?NEXT[j.status]:['Completed','Cancelled','No-show'].includes(j.status)?null:(j.steps||{}).loading?TDONE:TSTART;
 // Start or finish a task in one tap (Bookings list and forklift screen). Whoever taps it goes on the history.
@@ -1880,9 +1883,9 @@ function vFork(){if(S.fk.job&&fd(S.fk.job).office){if(appt(S.fk.job))return vFkJ
  const tp=t=>t?`<span class="plate" style="font-size:18px">${esc(t)}</span>`:'<span class="note">not set</span>';
  const fdk=j=>j.dk?`<div style="font-size:20px;font-weight:800;margin-bottom:2px;color:var(--or2,#1f6fa8)">${esc(j.dk)}</div>`:'';
  const trl=j=>`<div class="fktrl" style="margin:5px 0;font-size:17px;line-height:1.7">${j.task==='Cross-dock'&&j.trailer2?`From trailer ${tp(j.trailer)} to trailer ${tp(j.trailer2)}`:isCU(j)?[conOf(j)?'':`Container ${tp('')}`,`Seal ${tp(j.seal)}`,conOf(j)&&j.ref?`PO / reference <b>${esc(j.ref)}</b>`:''].filter(Boolean).join(' '):`Trailer ${tp(j.trailer)}`}</div>`;
- const card=j=>{const s=st(j),dn=fkDone(j)||j.status==='Completed';
-  const tag=dn?'<span class="badge s-Completed">Done</span>':j.fkHand?'<span class="badge s-Delayed">Needs an operator</span>':s.loading?'<span class="badge s-InProgress">Working</span>':s.called?'<span class="badge s-AtDoor">Called in</span>':s.arrived?'<span class="badge s-Arrived">In the yard</span>':late(j)?'<span class="badge s-Delayed">Late</span>':j.delayed?'<span class="badge s-Delayed">Running late</span>':'';
-  const btn=dn&&j.fk?`<button class="btn" data-fkj="${esc(j.id)}">View check sheet</button>`:!dn&&!s.arrived?`<button class="btn o" data-fkst="arrived" data-id="${esc(j.id)}">Truck arrived</button>`:!dn&&!s.called?`<button class="btn o" data-fkst="called" data-id="${esc(j.id)}">Call truck in</button>`:!dn&&(s.loading||s.called)?`<button class="btn ${s.loading?'g':'o'}" data-fkj="${esc(j.id)}">${s.loaded?'Finish check sheet':'Open job'}</button>`:'';
+ const card=j=>{const s=st(j),od=j.status==='On Dock',dn=fkDone(j)||j.status==='Completed';
+  const tag=dn?'<span class="badge s-Completed">Done</span>':j.fkHand?'<span class="badge s-Delayed">Needs an operator</span>':s.loading?'<span class="badge s-InProgress">Working</span>':od?'<span class="badge s-OnDock">On dock</span>':s.called?'<span class="badge s-AtDoor">Called in</span>':s.arrived?'<span class="badge s-Arrived">In the yard</span>':late(j)?'<span class="badge s-Delayed">Late</span>':j.delayed?'<span class="badge s-Delayed">Running late</span>':'';
+  const btn=dn&&j.fk?`<button class="btn" data-fkj="${esc(j.id)}">View check sheet</button>`:!dn&&!s.arrived?`<button class="btn o" data-fkst="arrived" data-id="${esc(j.id)}">Truck arrived</button>`:!dn&&!s.called&&!od?`<button class="btn o" data-fkst="called" data-id="${esc(j.id)}">Call truck in</button>`:!dn&&(s.loading||s.called||od)?`<button class="btn ${s.loading?'g':'o'}" data-fkj="${esc(j.id)}">${s.loaded?'Finish check sheet':'Open job'}</button>`:'';
   if(isTask(j)){const a=act(j);return`<div class="fkc"${dn?' style="opacity:.6"':''}><div class="tr num" style="font-size:22px;line-height:1.15">${esc(j.start)}</div><div>${fdk(j)}<div style="font-size:22px;font-weight:800;margin-bottom:2px">${esc(j.title||'Task')}</div>${task('Task')} ${tag}<div>${esc(j.start)} - ${esc(endT(j))} · #${esc(j.no)}</div>${j.notes?`<div style="margin-top:4px">${esc(j.notes)}</div>`:''}${a?`<div class="note">Started ${esc(a.t0)}${a.t1?' · finished '+esc(a.t1):''}${j.forklift?' · '+esc(j.forklift):''}</div>`:''}${j.issue?`<div class="err">Problem: ${esc(j.issue)}</div>`:''}</div>${dn?'':`<div class="acts">${taskBtn(j,'btn')}<button class="btn" data-iss="${esc(j.id)}">Report a problem</button></div>`}</div>`}
   return`<div class="fkc"${dn?' style="opacity:.6"':''}><div class="tr num" style="font-size:22px;line-height:1.15">${esc(j.start)}</div><div>${fdk(j)}${j.supplier||poOf(j)?`<div style="font-size:22px;font-weight:800;margin-bottom:2px">${esc([j.supplier,conOf(j)||j.ref].filter(Boolean).join(' '))}</div>`:''}<b style="font-size:19px">${esc(j.task)} ${esc(j.pallets||0)} pallets</b> ${tag}${picked(j)?' <span class="badge s-Picked">Picked</span>':''}<div>${esc(j.carrier)} · ${esc(j.rego||'no rego')} · #${esc(j.no)}</div>${destOf(j)?`<div style="font-size:17px">To <b>${esc(destOf(j))}</b></div>`:''}${trl(j)}${j.ptype?`<div class="note">${esc(j.ptype)}</div>`:''}${j.notes?`<div style="margin-top:4px">${esc(j.notes)}</div>`:''}${j.issue?`<div class="err">Problem: ${esc(j.issue)}</div>`:''}</div>${btn?`<div class="acts">${btn}</div>`:''}</div>`};
  return`<div class="fk">${head}<p class="note" style="margin:0 0 6px">You're working as</p>${pick}
