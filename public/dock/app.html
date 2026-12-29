@@ -1140,7 +1140,7 @@ const noOf=o=>Object.keys(o||{}).filter(n=>o[n]==='No');
 /* its own draft, read directly because saving moves the job on from this step */
 const endD=j=>{const D=fd(j.id);return D.tb||(D.tb={items:{},c:{},act:[]})};
 function endChecks(j){const T=endD(j),nos=noOf(T.items);
- return`<h3>Checks after ${esc(verb(j).toLowerCase())}</h3><p class="note" style="margin:-6px 0 0">Mark each point Yes or No.</p>${qRows(endQs(j.tcd),T)}
+ return`<h3>Checks after ${esc(verb(j).toLowerCase())}</h3><p class="note" style="margin:-6px 0 0">Mark each point Yes or No.</p>${qRows(isIldOut(j.tcd)?endQs(j.tcd):tabQs(endQs(j.tcd)),T)}
  ${nos.length?`<div id="tcnc" style="display:grid;gap:14px;border:2px solid #d2403a;border-radius:10px;padding:14px"><h3 style="color:#d2403a;margin:0">Non-conformance: points marked NO (${nos.join(', ')})</h3><p class="note" style="margin:0">Say what's wrong and pick the action taken. Keep the product aside until it's sorted out. The supervisors get a notice on their computer when you sign.</p>
  <label>Item no. &amp; fault found<textarea data-tc="fault" rows="2">${esc(T.fault||'')}</textarea></label>
  <div><span class="note">Action taken</span><div class="chips" style="margin-top:6px">${endActs.map(a=>`<button class="btn sm" data-tca="${a}" aria-pressed="${T.act.includes(a)}">${a}</button>`).join('')}</div></div>
@@ -1191,6 +1191,23 @@ const TCD2=[['A. Trailer / container cleanliness and condition',[[1,'Is the trai
 const TCDOUTW={6:'Is the load stable on its pallets and free from load shift or product damage?',11:'Does the product being loaded match the expected customer/consignment information and is it identifiable for traceability purposes?',
  12:'Where seals are required, is the trailer/container seal ready to fit and does the seal number match the documentation?',13:'Is the load acceptable for loading and transport without presenting a food safety or product-integrity risk?'};
 const TCDOUT=TCD2.map(([sec,rows])=>[sec.replace('(during unloading but before entering the warehouse)','(before entering the trailer / container)'),rows.map(([n,q,...x])=>[n,TCDOUTW[n]||q,...x])]);
+/* How the tablet asks the same 13 points on unloads and container unloads. The PDF and the office always show the approved words in TCD2, and the
+   tablet's answer prints against them, so each one here must ask the same thing: nothing dropped, and Yes and No meaning the same. */
+const TCDTAB={A:'A. Trailer / container',B:'B. Product, pallets and packaging (as unloaded, before going into the warehouse)',C:'C. Identification and traceability',D:'D. Accepting the load',
+ 1:'Is it clean and dry, with no rubbish, debris or residue from the last load?',
+ 2:'Is it free of unusual smells, chemicals, fuel, oil, smoke, mould and any other contamination risk?',
+ 3:'Is it free of water, condensation, leaks and excess moisture that could affect the product?',
+ 4:'Is it free of any sign of pests: insects, birds, droppings, webbing, nests or other pest activity?',
+ 5:'Are the structure, floor, roof/curtains and doors in good enough condition to protect the product from contamination or damage?',
+ 6:'Has the load stayed secure, with no load shift or product damage?',
+ 7:'Were the pallets and the packaging you could see clean, dry and free of pests and contamination?',
+ 8:'Was the packaging intact, with no punctures, tears, crushing, leaks, broken seals or other damage?',
+ 9:'Was it free of product leaks, spills and residue that could cause allergen or other cross-contamination?',
+ 10:'Was the product free of visible foreign matter, glass, wood fragments and other physical contamination?',
+ 11:'Does the product match the expected customer/consignment details, and can it be identified so it can be traced?',
+ 12:'If a seal was required, was it intact and did its number match the paperwork?',
+ 13:'Was the load OK to unload and store, with no food safety or product-integrity risk?'};
+const tabQs=QS=>QS.map(([sec,rows])=>[TCDTAB[sec[0]],rows.map(([n,q,...x])=>[n,TCDTAB[n]||q,...x])]);
 const isIldOut=t=>!!(t&&t.form==='out');
 const ILDW={in:{name:'Inbound load declaration',move:'Inbound unload',when:'(before unloading commences)',rej:'Unload rejected',decl:'I confirm the inbound trailer and visible condition of the product have been inspected prior to unloading and any food safety, contamination, pest or product-integrity concerns have been reported and controlled.'},
  out:{name:'Outbound load declaration',move:'Outbound load',when:'(before loading commences)',rej:'Load rejected',decl:'I confirm the outbound trailer and visible condition of the product have been inspected prior to loading and any food safety, contamination, pest or product-integrity concerns have been reported and controlled.'}};
@@ -1249,7 +1266,7 @@ function tcdForm(j){const late=isLate(j),il=recK(j)==='ild',P=il||late?j.tcd:{};
  <label>Trailer type<select data-tc="trailerType"><option value="">Choose…</option>${TTYPES.map(x=>`<option ${x===(T.trailerType??j.ttype)?'selected':''}>${x}</option>`).join('')}</select></label>${inp('seal','Seal no. (in / out)',sealOf(j))}${inp('ref','Connote / PO / job no.',(j.ref||'')+' / '+j.no)}
  <div><span class="note">Movement</span><div style="margin-top:10px"><span style="display:inline-block;border:2px solid currentColor;border-radius:999px;padding:4px 14px;font-weight:600">${W.move}</span></div></div></div>
  <h3 class="tch">2. Inspection point <i style="font-weight:400">${W.when}</i></h3><p class="note" style="margin:-6px 0 0">Mark each point Yes or No.</p>
- ${qRows(partA(j)?QS.slice(0,1):QS,T,out?'':loadPhotoBox(j))}
+ ${qRows(partA(j)?tabQs(QS.slice(0,1)):QS,T,out?'':loadPhotoBox(j))}
  ${nos.length?`<div id="tcnc" style="display:grid;gap:14px;border:2px solid #d2403a;border-radius:10px;padding:14px"><h3 style="color:#d2403a;margin:0">3. Non-conformance: points marked NO (${nos.join(', ')})</h3><p class="note" style="margin:0">Say what's wrong and pick the action taken. You can't start until this is filled in.</p>
  <label>Item no. &amp; fault found<textarea data-tc="fault" rows="2">${v('fault',nos.map(n=>n+'. ').join('\n'))}</textarea></label>
  <div><span class="note">Action taken</span><div class="chips" style="margin-top:6px">${tcActs({form:out?'out':''}).filter(a=>!late||!isRej([a])).map(a=>`<button class="btn sm" data-tca="${a}" aria-pressed="${T.act.includes(a)}">${a}</button>`).join('')}</div></div>
