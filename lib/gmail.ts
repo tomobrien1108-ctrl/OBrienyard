@@ -2,6 +2,7 @@ import 'server-only';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
 import type { Mail } from './dock-mail';
+import type { PdfMail } from './nestle-mail';
 
 // Reads a Gmail inbox (a free @gmail.com account, or Google Workspace) over IMAP with an app password.
 // Set GMAIL_APP_PASSWORD in Vercel (and GMAIL_USER if the address isn't an @gmail.com one).
@@ -21,8 +22,8 @@ export type GmailMail = Mail & { sheets: Buffer[] };
 
 const SHEET = /\.(xls|xlsx|csv)$/i;
 
-// Emails that arrived at or after `since` (oldest first, at most `max`), with their spreadsheet attachments.
-export async function gmailMessages(mailbox: string, since: string, max = 50): Promise<GmailMail[]> {
+// Signed in and ready. Whoever calls it logs out.
+async function connect(mailbox: string) {
   const client = new ImapFlow({
     host: 'imap.gmail.com',
     port: 993,
@@ -38,6 +39,12 @@ export async function gmailMessages(mailbox: string, since: string, max = 50): P
     const auth = /auth|credential|password|login/i.test(msg) || (e as { authenticationFailed?: boolean }).authenticationFailed;
     throw new Error(auth ? 'Gmail said no to signing in. Check the address and the app password (GMAIL_APP_PASSWORD), and that 2-Step Verification is on for that Google account.' : `Couldn't reach Gmail: ${msg.slice(0, 120)}`);
   }
+  return client;
+}
+
+// Emails that arrived at or after `since` (oldest first, at most `max`), with their spreadsheet attachments.
+export async function gmailMessages(mailbox: string, since: string, max = 50): Promise<GmailMail[]> {
+  const client = await connect(mailbox);
   try {
     const lock = await client.getMailboxLock('INBOX', { readOnly: true });
     try {
@@ -69,6 +76,55 @@ export async function gmailMessages(mailbox: string, since: string, max = 50): P
     }
   } finally {
     await client.logout().catch(() => client.close());
+  }
+}
+
+// ---------------- PDFs (Nestle's paperwork, lib/nestle-mail.ts) ----------------
+
+type Part = { type?: string; childNodes?: Part[] };
+const maybePdf = (p?: Part): boolean => !!p && (/^application\/(pdf|x-pdf|octet-stream)$/i.test(p.type ?? '') || !!p.childNodes?.some(maybePdf));
+export const isPdf = (name: string, type: string, bytes: Uint8Array) => (/\.pdf$/i.test(name) || /pdf/i.test(type) || /octet-stream/i.test(type)) && Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-');
+
+// Hands over each email with a PDF on it, oldest first, until `each` says stop. Only those emails are downloaded in full.
+// `upTo` is how far it got, for the next check to start from.
+export async function gmailPdfs(mailbox: string, since: string, want: (key: string) => boolean, each: (m: PdfMail) => Promise<boolean>) {
+  const client = await connect(mailbox);
+  try {
+    return await inboxPdfs(client, since, want, each);
+  } finally {
+    await client.logout().catch(() => client.close());
+  }
+}
+export async function inboxPdfs(client: ImapFlow, since: string, want: (key: string) => boolean, each: (m: PdfMail) => Promise<boolean>) {
+  const lock = await client.getMailboxLock('INBOX', { readOnly: true });
+  try {
+    const sinceMs = Date.parse(since);
+    let upTo = since;
+    const uids = ((await client.search({ since: new Date(sinceMs - 864e5) }, { uid: true })) || []) as number[];
+    if (!uids.length) return { upTo };
+    const list: { uid: number; t: string; key: string; pdf: boolean }[] = [];
+    for await (const msg of client.fetch(uids, { uid: true, internalDate: true, size: true, envelope: true, bodyStructure: true }, { uid: true })) {
+      const got = msg.internalDate ? new Date(msg.internalDate).getTime() : 0;
+      if (got < sinceMs) continue;
+      list.push({ uid: msg.uid, t: new Date(got).toISOString(), key: msg.envelope?.messageId || 'gmail-' + msg.uid, pdf: (msg.size ?? 0) < 40e6 && maybePdf(msg.bodyStructure as Part) });
+    }
+    list.sort((a, b) => a.t.localeCompare(b.t));
+    for (const x of list) {
+      let more = true;
+      if (x.pdf && want(x.key)) {
+        const msg = await client.fetchOne(String(x.uid), { source: true }, { uid: true });
+        if (msg && msg.source) {
+          const p = await simpleParser(msg.source);
+          const pdfs = p.attachments.filter((a) => isPdf(a.filename ?? '', a.contentType, a.content)).map((a) => ({ name: a.filename ?? '', bytes: new Uint8Array(a.content) }));
+          if (pdfs.length) more = await each({ key: x.key, subject: p.subject ?? '', from: p.from?.value?.[0]?.address ?? '', t: x.t, pdfs });
+        }
+      }
+      upTo = x.t;
+      if (!more) break;
+    }
+    return { upTo };
+  } finally {
+    lock.release();
   }
 }
 
