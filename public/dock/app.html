@@ -129,6 +129,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--pan);col
 .tvh .who{padding:8px 10px}.tvh .who select{width:100%}
 .opdd{margin-top:4px;position:relative}.opdd>summary{list-style:none;display:flex;align-items:center;gap:4px;min-height:32px;padding:4px 8px;font-size:13px;border:1px solid var(--line);border-radius:7px;background:var(--pan2);cursor:pointer;user-select:none}.opdd>summary::-webkit-details-marker{display:none}.opdd>summary .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.opdd>summary .pl{color:var(--mute);flex:none}.opdd>summary:after{content:"";flex:none;width:7px;height:7px;margin:0 2px 3px 4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}.opdd[open]>summary:after{transform:rotate(-135deg);margin-bottom:-3px}
 .opdd .opm{margin-top:3px;padding:4px;border:1px solid var(--line);border-radius:7px;background:var(--pan2);display:grid;gap:1px;max-height:240px;overflow:auto}.opdd .opm label{display:flex;align-items:center;gap:8px;min-height:32px;padding:2px 6px;border-radius:5px;font-size:13px;cursor:pointer}.opdd .opm label:hover{background:#66ccff22}.opdd .opm input{width:16px;height:16px;min-height:0;margin:0;flex:none}
+.opdd .opm label[hidden],.opdd .opno[hidden]{display:none}.opdd .opqw{position:sticky;top:-4px;z-index:1;margin:-4px -4px 0;padding:4px;background:inherit}.opdd .opm .opq{width:100%;height:auto;min-height:36px;padding:4px 8px;font-size:16px}.opdd .opno{padding:6px;font-size:13px;color:var(--mute)}
 html.light .opdd>summary,html.light .opdd .opm{background:#ffffff;border-color:#c9d0d7}
 .tvx{position:sticky;left:0;background:var(--pan);border-right:1px solid var(--line)}
 .tvb{position:relative}
@@ -756,12 +757,16 @@ const fkNames=j=>{const d=dock(j.door),by=!j.fkHand&&((j.fk&&j.fk.by)||j.forklif
 const onBay=(d,n)=>!!n&&bOps(d).includes(n);
 const setOps=(d,ops)=>({...d,ops,op:ops[0]||''});
 // One compact dropdown per bay: shows the operator (or "Name +1"), and opens to a tick list.
-function opSel(d){const ops=fkOps();const cur=bOps(d);const list=[...ops,...cur.filter(n=>!ops.includes(n))];
+const opHit=(n,q)=>{const s=n.toLowerCase();return q.toLowerCase().split(/\s+/).every(w=>s.includes(w))};
+function opSel(d){const q=S.opOpen===d.id?S.opQ||'':'';const ops=fkOps();const cur=bOps(d);const list=[...ops,...cur.filter(n=>!ops.includes(n))];
  if(!list.length)return`<small class="note" style="display:block">${usersOn()?'No forklift operators yet':'Add staff in the yard board (⚙ Settings › Staff)'}</small>`;
  const lbl=cur.length?`<span class="nm">${esc(cur[0])}</span>${cur.length>1?`<span class="pl">+${cur.length-1}</span>`:''}`:'<span class="nm">No operator</span>';
- return`<details class="opdd" data-opdd="${esc(d.id)}"${S.opOpen===d.id?' open':''}><summary title="${esc(cur.join(', ')||'No operator')}" aria-label="Forklift operators for ${esc(opNm(d))}: ${esc(cur.join(', ')||'none')}">${lbl}</summary><div class="opm">${list.map(n=>`<label><input type="checkbox" data-dkop="${esc(d.id)}" value="${esc(n)}"${cur.includes(n)?' checked':''}>${esc(n)}</label>`).join('')}</div></details>`}
+ return`<details class="opdd" data-opdd="${esc(d.id)}"${S.opOpen===d.id?' open':''}><summary title="${esc(cur.join(', ')||'No operator')}" aria-label="Forklift operators for ${esc(opNm(d))}: ${esc(cur.join(', ')||'none')}">${lbl}</summary><div class="opm">${list.length>5?`<div class="opqw"><input type="search" class="opq" id="opq-${esc(d.id)}" data-opq="1" placeholder="Search" aria-label="Search names" autocomplete="off" value="${esc(q)}"></div>`:''}${list.map(n=>`<label${opHit(n,q)?'':' hidden'}><input type="checkbox" data-dkop="${esc(d.id)}" value="${esc(n)}"${cur.includes(n)?' checked':''}>${esc(n)}</label>`).join('')}<div class="opno" role="status"${list.some(n=>opHit(n,q))?' hidden':''}>No names match</div></div></details>`}
+// Search box at the top of the tick list. The text is kept in S.opQ so a re-render doesn't lose it, and starts empty each time a list is opened.
+function opFilter(dd){const q=S.opQ||'';let n=0;dd.querySelectorAll('.opm label').forEach(l=>{l.hidden=!opHit(l.textContent,q);if(!l.hidden)n++});dd.querySelector('.opno').hidden=n>0}
+document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||!t.dataset.opq)return;S.opQ=t.value;const dd=t.closest('.opdd');dd.querySelector('.opm').scrollTop=0;opFilter(dd)});
 // Keep a bay's operator list open across re-renders; close it on a click elsewhere.
-document.addEventListener('toggle',e=>{const t=e.target;if(!t.dataset||!t.dataset.opdd)return;if(t.open){S.opOpen=t.dataset.opdd;document.querySelectorAll('details[data-opdd][open]').forEach(x=>{if(x!==t)x.open=false})}else if(S.opOpen===t.dataset.opdd)S.opOpen=''},true);
+document.addEventListener('toggle',e=>{const t=e.target;if(!t.dataset||!t.dataset.opdd)return;if(t.open){if(S.opOpen!==t.dataset.opdd){S.opOpen=t.dataset.opdd;S.opQ='';const i=t.querySelector('.opq');if(i){i.value='';opFilter(t);if(matchMedia('(pointer:fine)').matches)i.focus({preventScroll:true})}}document.querySelectorAll('details[data-opdd][open]').forEach(x=>{if(x!==t)x.open=false})}else if(S.opOpen===t.dataset.opdd)S.opOpen=''},true);
 document.addEventListener('click',e=>{if(!S.opOpen||e.target.closest('details[data-opdd]'))return;S.opOpen='';document.querySelectorAll('details[data-opdd][open]').forEach(x=>{x.open=false})});
 
 function vDash(){const D=S.date,isT=D===today(),now=Date.now();const every=S.appts.filter(j=>j.date===D&&j.status!=='Cancelled'),all=every.filter(j=>!isTask(j)),tn=every.length-all.length;
@@ -1827,7 +1832,7 @@ function roLock(){const r=srvRole();if(r!=='view'&&r!=='booker')return;const m=$
  if(r==='booker'){m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(['alloc','clone','delay','complete','arrive'].includes(d.a)||d.call||d.arr||d.tkgo)b.style.display='none'});m.querySelectorAll('#jf select[name=door],#jf select[name=status]').forEach(x=>{x.disabled=true});const sv=m.querySelector('[data-a=save]');if(sv)sv.textContent=S.edit&&!S.edit.isNew&&S.edit.status!=='Requested'?'Save (time changes go to a supervisor)':'Send request';return}
  m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(RO_A.includes(d.a)||d.call||d.arr||d.tkgo||d.iss||d.qi)b.style.display='none'});
  m.querySelectorAll('[data-skipph]').forEach(b=>{b.style.display='none'});
- m.querySelectorAll('input,select,textarea').forEach(x=>{if(!RO_KEEP.includes(x.id))x.disabled=true})}
+ m.querySelectorAll('input,select,textarea').forEach(x=>{if(!RO_KEEP.includes(x.id)&&!x.dataset.opq)x.disabled=true})}
 /* ---------- booking requests: Bookers ask for a time, Supervisors approve or adjust ---------- */
 const canApprove=()=>{if(document.documentElement.classList.contains('ob-driver'))return false;/* never on the driver pages */const r=srvRole();return r?r==='supervisor'||r==='super':!usersOn()||can('timeline')};
 const reqs=()=>S.appts.filter(j=>j.status==='Requested').sort((a,b)=>String(a.date+a.start).localeCompare(String(b.date+b.start)));
