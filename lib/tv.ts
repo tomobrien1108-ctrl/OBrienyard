@@ -158,7 +158,7 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
   return {
     date: now.date,
     total: day.length,
-    onSite: day.filter(({ j }) => j.task !== 'Task' && ['Arrived', 'At Door', 'In Progress'].includes(String(j.status))).length,
+    onSite: day.filter(({ j }) => j.task !== 'Task' && ['Arrived', 'On Dock', 'At Door', 'In Progress'].includes(String(j.status))).length,
     done: completed.length,
     late: day.filter((x) => x.status === 'Late').length,
     noShows: day.length - open.length - completed.length,
@@ -169,7 +169,7 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
         time: text(j.start),
         customer: isTask ? text(j.title) || 'Task' : text(j.supplier),
         po: (j.task === 'Container unload' && text(j.container)) || text(j.ref), // a container job goes by its container number
-        status: status === 'At Door' ? 'With operator' : status,
+        status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
         operator: forkliftNames(j, bay).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
         dock: text(j.dk),
         carrier: text(j.carrier),
