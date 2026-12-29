@@ -217,6 +217,7 @@ function details(a: Doc, operator: string, notes: boolean): [string, string][] {
     ['Operator', operator || 'Not set yet'],
     ['Pallets', counted ? `${v(f.counted)} counted${v(a.pallets) ? ` of ${v(a.pallets)} booked` : ''}` : [v(a.pallets), v(a.pallets) && v(a.ptype)].filter(Boolean).join(' ')],
     ['Weight', Number(a.weight) ? `${Number(a.weight).toLocaleString('en-AU')} kg` : ''],
+    ['CHEP docket', v(a.chep) || v(f.chep)],
     ['Truck', [v(a.rego), v(a.ttype)].filter(Boolean).join(', ')],
     ['Trailer', [v(a.trailer), v(a.trailer2)].filter(Boolean).join(', ')],
     ['Driver', v(a.driver)],
