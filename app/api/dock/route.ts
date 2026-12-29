@@ -140,8 +140,6 @@ export async function POST(req: Request) {
       const timed = !old || old.date !== d.date || old.start !== d.start || Number(old.duration) !== Number(d.duration);
       d.door = old ? (old.door ?? '') : '';
       d.dk = old ? (old.dk ?? '') : '';
-      if (old?.bay === undefined) delete d.bay;
-      else d.bay = old.bay;
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
     }
