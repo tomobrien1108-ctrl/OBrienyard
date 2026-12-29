@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 import { newCode } from './pair-code';
 import { sessionKey } from './session';
 import { getStore } from './store';
-import { opNumbers, type Doc, type DockData } from './dock';
+import { bayOps, opNumbers, type Doc, type DockData } from './dock';
 
 // The bookings TV (/tv): shows today's bookings on a wall screen, with nobody signed in.
 // A new TV shows a short code. A Super user types it in under Settings > TV screens, and the TV gets its own cookie.
@@ -133,7 +133,17 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
   return c.length ? c.reduce((a, b) => (b[1] >= a[1] ? b : a))[0] : st;
 }
 
-// Visitors and drivers can see the TV, so this is all it is ever sent: no names, phones, licences, regos or notes.
+// Who is driving the forklift for a booking, worked out the same way as fkNames() in public/dock/app.html: whoever
+// started the job, or before that everyone picked under its operator on the Dock timeline. Change both together.
+function forkliftNames(j: Doc, bay: Doc | undefined): string[] {
+  const started = (j.fk as { by?: unknown } | undefined)?.by;
+  const by = !j.fkHand && (started || j.forklift);
+  const ops = bayOps(bay);
+  if (by && by !== 'Forklift' && (started || ops.includes(String(by)))) return [String(by)];
+  return ops; // the TV only shows today, so today's names are the right ones
+}
+
+// Visitors and drivers can see the TV, so this is all it is ever sent. The only names are the forklift operators': no driver names, phones, licences, regos or notes.
 export function tvBoard({ appts, docks }: DockData, d = new Date()) {
   const now = yardNow(d);
   const nos = opNumbers(docks);
@@ -142,23 +152,26 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
     .filter((j) => j.date === now.date && j.status !== 'Cancelled')
     .sort((a, b) => (text(a.start) || '99').localeCompare(text(b.start) || '99') || Number(a.no) - Number(b.no))
     .map((j) => ({ j, status: statusNow(j, docks, now) }));
-  const done = (s: string) => s === 'Completed' || s === 'No-show';
+  // Completed jobs go below everything still to do, so they never push an open one down the screen.
+  const open = day.filter((x) => x.status !== 'Completed' && x.status !== 'No-show');
+  const completed = day.filter((x) => x.status === 'Completed');
   return {
     date: now.date,
     total: day.length,
-    onSite: day.filter(({ j }) => j.task !== 'Task' && ['Arrived', 'At Door', 'In Progress'].includes(String(j.status))).length,
-    done: day.filter((x) => x.status === 'Completed').length,
+    onSite: day.filter(({ j }) => j.task !== 'Task' && ['Arrived', 'On Dock', 'At Door', 'In Progress'].includes(String(j.status))).length,
+    done: completed.length,
     late: day.filter((x) => x.status === 'Late').length,
-    hidden: day.filter((x) => done(x.status)).length,
-    rows: day.filter((x) => !done(x.status)).map(({ j, status }) => {
+    noShows: day.length - open.length - completed.length,
+    rows: [...open, ...completed].map(({ j, status }) => {
       const bay = docks.find((x) => x.id === j.door);
       const isTask = j.task === 'Task';
       return {
         time: text(j.start),
         customer: isTask ? text(j.title) || 'Task' : text(j.supplier),
+        line: j.task === 'Container unload' ? text(j.line) : '', // the shipping line, under the container number
         po: (j.task === 'Container unload' && text(j.container)) || text(j.ref), // a container job goes by its container number
-        status: status === 'At Door' ? 'With operator' : status,
-        operator: bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : '',
+        status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
+        operator: forkliftNames(j, bay).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
         dock: text(j.dk),
         carrier: text(j.carrier),
         task: text(j.task),

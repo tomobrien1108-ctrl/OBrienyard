@@ -34,7 +34,7 @@ export const isDocId = (id: unknown): id is string => typeof id === 'string' && 
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'chep', 'dk', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'container', 'seal', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'chep', 'dk', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'container', 'seal', 'line', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
@@ -300,7 +300,7 @@ export function driverCanReturn(a: Doc) {
   return a.status === 'Completed' && !!decl?.pre && !steps?.signed;
 }
 
-// A driver looking for their booking: an exact booking number, rego, container number or PO / reference.
+// A driver looking for their booking: an exact booking number, container number or PO / reference (not the rego: Tom, Dec 2026).
 // Phones only ever get the bookings they search for this way (or already have open), never the whole list.
 const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 // A PO / reference can hold more than one number ("13791598 24-12", "PO 13791598 / 13791602"): each part of 4 or
@@ -316,7 +316,7 @@ function refKeys(v: unknown) {
 export function driverMatch(a: Doc, q: string) {
   const n = norm(q);
   if (n.length < 3) return false;
-  if (String(a.no ?? '') === n || norm(a.rego) === n || norm(a.trailer) === n || norm(a.container) === n) return true;
+  if (String(a.no ?? '') === n || norm(a.container) === n) return true;
   const m = noPO(n);
   const ref = refKeys(a.ref), job = refKeys(a.jobref);
   return ref.has(n) || ref.has(m) || job.has(n) || job.has(m);
@@ -352,7 +352,7 @@ export async function autoArchive(settings: Settings, force = false) {
 // same booking number, time and bay, with a line in their history. They keep rolling each day until they are
 // started, completed, cancelled or marked no-show. "Started" means In Progress; a truck that arrived or was
 // called to its bay but never started still rolls, so it doesn't drop off today's timeline.
-export const ROLL_STATUSES = ['Requested', 'Booked', 'Confirmed', 'Delayed', 'Arrived', 'At Door'];
+export const ROLL_STATUSES = ['Requested', 'Booked', 'Confirmed', 'Delayed', 'Arrived', 'On Dock', 'At Door'];
 // If the app wasn't opened for a while, look back at most this many days (older ones are left where they are).
 const ROLL_MAX_DAYS = 7;
 const ROLL_KEY = 'dock-rollover';

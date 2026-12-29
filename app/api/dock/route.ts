@@ -6,6 +6,7 @@ import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { isNestleLoad } from '@/lib/nestle';
 import { keepEmailed } from '@/lib/nestle-mail';
+import { beforeReset, keepReset } from '@/lib/dock-reset';
 import { keepDeleted, remember } from '@/lib/dock-undo';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
@@ -157,6 +158,11 @@ export async function POST(req: Request) {
       let data = { ...(body.data as Doc), id: body.id };
       // Nestle paperwork from an email may have gone on while this screen had the booking open: saving mustn't take it off.
       const old = body.col === 'appts' ? await dockStore().get('appts', body.id) : null;
+      // The office reset this job while the screen still had it as it was.
+      if (beforeReset(old, data)) {
+        if (role === 'forklift') return NextResponse.json({ error: `The office reset job #${old!.no}. Check it and start again.` }, { status: 409 });
+        data = keepReset(old!, data) as typeof data;
+      }
       if (body.col === 'appts' && isNestleLoad(data)) data = keepEmailed(old, data);
       await dockStore().put(body.col, body.id, data);
       // Remember what the office changed, for the Undo button. The save has gone in, so a problem here mustn't look like a failed save.
