@@ -43,7 +43,7 @@ main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
   'use strict';
   var EVERY = 20000, WAITING = 5000, TURN = 15000, ROWS = 9, TZ = 'Australia/Melbourne';
   // Text and background for each status, matching the status colours in the dock app.
-  var COL = { Requested: '#8a5cd0', Booked: '#6b7480', Confirmed: '#2f6fde', 'Pick Released': '#9a6a2f', Allocated: '#12808f', 'Pick Started': '#c9413f', Picked: '#0ea5e9', Arrived: '#c98f12', 'With operator': '#e06a2b', 'In Progress': '#b8339a', Late: '#d2403a', Delayed: '#d2403a' };
+  var COL = { Requested: '#8a5cd0', Booked: '#6b7480', Confirmed: '#2f6fde', 'Pick Released': '#9a6a2f', Allocated: '#12808f', 'Pick Started': '#c9413f', Picked: '#0ea5e9', Arrived: '#c98f12', 'On dock': '#647d1a', 'With operator': '#e06a2b', 'In Progress': '#b8339a', Late: '#d2403a', Delayed: '#d2403a' };
   var data = null, page = 0, version = null, ahead = 0, lastOk = 0, failing = false;
 
   function el(id) { return document.getElementById(id); }
