@@ -498,8 +498,9 @@ const nextNo=()=>Math.max(300,...S.appts.map(j=>Number(j.no)||0))+1;
 const okUrl=u=>/^(\/_blob\/|https:\/\/|\/api\/dock\/files\/)/.test(String(u||''));
 function clash(j){if(!j.door||!j.start||['Cancelled','No-show'].includes(j.status))return null;const s=toM(j.start),e=s+Number(j.duration);return S.appts.find(o=>o.id!==j.id&&o.door===j.door&&o.date===j.date&&o.start&&!['Cancelled','No-show'].includes(o.status)&&toM(o.start)<e&&toM(o.start)+Number(o.duration)>s)}
 /* Dock: the physical dock or door the truck goes to, picked on the booking (j.dk). Separate from Operator (j.door), and optional.
-   The pick list is lists.docks, under Settings > Site, docks & staging bays. Until someone saves one, it's the names saved on Operators. */
-const dkList=()=>Array.isArray(S.lists.docks)?S.lists.docks:doors().map(d=>String(d.name||'')).filter(Boolean);
+   The pick list is lists.docks, under Settings > Site, docks & staging bays. Until someone saves one, it's the names saved on Operators plus DKMORE. */
+const DKMORE=['Dock 2','Dock 3','Dock 4']; // docks on site that have no operator of their own
+const dkList=()=>Array.isArray(S.lists.docks)?S.lists.docks:[...new Set([...doors().map(d=>String(d.name||'')).filter(Boolean),...DKMORE])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
 const dkOpts=v=>{const L=dkList();return`<option value="">Not set</option>${(v&&!L.includes(v)?[v,...L]:L).map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}</option>`).join('')}`};
 /* Another booking on the same dock at the same time. Only ever a warning: it never stops a save. */
 function dkClash(j){if(!j.dk||!j.start||['Cancelled','No-show','Completed'].includes(j.status))return null;const s=toM(j.start),e=s+Number(j.duration||60);return S.appts.find(o=>o.id!==j.id&&o.dk===j.dk&&o.date===j.date&&o.start&&!['Cancelled','No-show','Completed'].includes(o.status)&&toM(o.start)<e&&toM(o.start)+Number(o.duration||60)>s)}
