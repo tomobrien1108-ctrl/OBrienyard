@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 import { newCode } from './pair-code';
 import { sessionKey } from './session';
 import { getStore } from './store';
-import { opNumbers, type Doc, type DockData } from './dock';
+import { bayOps, opNumbers, type Doc, type DockData } from './dock';
 
 // The bookings TV (/tv): shows today's bookings on a wall screen, with nobody signed in.
 // A new TV shows a short code. A Super user types it in under Settings > TV screens, and the TV gets its own cookie.
@@ -133,7 +133,17 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
   return c.length ? c.reduce((a, b) => (b[1] >= a[1] ? b : a))[0] : st;
 }
 
-// Visitors and drivers can see the TV, so this is all it is ever sent: no names, phones, licences, regos or notes.
+// Who is driving the forklift for a booking, worked out the same way as fkNames() in public/dock/app.html: whoever
+// started the job, or before that everyone picked under its operator on the Dock timeline. Change both together.
+function forkliftNames(j: Doc, bay: Doc | undefined): string[] {
+  const started = (j.fk as { by?: unknown } | undefined)?.by;
+  const by = !j.fkHand && (started || j.forklift);
+  const ops = bayOps(bay);
+  if (by && by !== 'Forklift' && (started || ops.includes(String(by)))) return [String(by)];
+  return ops; // the TV only shows today, so today's names are the right ones
+}
+
+// Visitors and drivers can see the TV, so this is all it is ever sent. The only names are the forklift operators': no driver names, phones, licences, regos or notes.
 export function tvBoard({ appts, docks }: DockData, d = new Date()) {
   const now = yardNow(d);
   const nos = opNumbers(docks);
@@ -158,7 +168,7 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
         customer: isTask ? text(j.title) || 'Task' : text(j.supplier),
         po: (j.task === 'Container unload' && text(j.container)) || text(j.ref), // a container job goes by its container number
         status: status === 'At Door' ? 'With operator' : status,
-        operator: bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : '',
+        operator: forkliftNames(j, bay).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
         dock: text(j.dk),
         carrier: text(j.carrier),
         task: text(j.task),

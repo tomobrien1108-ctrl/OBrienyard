@@ -20,13 +20,13 @@ header img{height:3.4rem;display:block;margin-right:3rem}
 #clock{margin-left:auto;font-size:4.2rem;font-weight:900;line-height:1}
 main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
 .list{background:#fff;border:1px solid #d9dee3;border-radius:1rem;display:grid;grid-template-rows:4.2rem repeat(9,minmax(0,1fr)) 4rem;overflow:hidden}
-.row{display:grid;grid-template-columns:8.5rem minmax(0,1fr) 13rem 15rem 12.5rem minmax(0,1.05fr) 14.5rem 5.5rem;grid-column-gap:1.6rem;align-items:center;padding:0 2rem;border-top:1px solid #d9dee3}
-.dk .row{grid-template-columns:7.6rem minmax(0,1.1fr) 11.5rem 14rem 9.6rem 8.5rem minmax(0,1.05fr) 13.8rem 5.5rem;grid-column-gap:1.2rem}
-.row>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:grid;grid-template-columns:8.5rem minmax(0,1.05fr) 15rem 13.2rem 13rem minmax(0,1fr) 9rem 5.5rem;grid-column-gap:1.6rem;align-items:center;padding:0 2rem;border-top:1px solid #d9dee3}
+.dk .row{grid-template-columns:7.2rem minmax(0,1.05fr) 15rem 13.2rem 11rem 7rem minmax(0,1fr) 8.7rem 5.5rem;grid-column-gap:1.2rem}
+.row>*{overflow:hidden;line-height:1.18;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2} /* long names take a second line; the PO column fits a whole container number */
 .head{border:0;color:#5d6670;font-size:1.5rem}
 .time{font-size:2.5rem;font-weight:900}.cust{font-size:2.1rem;font-weight:700}
 .on{background:#fbf0f8}.lt{background:#fdeeed}
-.st{display:inline-block;font-weight:700;font-size:1.7rem;padding:.45rem 1.2rem;border-radius:.6rem}
+.st{display:inline-block;font-weight:700;font-size:1.7rem;padding:.45rem 1rem;border-radius:.6rem;line-height:1.25;white-space:nowrap}
 .foot{grid-row:11;border-top:1px solid #d9dee3;display:flex;justify-content:space-between;align-items:center;padding:0 2rem;color:#5d6670;font-size:1.5rem}
 .foot .bad{background:#d2403a;color:#fff;font-weight:700;padding:.5rem 1.4rem;border-radius:.6rem}
 .none{grid-row:2/11;display:grid;place-items:center;font-size:3.4rem;font-weight:700;color:#5d6670;border-top:1px solid #d9dee3}
