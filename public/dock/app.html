@@ -1457,7 +1457,7 @@ async function sheetPage(j){const f=j.fk||{},s=f.sheet||{},t=j.tcd||{};
  const chk=(txt,v,na)=>{const h=Math.max(46,lines(txt,q3-M-16,19).length*23+14);box(M,y,q3,y+h);text(txt,M,q3,y,y+h,19);['Yes','No','N/A'].forEach((o,i)=>{box(q[i],y,q[i+1],y+h);if(o!=='N/A'||na)pick(o,(q[i]+q[i+1])/2,y+h/2,v===o,18)});y+=h};
  if(f.checks)chk('PO, truck rego, carrier and product checked against the booking before loading','Yes');
  chkOf(j).forEach(([k,txt,yn])=>chk(k==='v9'?'Have security seals been applied to the truck or trailer?':txt,s[k],!yn));
- /* only loads signed before the question was taken off the sheet have an answer */if(f.ncReported)chk('Any non-conformances reported to team leader / supervisor',f.ncReported);
+ /* only jobs counted before the question was taken off have an answer */if(f.ncReported)chk('Any non-conformances reported to team leader / supervisor',f.ncReported);
  wide('Seal numbers',f.seal);wide('Comments',f.comments,70);y+=18;
  bar('Signed by forklift operator');{const h=96,m=M+400,n=R-260;box(M,y,m,y+h);box(m,y,n,y+h);box(n,y,R,y+h);text('Name',M,m,y,y+28,15);text('Signature',m,n,y,y+28,15);text('Date and time',n,R,y,y+28,15);text(f.by,M,m,y+26,y+h,22);await sig(f.sig,m+90,y,n,y+h);text(`${dmy(ymd(new Date(f.sheetAt)))} ${hm(f.sheetAt)}`,n,R,y+26,y+h,20);y+=h}
  font(14);x.fillStyle='#666';x.fillText(`Booking #${j.no} · ${SITE()} · printed ${dmy(today())} ${hm(Date.now())}`,M,PH-28);
@@ -1627,13 +1627,11 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
   return`<div class="fk">${top}${details}<div class="panel" style="margin-top:14px;display:grid;gap:12px;max-width:560px"><h3>${hand||owner&&owner!==S.me?'Take over this job':'Who is working this job?'}</h3><p class="note" style="margin:0">${why} The job carries on from where it was left${hand?' ('+esc(hand.step)+')':''}.</p>
   ${usersOn()||window.obMe&&S.me?`<p style="margin:0">Signed in as <b>${esc(S.me)}</b></p>`:`<label>Your name<input id="fkme" value="${esc(S.me)}" placeholder="Your name" autocomplete="name"></label>`}<p class="err" id="fkerr"></p><button class="btn o big" data-a="fktake">${hand||owner&&owner!==S.me?'Take over':'Start working'}</button></div></div>`}
  /* pallet count fields, shared by the count step and a load's check sheet */
- const c=fkCount(j,D),diff=c!==''&&Number(c)!==Number(j.pallets||0),ncr=D.ncr??f.ncReported;
+ const c=fkCount(j,D),diff=c!==''&&Number(c)!==Number(j.pallets||0);
  const palRows=`<p class="note" style="margin:0">Booked: <b>${esc(j.pallets||0)} ${esc(j.ptype||'')}</b></p>
   <div class="row2"><label>Pallets counted<input type="number" min="0" inputmode="numeric" data-fd="counted" value="${esc(c)}" class="num" style="font-size:28px;min-height:60px"></label><label>Pallet type<select data-fd="ptype">${['CHEP','Loscam','Plain','Mixed','Loose cartons'].map(x=>`<option ${x===(D.ptype||f.ptype||j.ptype)?'selected':''}>${x}</option>`).join('')}</select></label></div>
   <div class="row2"><label>Damaged pallets<input type="number" min="0" inputmode="numeric" data-fd="damaged" value="${esc(D.damaged??f.damaged??0)}"></label><label>CHEP docket number<input data-fd="chep" value="${esc(D.chep??chepOf(j))}" autocomplete="off" placeholder="Optional"></label></div>`;
- /* loads don't ask about non-conformances, only the unload and cross-dock count does */
- const palNotes=`${out?'':`<div class="ckrow"><span><b>Have you reported any non-conformances to your team leader / supervisor?</b></span><span class="yn">${['Yes','No'].map(o=>`<button class="btn sm" data-ncr="${o}" aria-pressed="${ncr===o}">${o}</button>`).join('')}</span></div>`}
-  ${diff?`<p class="warn" style="margin:0">That's ${Number(c)>Number(j.pallets||0)?'more':'fewer'} than booked (${esc(j.pallets||0)}). Add a note below.</p>`:''}
+ const palNotes=`${diff?`<p class="warn" style="margin:0">That's ${Number(c)>Number(j.pallets||0)?'more':'fewer'} than booked (${esc(j.pallets||0)}). Add a note below.</p>`:''}
   <label>${out?'Pallet note':'Note'}<textarea data-fd="cnote" rows="2" placeholder="Short shipped, extra pallets, damage…">${esc(D.cnote??f.cnote??'')}</textarea></label>`;
  let body='';
  if(stage==='check'){const t=toT(nowM());
@@ -1671,11 +1669,9 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
 const st0=j=>j.steps||{};
 /* The pallet fields as typed: {fk} to save, or {err} to show. */
 function palRead(j,D){const f=j.fk||{},c=fkCount(j,D);if(c==='')return{err:'Enter the pallets counted.'};
- const cnote=D.cnote??f.cnote??'',out=kind(j)==='out',ncr=D.ncr??f.ncReported;if(Number(c)!==Number(j.pallets||0)&&!String(cnote).trim())return{err:"The count doesn't match the booking. Add a note."};
- if(!out&&!ncr)return{err:'Answer: have you reported any non-conformances to your team leader / supervisor?'};
- return{fk:{...(out?{}:{ncReported:ncr}),counted:Number(c),ptype:D.ptype||f.ptype||j.ptype,damaged:Number(D.damaged??f.damaged??0),cnote,chep:String(D.chep??chepOf(j)).trim()}}}
+ const cnote=D.cnote??f.cnote??'';if(Number(c)!==Number(j.pallets||0)&&!String(cnote).trim())return{err:"The count doesn't match the booking. Add a note."};
+ return{fk:{counted:Number(c),ptype:D.ptype||f.ptype||j.ptype,damaged:Number(D.damaged??f.damaged??0),cnote,chep:String(D.chep??chepOf(j)).trim()}}}
 const palLog=(j,p)=>verb(j)+' complete, '+p.counted+' pallets counted'+(p.damaged?', '+p.damaged+' damaged':'')+(p.chep?', CHEP docket '+p.chep:'');
-const palNc=p=>p.ncReported?'. Non-conformances reported to team leader / supervisor: '+p.ncReported:'';
 async function fkAct(a){const j=appt(S.fk.job);if(!j)return;const D=fd(j.id),f=j.fk||{},err=$('#fkerr'),nm=S.me||D.name||'Forklift';
  if(a==='fkstart'||a==='fkstartnp'){if(!D.po||!D.rego||!D.det){err.textContent='Tick all three checks first, or tap Details are wrong.';return}
   const noShip=kind(j)==='out'&&!(j.shipPhotos||[]).length;const wasSkip=skipped(j,'shipPhotos');if(noShip&&!wasSkip&&a==='fkstart'){D.shipAsk=true;render();const b=$('#shipbox');if(b)b.scrollIntoView({block:'center'});return}
@@ -1695,14 +1691,14 @@ async function fkAct(a){const j=appt(S.fk.job);if(!j)return;const D=fd(j.id),f=j
  else if(a==='fkcount'){const p=palRead(j,D);if(p.err){err.textContent=p.err;return}
   const inb=kind(j)==='in';
   /* inbound: the declaration covers the check sheet, so the job completes here */const done=inb?{sheet:{},seal:'',comments:'',by:S.me||f.by||'',sheetAt:tnow()}:{};
-  S.fk.stage='';await upd(j,{steps:{...j.steps,loaded:tnow()},pallets:j.pallets,chep:p.fk.chep,fk:{...f,...done,...p.fk,...(inb?{staging:String(D.staging??f.staging??'').trim()}:{}),end:toT(nowM())}},palLog(j,p.fk)+(inb&&String(D.staging??'').trim()?', staged in '+String(D.staging).trim():'')+(inb&&(f.photos||[]).length?', staging bay photo taken':'')+palNc(p.fk),nm)}
+  S.fk.stage='';await upd(j,{steps:{...j.steps,loaded:tnow()},pallets:j.pallets,chep:p.fk.chep,fk:{...f,...done,...p.fk,...(inb?{staging:String(D.staging??f.staging??'').trim()}:{}),end:toT(nowM())}},palLog(j,p.fk)+(inb&&String(D.staging??'').trim()?', staged in '+String(D.staging).trim():'')+(inb&&(f.photos||[]).length?', staging bay photo taken':''),nm)}
  else if(a==='fksheet'){const out=kind(j)==='out',p=out?palRead(j,D):{fk:{}};if(p.err){err.textContent=p.err;return}const items=out?chkOf(j):[];const miss=items.filter(([k])=>!D.items[k]);if(miss.length){err.textContent='Answer every line ('+miss.length+' left).';return}
   const no=items.filter(([k])=>D.items[k]==='No');if(no.length&&!String(D.comments||'').trim()){err.textContent='Add a comment for each No.';return}
   if(kind(j)==='out'){/* seal numbers are optional, except Martin Brower loads (note 2 on the Asahi checklist) */if(needSeal(j)&&(D.items.v9!=='Yes'||!String(D.seal||'').trim())){err.textContent='Martin Brower loads must be sealed with numbered security seals. Fit the seals and record the numbers.';return}}
   const sig=S.sigs['fk'+j.id];if(!sig){err.textContent='Sign the sheet.';return}const who=String(D.name??S.me).trim();if(!who){err.textContent='Add your name.';return}
   /* a load finishes here: the count and the sheet save together, with a history line each (not again if an older version already saved the count) */
   const was=j.steps&&j.steps.loaded,recount=out&&(!was||Object.keys(p.fk).some(k=>String(p.fk[k]??'')!==String(f[k]??'')));
-  await upd(recount?{...j,history:hist(j,palLog(j,p.fk)+palNc(p.fk),who)}:j,{...(out&&!was?{steps:{...j.steps,loaded:tnow()}}:{}),...(out?{chep:p.fk.chep}:{}),fk:{...f,...p.fk,...(out&&!was?{end:toT(nowM())}:{}),sheet:{...D.items},seal:D.seal||'',comments:D.comments||'',sig,by:who,sheetAt:tnow()},...(isVci(j.tcd)||isIldOut(j.tcd)?{tcd:{...j.tcd,driver:j.tcd.driver||j.driver||'',pdf:null}}:{}),...(j.ild?{ild:{...j.ild,driver:j.ild.driver||j.driver||'',pdf:null}}:{})},(kind(j)==='in'?'Inbound':'Outbound')+' load check sheet signed by '+who+(no.length?': '+no.length+' issue(s)':': all OK'),who);S.fk.stage='';if(isVci(j.tcd)||isIldOut(j.tcd)){if(S.kept)S.kept[j.id]=0;setTimeout(()=>tcdAutoKeep(j.id),1500)}}
+  await upd(recount?{...j,history:hist(j,palLog(j,p.fk),who)}:j,{...(out&&!was?{steps:{...j.steps,loaded:tnow()}}:{}),...(out?{chep:p.fk.chep}:{}),fk:{...f,...p.fk,...(out&&!was?{end:toT(nowM())}:{}),sheet:{...D.items},seal:D.seal||'',comments:D.comments||'',sig,by:who,sheetAt:tnow()},...(isVci(j.tcd)||isIldOut(j.tcd)?{tcd:{...j.tcd,driver:j.tcd.driver||j.driver||'',pdf:null}}:{}),...(j.ild?{ild:{...j.ild,driver:j.ild.driver||j.driver||'',pdf:null}}:{})},(kind(j)==='in'?'Inbound':'Outbound')+' load check sheet signed by '+who+(no.length?': '+no.length+' issue(s)':': all OK'),who);S.fk.stage='';if(isVci(j.tcd)||isIldOut(j.tcd)){if(S.kept)S.kept[j.id]=0;setTimeout(()=>tcdAutoKeep(j.id),1500)}}
  else if(a==='fksigclr'){const c=$('#fksig');c.getContext('2d').clearRect(0,0,c.width,c.height);S.sigs['fk'+j.id]=''}
  else if(a==='fkback'){S.fk.job=null;S.fk.stage='';render()}
  else if(a==='fkend'){const stp=fkName(j,fkStage(j));const who=S.me||'Forklift';
@@ -2205,7 +2201,6 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  else if(d.fkgo){const j=appt(S.fk.job);if(document.activeElement)document.activeElement.blur();if(j)fkGo(j,d.fkgo)}
  else if(d.tci||d.tcm||d.tca){const D=fd(S.fk.job);fkTouch(D);const T=tcDraft(appt(S.fk.job));if(d.tci){T.items[d.tci]=d.v;if(d.tci==='12'&&d.v==='N/A'&&!String(T.seal||'').trim())T.seal='N/A';if(d.v==='No'){const nn=Object.entries(T.items).filter(([,x])=>x==='No').map(([k])=>k);if(!String(T.fault||'').trim()||/^[\d.\s]*$/.test(T.fault))T.fault=nn.map(n=>n+'. ').join('\n');render();const b=$('#tcnc');if(b){b.scrollIntoView({behavior:'smooth',block:'center'});const ta=b.querySelector('[data-tc=fault]');if(ta)setTimeout(()=>{ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length)},350)}return}}else if(d.tcm)T.movement=d.tcm;else{const i=T.act.indexOf(d.tca);if(i<0)T.act.push(d.tca);else T.act.splice(i,1)}render()}
  else if(d.fdi){const D=fd(S.fk.job);D.items[d.fdi]=d.v;render()}
-  else if(d.ncr){const D=fd(S.fk.job);D.ncr=d.ncr;render()}
  else if(d.stg!==undefined){const D=fd(S.fk.job);D.staging=D.staging===d.stg?'':d.stg;render()}
  else if(d.a&&d.a.startsWith('fk'))await fkAct(d.a);
  else if(d.skipph==='pod'){const j=appt(S.dv.id);if(j)await put('appts',{...j,pod:{...(j.pod||{}),skip:{t:tnow()}},history:hist(j,'Paperwork photo skipped',j.driver||'Driver')})}
