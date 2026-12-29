@@ -95,6 +95,7 @@ The statuses are worked out in `lib/tv.ts` the same way as `nowSt()` in `public/
 
 Once a day (when the dock app is open, or when `/api/dock/mail/cron` runs), bookings dated more than 90 days ago move from the live list to the `dock_archive` table, so the dock app and the driver check-in pages stay quick as the years go by. Nothing is deleted. In Bookings, picking an old date, or searching with **All dates** on, shows archived bookings too, and they can still be opened, printed and changed. The cut-off is `ARCHIVE_DAYS` in `lib/dock.ts`.
 
+- **Going back a step** (Forklift view): the steps along the top of a job are buttons, so an operator can reopen an earlier step and come forward again. Nothing already entered is lost, the start times stay, and a signed inspection only changes when it's signed again. Each change goes in the booking's history.
 - **Live chat** (dock app): forklift operators get a **Chat to supervisor** button on every tablet screen. Every Supervisor and Super user sees the messages under **Forklift chat** and can answer. Messages typed with no signal wait on the tablet and send later. The box shows the last 14 days.
 
 ## Running it
