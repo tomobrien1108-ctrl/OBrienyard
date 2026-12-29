@@ -173,7 +173,7 @@ function drawDocs() {
 function drawPod() {
   const p = cur.pod; $('#fPodC').hidden = !p;
   if (!p) return;
-  $('#fPod').innerHTML = `<p style="margin:0">Signed by <b>${esc(p.name)}</b> <small style="color:var(--mut)">${esc(p.at || '')}</small></p><div class="podv">${p.sig ? `<a href="${esc(p.sig)}" target="_blank"><img src="${esc(p.sig)}" alt="Signature"></a>` : ''}${(p.photos || []).map(u => `<a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt="Delivery photo"></a>`).join('')}</div>`;
+  $('#fPod').innerHTML = `<p style="margin:0">Signed by <b>${esc(p.name)}</b> <small style="color:var(--mut)">${esc(p.at || '')}</small></p>${p.noPhoto ? '<p style="margin:4px 0 0;color:var(--mut)">Driver skipped the photo</p>' : ''}<div class="podv">${p.sig ? `<a href="${esc(p.sig)}" target="_blank"><img src="${esc(p.sig)}" alt="Signature"></a>` : ''}${(p.photos || []).map(u => `<a href="${esc(u)}" target="_blank"><img src="${esc(u)}" alt="Delivery photo"></a>`).join('')}</div>`;
 }
 $('#fFile').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
@@ -314,7 +314,7 @@ $('#lSave').onclick = async () => {
 };
 
 // ---------- driver app (office preview, and the drivers' own phones) ----------
-let me = '', scr = 'list', pj = null, photos = [], signed = false, drvNames = [], dSigned = false;
+let me = '', scr = 'list', pj = null, photos = [], noPhoto = false, signed = false, drvNames = [], dSigned = false;
 const back = `<button class="bk" data-go="back" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>`;
 const kv = (k, v) => `<div class="kv"><small>${k}</small><div>${v}</div></div>`;
 const stepLbl = (b, k) => (k === 3 ? b.task || STEPS[3] : STEPS[k]);
@@ -356,7 +356,7 @@ function drawPhone() {
       `<div class="cta">${b.st === 'done' ? '<p style="text-align:center;color:var(--mut)">Delivered and signed for by ' + esc((b.pod && b.pod.name) || 'receiver') + '</p>' : n >= STEPS.length ? '<button class="btn pri" data-go="pod">Proof of delivery</button>' : `<button class="btn pri" data-go="step">Add update: ${esc(stepLbl(b, n))}</button>`}</div>`;
   } else if (scr === 'pod') {
     h = `<div class="ph">${back}<h3>Proof of delivery<br><small style="color:var(--mut);font-weight:400">Job #${pj.job}</small></h3><span style="width:40px"></span></div>
-    <h2>Upload photos</h2><div class="pics">${photos.map(u => `<img src="${esc(u)}" alt="Delivery photo">`).join('')}${photos.length < 6 ? '<label aria-label="Add photo">+<input type="file" accept="image/*" multiple id="ph"></label>' : ''}</div>
+    <h2>Upload photos</h2><div class="pics">${photos.map(u => `<img src="${esc(u)}" alt="Delivery photo">`).join('')}${photos.length < 6 ? '<label aria-label="Add photo">+<input type="file" accept="image/*" multiple id="ph"></label>' : ''}</div>${photos.length ? '' : `<button class="btn" data-go="skipph" style="margin-top:8px"${noPhoto ? ' disabled' : ''}>${noPhoto ? 'Photo skipped' : 'Skip photo'}</button>`}
     <div style="display:flex;justify-content:space-between;margin-top:16px"><h2>Signature</h2><button class="bk" style="width:auto;color:var(--blue);font-size:14px" data-go="clear">Clear</button></div><canvas class="sig" id="sig"></canvas>
     <label class="l" for="rname">Receiver name</label><input class="in" id="rname" placeholder="e.g. John Smith">
     <div class="cta"><button class="btn" style="background:var(--prog);border-color:var(--prog);color:#fff" data-go="complete">Complete job</button></div>`;
@@ -380,7 +380,7 @@ async function act(action, pod) {
 }
 $('#asDrv').onchange = e => { me = e.target.value; scr = 'list'; drawPhone(); };
 $('#scr').addEventListener('click', async e => {
-  const o = e.target.closest('[data-open]'); if (o) { pj = B.find(b => b.id === o.dataset.open); scr = 'detail'; photos = []; return drawPhone(); }
+  const o = e.target.closest('[data-open]'); if (o) { pj = B.find(b => b.id === o.dataset.open); scr = 'detail'; photos = []; noPhoto = false; return drawPhone(); }
   const g = e.target.closest('[data-go]'); if (!g || g.disabled) return; const a = g.dataset.go;
   if (a === 'login') return login();
   if (a === 'back') scr = { detail: 'list', steps: 'detail', pod: 'steps' }[scr] || 'list';
@@ -388,6 +388,7 @@ $('#scr').addEventListener('click', async e => {
   else if (a === 'steps') scr = 'steps';
   else if (a === 'step') { g.disabled = true; await act('step'); }
   else if (a === 'pod') scr = 'pod';
+  else if (a === 'skipph') { noPhoto = true; g.disabled = true; g.textContent = 'Photo skipped'; return; } // no redraw: it would clear the signature
   else if (a === 'clear') return sigInit();
   else if (a === 'complete') {
     const nm = $('#rname').value.trim(); if (!signed || !nm) { toast('Add a signature and receiver name first'); return; }
@@ -395,7 +396,7 @@ $('#scr').addEventListener('click', async e => {
     try {
       const blob = await new Promise(ok => $('#sig').toBlob(ok, 'image/png'));
       const sig = await upload(blob);
-      if (!(await act('complete', { name: nm, sig, photos }))) { g.disabled = false; g.textContent = 'Complete job'; return; }
+      if (!(await act('complete', { name: nm, sig, photos, noPhoto: noPhoto && !photos.length }))) { g.disabled = false; g.textContent = 'Complete job'; return; }
       toast(`Job ${pj.job} completed`); scr = 'list';
     } catch (err) { toast(err.message); g.disabled = false; g.textContent = 'Complete job'; return; }
   }

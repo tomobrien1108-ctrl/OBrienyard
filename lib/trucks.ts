@@ -235,12 +235,12 @@ export function applyDriverAction(j: Doc, action: string, pod: unknown, who: str
   }
   if (action === 'complete') {
     if (steps.length < STEPS.length) return 'Finish the job steps first.';
-    const p = (pod && typeof pod === 'object' ? pod : {}) as { name?: unknown; sig?: unknown; photos?: unknown };
+    const p = (pod && typeof pod === 'object' ? pod : {}) as { name?: unknown; sig?: unknown; photos?: unknown; noPhoto?: unknown };
     const name = str(p.name, 80).trim();
     const sig = typeof p.sig === 'string' && FILE_URL.test(p.sig) ? p.sig : '';
     if (!name || !sig) return 'Add a signature and receiver name first.';
     const photos = Array.isArray(p.photos) ? p.photos.filter((u): u is string => typeof u === 'string' && FILE_URL.test(u)).slice(0, 6) : [];
-    j.pod = { name, sig, photos, at: stamp() };
+    j.pod = { name, sig, photos, at: stamp(), ...(p.noPhoto === true && !photos.length ? { noPhoto: true } : {}) };
     j.st = 'done';
     addHist(j, 'Job completed, signed by ' + name, who);
     return null;

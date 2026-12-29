@@ -32,7 +32,7 @@ export const isDocId = (id: unknown): id is string => typeof id === 'string' && 
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'chep', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
@@ -447,6 +447,14 @@ export function addInductedDriver(lists: Record<string, unknown> | null, rec: Re
   const had = drivers.find((d) => d.lic === lic);
   // A driver doing the induction again keeps their induction number.
   const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: str(rec.carrier, 80) ?? '', inducted: Date.now(), site: str(rec.site, 120) ?? '', ...(had?.ind ? { ind: had.ind } : {}) };
+  // The rules the driver had on screen and the words they ticked. Each version is kept once, and the driver points to it.
+  const rules = (Array.isArray(rec.rules) ? rec.rules : []).slice(0, 80).map((r) => str(r, 400)?.trim()).filter((r): r is string => !!r);
+  const say = str(rec.say, 300) ?? '';
+  if (rules.length && say) {
+    const agreed = crypto.createHash('sha256').update(JSON.stringify([say, rules])).digest('base64url').slice(0, 12);
+    const sets = (base.indSets ?? {}) as Record<string, unknown>;
+    return { ...base, indSets: { ...sets, [agreed]: sets[agreed] ?? { rules, say } }, drivers: numberInductions([...drivers.filter((d) => d.lic !== lic), { ...clean, agreed }]).drivers };
+  }
   return { ...base, drivers: numberInductions([...drivers.filter((d) => d.lic !== lic), clean]).drivers };
 }
 
