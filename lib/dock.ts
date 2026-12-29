@@ -539,6 +539,11 @@ export function renameInBooking(a: Doc, from: string, to: string): Doc | null {
     next.reqBy = to;
     changed = true;
   }
+  // Otherwise a job they've acknowledged would pop up again under the new name.
+  if (Array.isArray(a.ack) && a.ack.some((x) => x?.by === from)) {
+    next.ack = a.ack.map((x) => (x?.by === from ? { ...x, by: to } : x));
+    changed = true;
+  }
   if (!jobDone(a)) {
     if (a.forklift === from) {
       next.forklift = to;
