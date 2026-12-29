@@ -1,6 +1,6 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { getSession } from '@/lib/session';
+import { getSession, onTablets } from '@/lib/session';
 import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, opNumbers, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
@@ -76,11 +76,13 @@ export async function GET(req: Request) {
       const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
       return NextResponse.json({ ...data, lists: withoutContacts(data.lists), docks, appts, at: now, me, staff }, { headers });
     }
+    // Who is signed in on the yard tablets now, for the Operator column on the bookings list.
+    const on = await onTablets();
     if (since && !Number.isNaN(Date.parse(since))) {
-      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me, archive }, { headers });
+      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me, archive, on }, { headers });
     }
     const data = await dockStore().all();
-    return NextResponse.json({ ...data, at: now, me, staff, archive }, { headers });
+    return NextResponse.json({ ...data, at: now, me, staff, archive, on }, { headers });
   } catch (e) {
     return serverError('dock load', e);
   }

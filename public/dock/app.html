@@ -876,11 +876,19 @@ async function togRec(id){const r=rec(id);if(!r)return;const n={...r,enabled:r.e
 const fkOps=()=>(window.obStaff&&window.obStaff.length?[...window.obStaff]:users().filter(u=>(u.screens||[]).includes('forklift')).map(u=>u.name)).sort((a,b)=>a.localeCompare(b));
 // A bay can have several forklift operators. Stored as ops: [names]; op keeps the first name for anything older that reads it.
 const bOps=d=>!d?[]:Array.isArray(d.ops)?d.ops.filter(n=>typeof n==='string'&&n):d.op?[d.op]:[];
-// Who is driving the forklift for a booking: whoever started the job, or before that everyone picked under its operator on the Dock timeline.
+// Who is on a booking now (the Operator column). lib/tv.ts works it out the same way for the TV: change both together.
+// Finished jobs keep whoever did them. On today's unfinished jobs it's whoever has the job, as long as they're still signed in on a yard tablet.
+// If they aren't, it's whoever signed in last under the same operator, even before they tap Take over. The job's own record and History don't change.
+// Before a job starts it's whoever is signed in under its operator, or everyone picked there on the Dock timeline if nobody is.
 // The timeline keeps today's names only, so an earlier booking nobody signed for shows no name rather than today's.
-const fkNames=j=>{const d=dock(j.door),by=!j.fkHand&&((j.fk&&j.fk.by)||j.forklift);
- if(by&&by!=='Forklift'&&((j.fk&&j.fk.by)||onBay(d,by)))return[by]; // the office can start a task too, and that name isn't the driver
- return j.date&&j.date<today()?[]:bOps(d)};
+const fkNames=j=>{const d=dock(j.door),ops=bOps(d),st=j.fk&&j.fk.by,by=st||j.forklift,hand=j.fkHand;
+ const owner=!hand&&by&&by!=='Forklift'&&(st||ops.includes(by))?by:''; // the office can start a task too, and that name isn't the driver
+ if(fkDone(j)||(j.steps||{}).signed||['Completed','Cancelled','No-show'].includes(j.status)||j.date!==today())return owner?[owner]:j.date&&j.date<today()?[]:ops;
+ const on=window.obOn||[],here=on.filter(x=>ops.includes(x.name)&&!(hand&&hand.from===x.name));
+ if(!owner)return here.length?[...new Set(here.map(x=>x.name))]:ops;
+ if(on.some(x=>x.name===owner))return[owner];
+ const last=Math.max(0,...(j.history||[]).filter(h=>h.by===owner).map(h=>Number(h.t)||0));
+ const now=here.find(x=>ops.includes(owner)||x.at>last);return[now?now.name:owner]};
 const onBay=(d,n)=>!!n&&bOps(d).includes(n);
 const setOps=(d,ops)=>({...d,ops,op:ops[0]||''});
 // One compact dropdown per bay: shows the operator (or "Name +1"), and opens to a tick list.
@@ -2187,6 +2195,7 @@ async function suRemove(id,t){const p=SU.list.find(x=>x.id===id);if(!p)return;if
 document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||!t.dataset.sf||t.tagName==='SELECT')return;const r=t.closest('[data-su]');if(!r)return;(SU.d[r.dataset.su]=SU.d[r.dataset.su]||{})[t.dataset.sf]=t.dataset.sf==='pin'?t.value.replace(/\D/g,''):t.value;if(t.dataset.sf==='pin'&&t.value!==SU.d[r.dataset.su].pin)t.value=SU.d[r.dataset.su].pin;const b=r.querySelector('[data-susave]');if(b)b.classList.add('o')});
 document.addEventListener('change',e=>{const t=e.target;if(t.tagName!=='SELECT'||!t.dataset||!t.dataset.sf)return;const r=t.closest('[data-su]');if(!r)return;(SU.d[r.dataset.su]=SU.d[r.dataset.su]||{})[t.dataset.sf]=t.value;t.blur();render()});
 // The signed-in name is always the name on the job. It follows a name change straight away.
+addEventListener('obon',()=>{if(S.mode!=='loading'&&route()==='bookings')render()}); // someone signed in or out on a yard tablet
 addEventListener('obme',()=>{if(window.obMe&&window.obMe.name&&S.me!==window.obMe.name){S.me=window.obMe.name;$('#me').value=S.me;keep()}if(S.mode!=='loading')render()});
 // What a driver agreed to at their induction. The server keeps each version of the rules once (indSets) and the driver points to theirs.
 const agreedOf=x=>Array.isArray(x.rules)?{rules:x.rules,say:x.say}:((S.lists.indSets||{})[x.agreed]||null);

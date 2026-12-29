@@ -524,7 +524,7 @@ export function bookingRequest(id: string, d: Record<string, unknown>, by: strin
 // ---- When someone's name changes ----
 
 // A booking the forklift operator has finished. It keeps the name it was signed with.
-const jobDone = (a: Doc) => {
+export const jobDone = (a: Doc) => {
   const steps = (a.steps ?? {}) as Record<string, unknown>;
   const fk = a.fk as Record<string, unknown> | undefined;
   return ['Completed', 'Cancelled', 'No-show'].includes(String(a.status)) || !!steps.signed || !!(steps.loaded && (!fk || fk.sheetAt));
