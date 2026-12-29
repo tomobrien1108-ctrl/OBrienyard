@@ -141,6 +141,7 @@ export async function POST(req: Request) {
       const old = await dockStore().get('appts', body.id);
       const timed = !old || old.date !== d.date || old.start !== d.start || Number(old.duration) !== Number(d.duration);
       d.door = old ? (old.door ?? '') : '';
+      d.dk = old ? (old.dk ?? '') : '';
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
     }

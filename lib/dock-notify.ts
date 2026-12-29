@@ -215,6 +215,7 @@ function details(a: Doc, operator: string, notes: boolean): [string, string][] {
     ['Time', v(a.start) || 'Not set yet'],
     ['Dispatch date', a.task === 'Load' ? longDate(a.dispatch) : ''],
     ['Operator', operator || 'Not set yet'],
+    ['Dock', v(a.dk)],
     ['Pallets', counted ? `${v(f.counted)} counted${v(a.pallets) ? ` of ${v(a.pallets)} booked` : ''}` : [v(a.pallets), v(a.pallets) && v(a.ptype)].filter(Boolean).join(' ')],
     ['Weight', Number(a.weight) ? `${Number(a.weight).toLocaleString('en-AU')} kg` : ''],
     ['CHEP docket', v(a.chep) || v(f.chep)],
