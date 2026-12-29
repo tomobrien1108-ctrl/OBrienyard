@@ -156,9 +156,10 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
       return {
         time: text(j.start),
         customer: isTask ? text(j.title) || 'Task' : text(j.supplier),
-        po: text(j.ref),
+        po: (j.task === 'Container unload' && text(j.container)) || text(j.ref), // a container job goes by its container number
         status: status === 'At Door' ? 'With operator' : status,
         operator: bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : '',
+        dock: text(j.dk),
         carrier: text(j.carrier),
         task: text(j.task),
         pallets: isTask ? '' : String(Number(j.pallets) || 0),

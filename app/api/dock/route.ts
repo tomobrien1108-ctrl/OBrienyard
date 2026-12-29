@@ -4,6 +4,9 @@ import { getSession } from '@/lib/session';
 import { archiveBefore, autoArchive, autoRollover, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, opNumbers, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
+import { isNestleLoad } from '@/lib/nestle';
+import { keepEmailed } from '@/lib/nestle-mail';
+import { keepDeleted, remember } from '@/lib/dock-undo';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
 import { track } from '@/lib/security';
@@ -137,6 +140,7 @@ export async function POST(req: Request) {
       const old = await dockStore().get('appts', body.id);
       const timed = !old || old.date !== d.date || old.start !== d.start || Number(old.duration) !== Number(d.duration);
       d.door = old ? (old.door ?? '') : '';
+      d.dk = old ? (old.dk ?? '') : '';
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
     }
@@ -144,11 +148,19 @@ export async function POST(req: Request) {
     if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return refuse('Only a Super user can remove an operator.');
     if (body.op === 'del') {
       const old = body.col === 'appts' ? await dockStore().get('appts', body.id) : null;
+      // Kept for a day, so the delete can be undone.
+      if (old) await keepDeleted(old, s.name);
       await dockStore().del(body.col, body.id);
       const label = body.col === 'appts' ? `booking ${old?.no ?? body.id}${old?.date ? ` (${old.date})` : ''}` : body.col === 'docks' ? `operator ${body.id}` : `${body.col} ${body.id}`;
       await track({ kind: 'delete', staffId: s.sub, name: s.name, role, detail: `Deleted ${label}` });
     } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
-      await dockStore().put(body.col, body.id, { ...(body.data as Doc), id: body.id });
+      let data = { ...(body.data as Doc), id: body.id };
+      // Nestle paperwork from an email may have gone on while this screen had the booking open: saving mustn't take it off.
+      const old = body.col === 'appts' ? await dockStore().get('appts', body.id) : null;
+      if (body.col === 'appts' && isNestleLoad(data)) data = keepEmailed(old, data);
+      await dockStore().put(body.col, body.id, data);
+      // Remember what the office changed, for the Undo button. The save has gone in, so a problem here mustn't look like a failed save.
+      if (old && role !== 'forklift') await remember(old, data, { sub: s.sub, name: s.name }).catch((e) => console.error('[dock undo]', e));
       // Counted so a burst of changes by one person stands out.
       if (body.col === 'appts') await track({ kind: 'edit', staffId: s.sub, name: s.name, role, detail: `Changed booking ${(body.data as Doc).no ?? body.id}` });
     } else {

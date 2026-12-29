@@ -246,6 +246,26 @@
     }, function () { return null; });
   } : null;
 
+  // Undo (office page): everything waiting goes to the server first, then the server works out what can be put back.
+  function settled(n) {
+    return flush().then(function () {
+      if (!queue.length) return null;
+      if (n > 0 && state === 'ok') return new Promise(function (ok) { setTimeout(ok, 250); }).then(function () { return settled(n - 1); });
+      throw new Error('No signal. Try again when it comes back.');
+    });
+  }
+  function undoCall(body) {
+    return settled(20).then(function () { return api('POST', BASE + '/undo', body); }).then(function (j) {
+      applyLocal({ op: 'put', col: 'appts', id: j.booking.id, data: j.booking }); writeGen++; emit();
+      return j;
+    });
+  }
+  window.obUndo = DRIVER ? null : {
+    last: function (id) { return settled(20).then(function () { return api('GET', BASE + '/undo?id=' + encodeURIComponent(id)); }); },
+    change: function (id, k) { return undoCall({ id: id, k: k }); },
+    del: function (id) { return undoCall({ id: id, deleted: true }); },
+  };
+
   function start() {
     if (firstLoad) return firstLoad;
     var pre = Promise.resolve();
