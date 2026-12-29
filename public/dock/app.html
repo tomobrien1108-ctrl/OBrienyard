@@ -471,13 +471,16 @@ const dispOf=j=>j&&j.task==='Load'?String(j.dispatch||''):'';
 const titleIn=v=>`<label class="tko">What needs doing<input name="title" list="ttl" autocomplete="off" maxlength="200" placeholder="e.g. Clean the dock, stocktake" value="${esc(v||'')}"></label><datalist id="ttl">${[...new Set(S.appts.filter(isTask).map(j=>j.title).filter(Boolean))].sort((a,b)=>a.localeCompare(b)).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
 const endT=j=>toT(toM(j.start)+Number(j.duration||60));
 /* where a booking sits on the timeline: the booked slot until the forklift operator taps Confirm details, then the actual start. The card stays as long as the booked time, and longer only if the load ran over */
-function act(j){const f=j.fk||{},st=j.steps||{};const t0=f.start||(st.loading?hm(st.loading):'');if(!t0)return null;const t1=f.end||(st.loaded?hm(st.loaded):'');
+const finOf=j=>(j.fk||{}).end||((j.steps||{}).loaded?hm(j.steps.loaded):'');
+function act(j){const f=j.fk||{},st=j.steps||{};const t0=f.start||(st.loading?hm(st.loading):''),t1=finOf(j);
+ /* closed off by the office with only a completed time: the card ends at that time and is as long as the booking */
+ if(!t0){if(j.status!=='Completed'||!t1||!j.start)return null;const d=Number(j.duration||60);let e=toM(t1);if(toM(j.start)-e>720)e=1440;const s=Math.max(0,e-d);return{s,e:Math.max(e,s+5),t0,t1}}
  const s=toM(t0);let e=t1?toM(t1):s+Number(j.duration||60);if(e<s)e+=1440;if(!t1&&j.date===today())e=Math.max(e,nowM());return{s,e:Math.min(Math.max(e,s+5),1440),t0,t1}}
 const tlS=j=>{const x=act(j);return x?x.s:toM(j.start)},tlE=j=>{const x=act(j),d=Number(j.duration||60);return x?Math.max(x.e,Math.min(x.s+d,1440)):toM(j.start)+d};
 // Cards that overlap on one bay sit beside each other: each gets a slot k out of the n its group needs.
 function tlPack(js){const m={};let g=[],free=[],end=-1;const close=()=>{g.forEach(j=>m[j.id].n=free.length);g=[];free=[];end=-1};
  [...js].sort((x,y)=>tlS(x)-tlS(y)||tlE(x)-tlE(y)).forEach(j=>{const a=tlS(j),b=tlE(j);if(a>=end)close();let k=free.findIndex(e=>e<=a);if(k<0)k=free.length;free[k]=b;end=Math.max(end,b);m[j.id]={k,n:1};g.push(j)});close();return m}
-const tlLbl=j=>{const x=act(j);return x?(x.t1?esc(x.t0)+' - '+esc(x.t1)+' actual':'Started '+esc(x.t0)):esc(j.start)+' - '+esc(endT(j))};
+const tlLbl=j=>{const x=act(j);return x?(!x.t0?'Finished '+esc(x.t1):x.t1?esc(x.t0)+' - '+esc(x.t1)+' actual':'Started '+esc(x.t0)):esc(j.start)+' - '+esc(endT(j))};
 const nextNo=()=>Math.max(300,...S.appts.map(j=>Number(j.no)||0))+1;
 const okUrl=u=>/^(\/_blob\/|https:\/\/|\/api\/dock\/files\/)/.test(String(u||''));
 function clash(j){if(!j.door||!j.start||['Cancelled','No-show'].includes(j.status))return null;const s=toM(j.start),e=s+Number(j.duration);return S.appts.find(o=>o.id!==j.id&&o.door===j.door&&o.date===j.date&&o.start&&!['Cancelled','No-show'].includes(o.status)&&toM(o.start)<e&&toM(o.start)+Number(o.duration)>s)}
@@ -541,6 +544,38 @@ const wtNum=v=>{const t=String(v??'').replace(/[,\s]|kgs?$/gi,'');return t===''?
 const wtBad=j=>j.weight!==''&&!(j.weight>=100&&j.weight<=100000)?'Put the weight of the load in kg, for example 22,500.':'';
 const wtOf=j=>j.weight?Number(j.weight).toLocaleString('en-AU')+' kg':'';
 function blank(){return{id:uid(),no:nextNo(),ref:'',jobref:'',ttype:'',created:Date.now(),task:'Unload',carrier:'',supplier:'',pallets:'',ptype:'CHEP',weight:'',chep:'',date:S.date||today(),start:'',duration:60,door:'',driver:'',phone:'',rego:'',trailer:'',notes:'',status:'Booked',steps:{},history:[],docs:[],pod:null,isNew:true}}
+/* Completed time: the office can type when a job finished as it marks it Completed. It is kept as the job's finish time
+   (steps.loaded, and fk.end when forklift worked the job). j.fin says who typed it and what forklift had recorded before.
+   j.finT is only what's in the box; it is never saved. */
+function finAt(j,t){const st=j.steps||{},now=Date.now(),min=v=>Math.floor(v/6e4)*6e4;
+ const base=st.loading?ymd(new Date(st.loading)):j.date&&j.date<today()?j.date:today();
+ const at=(d,h)=>new Date(d+'T'+h+':00').getTime();let ts=at(base,t);const from=st.loading?min(st.loading):j.start?at(base,j.start):0;
+ /* more than 12 hours before the start means it ran past midnight */
+ if(from-ts>432e5){const d=pD(base);d.setDate(d.getDate()+1);const nx=at(ymd(d),t);if(nx<=now)ts=nx}
+ if(ts>now)return{err:'The completed time '+t+" hasn't happened yet."};
+ if(st.loading&&ts<from)return{err:'The completed time '+t+' is before the job started at '+hm(st.loading)+'.'};
+ return{ts}}
+const finDay=ts=>{const d=ymd(new Date(ts));return d===today()?'':' on '+dmy(d)};
+function finNote(j,t){const had=finOf(j),f=j.fin;let s='';
+ if(had)s=f?`${had} was entered by ${f.by}${f.end?'. Forklift recorded '+f.end:''}.`:`${had} was recorded when the job was finished${(j.fk||{}).by?' by '+j.fk.by:''}.`;
+ if(t&&t!==had){const r=finAt(j,t);return r.err||(had?s+' Saving changes it to '+t+finDay(r.ts)+'.':finDay(r.ts)?'Saves as '+t+finDay(r.ts)+'.':'')}
+ return s||(t?'':"Leave it blank if you don't know.")}
+const finIn=j=>{const t=j.finT??finOf(j);return`<label id="finl"${j.status==='Completed'?'':' style="display:none"'}>Completed time<input type="time" name="finT" class="num" value="${esc(t)}"><span class="note" id="finn" role="status">${esc(finNote(j,t))}</span></label>`};
+function finUI(picked){const j=readForm(),l=$('#finl'),i=l&&l.querySelector('input');if(!i)return;const on=j.status==='Completed';l.style.display=on?'':'none';
+ const old=appt(j.id),day=(j.steps||{}).loading?ymd(new Date(j.steps.loading)):j.date;
+ if(picked&&on&&!i.value&&!(old&&old.status==='Completed')&&(!day||day>=today())){i.value=hm(Date.now());j.finT=i.value}
+ $('#finn').textContent=finNote(j,i.value)}
+/* What saving the form does to the finish time: {} for nothing, {err}, or the new steps / fk / fin and a history line. */
+function finSave(j,old){const st=j.steps||{},f=j.fin,had=finOf(j);
+ const set=(loaded,end)=>{const{loaded:_,...s}=st;return{steps:loaded?{...s,loaded}:s,...(j.fk?{fk:{...j.fk,end}}:{})}};
+ /* no longer Completed: a time the office typed goes, so forklift can work the job as normal */
+ if(j.status!=='Completed')return f?{...set(isTask(j)?0:f.loaded,f.end),fin:null}:{};
+ const i=$('#jf [name=finT]');if(!i||i.disabled)return{};
+ const live=old?finOf(old):'';if(live&&live!==had){j.steps=old.steps;j.fk=old.fk;j.fin=old.fin;j.history=old.history;j.finT=i.value=live;$('#finn').textContent=finNote(j,live);return{err:'This job was recorded as finished at '+live+' while you had it open. Check the completed time, then save again.'}}
+ if(i.validity.badInput)return{err:'Finish typing the completed time, or clear it.'};
+ const t=i.value;if(t===had)return{};if(!t)return{err:'This job already has a completed time ('+had+'). Put a time in, or change the status.'};
+ const r=finAt(j,t);if(r.err)return r;
+ return{...set(r.ts,t),fin:{by:me(),t:Date.now(),loaded:f?f.loaded:st.loaded||0,end:f?f.end:had},what:had?`Completed time changed from ${had} to ${t}${finDay(r.ts)} by the office`:`Completed at ${t}${finDay(r.ts)}, time entered by the office`}}
 function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
  const c=clash(j);const opt=(arr,v)=>arr.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('');
  const times=[];for(let m=0;m<1440;m+=15)times.push(toT(m));
@@ -565,7 +600,7 @@ function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
   <label class="nt">Truck type<select name="ttype"><option value="">Not set</option>${TTYPES.map(x=>`<option ${x===j.ttype?'selected':''}>${x}</option>`).join('')}</select></label>
   <div class="row2 nt"><label>Driver name<input name="driver" list="fl-drv" autocomplete="off" value="${esc(j.driver)}"></label><label>Driver mobile<input name="phone" type="tel" value="${esc(j.phone)}"></label></div>
   <p class="warn" id="fw">${c?`${esc(opNm(dock(j.door)))} already has booking ${esc(c.no)} (${esc(nameOf(c))}) from ${esc(c.start)} to ${esc(endT(c))}.`:''}</p>
-  ${j.isNew?'':`<label>Status<select name="status">${STAT.filter(x=>!isTask(j)||x===j.status||!['Arrived','At Door'].includes(x)).map(x=>`<option value="${x}" ${x===j.status?'selected':''}>${lbl(x)}</option>`).join('')}</select></label>`}</div>
+  ${j.isNew?'':`<label>Status<select name="status">${STAT.filter(x=>!isTask(j)||x===j.status||!['Arrived','At Door'].includes(x)).map(x=>`<option value="${x}" ${x===j.status?'selected':''}>${lbl(x)}</option>`).join('')}</select></label>${finIn(j)}`}</div>
  <div class="side" style="display:grid;gap:14px;align-content:start"><div class="panel"><h3 style="margin-bottom:12px">History</h3>${(j.history||[]).length?milestones(j):'<p class="note">Nothing yet.</p>'}</div>
   <div class="panel"><h3 style="margin-bottom:6px">Documents</h3>${(j.docs||[]).map(d=>`<div class="doc">📄<a href="${esc(okUrl(d.url)?d.url:'#')}" target="_blank" rel="noopener">${esc(d.name)}</a><small class="note" style="margin-left:auto">${esc(dmy(ymd(new Date(d.t))))}</small></div>`).join('')}${(j.pod&&j.pod.photos||[]).map((p,i)=>`<div class="doc">📷<a href="${esc(okUrl(p.url)?p.url:'#')}" target="_blank" rel="noopener">Driver photo ${i+1}</a></div>`).join('')}${j.pod&&j.pod.skip&&!(j.pod.photos||[]).length?`<div class="note">Driver skipped the paperwork photo at ${esc(hm(j.pod.skip.t))}</div>`:''}${j.pod&&j.pod.name?`<div class="doc">✍️ Signed off by ${esc(j.pod.name)}</div>`:''}
   ${assets?`<label class="drop" style="margin-top:10px">+ Attach document<input type="file" id="docf" hidden></label>`:'<p class="note">Attaching files works once the page is open on claude.ai.</p>'}</div>${asahiPanel(j)}${nesPanel(j)}${fkPanel(j)}${declPanel(j)}</div>
@@ -585,16 +620,18 @@ function prepJob(conf){const j=readForm();const w=$('#fw');
   if(timed&&(!j.date||!j.start)){w.textContent='Pick the date and time you would like.';return null}
   let h=j.history||[];if(j.isNew)h=[...h,{t:Date.now(),what:'Booking created',by:me()}];
   if(timed){j.status='Requested';j.door=old?old.door||'':'';j.req={by:me(),t:Date.now()};h=[...h,{t:Date.now(),what:'Time requested: '+dmy(j.date)+' '+j.start+' for '+j.duration+' mins',by:me()}]}else{j.status=old.status;j.door=old.door||''}
-  const{isNew,cloneOf,...rest}=j;rest.history=h;return rest}
+  const{isNew,cloneOf,finT,...rest}=j;rest.history=h;return rest}
  if(conf){if(clashMsg(j)){w.textContent=clashMsg(j);return null}}
- const old=appt(j.id);let h=j.history||[];
+ const old=appt(j.id);const fin=j.isNew?{}:finSave(j,old);if(fin.err){w.textContent=fin.err;return null}
+ let h=j.history||[];
  if(j.isNew)h=[...h,{t:Date.now(),what:j.cloneOf?'Booking created (cloned from #'+j.cloneOf+')':'Booking created',by:me()}];
  if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed'+(dock(j.door)?' for '+opNm(dock(j.door)):'')+(j.start?' at '+j.start:'')+(dock(j.door)&&j.start?'':' (place it by dragging it onto the Dock timeline)'),by:me()}]}
- else if(old&&old.status!==j.status){h=[...h,{t:Date.now(),what:'Status set to '+j.status,by:me()}];j.delayed=j.status==='Delayed'}
+ else if(old&&old.status!==j.status){if(!fin.what||finOf(j))h=[...h,{t:Date.now(),what:'Status set to '+j.status,by:me()}];j.delayed=j.status==='Delayed'}
  else if(old&&(old.door!==j.door||old.start!==j.start||old.date!==j.date))h=[...h,{t:Date.now(),what:'Moved to '+(opNm(dock(j.door))||'no operator')+' at '+j.start,by:me()}];
+ if(fin.what)h=[...h,{t:Date.now(),what:fin.what,by:me()}];
  if(old&&dispOf(old)!==dispOf(j))h=[...h,{t:Date.now(),what:dispOf(j)?'Dispatch date set to '+dmy(j.dispatch):'Dispatch date removed',by:me()}];
  if(old&&chepOf(old)!==chepOf(j))h=[...h,{t:Date.now(),what:chepOf(j)?'CHEP docket number set to '+chepOf(j):'CHEP docket number removed',by:me()}];
- const{isNew,cloneOf,...rest}=j;rest.history=h;if(rest.rec&&old)rest.recEdited=true;return rest}
+ const{isNew,cloneOf,finT,...rest}=j;rest.history=h;if(fin.steps){rest.steps=fin.steps;if(fin.fk)rest.fk=fin.fk;if(fin.fin)rest.fin=fin.fin;else delete rest.fin}if(rest.rec&&old)rest.recEdited=true;return rest}
 async function saveJob(conf){const rest=prepJob(conf);if(!rest)return;try{await put('appts',rest);S.edit=null;location.hash='bookings'}catch(e){$('#fw').textContent='Could not save: '+(e.message||e)}}
 
 /* ---------- Requester: send a booking request with a preferred time (they never see bookings or the timeline) ---------- */
@@ -828,7 +865,7 @@ const taskGo=(j,by)=>{const t=(j.steps||{}).loading?TDONE:TSTART;return upd(j,{.
 const taskBtn=(j,c='btn sm')=>['Requested','Completed','Cancelled','No-show'].includes(j.status)?'':(j.steps||{}).loading?`<button class="${c} g" data-tkgo="${esc(j.id)}">Done</button>`:`<button class="${c} o" data-tkgo="${esc(j.id)}">Start</button>`;
 function qvHtml(j){const nx=srvRole()==='booker'?null:nextOf(j);const bay=dock(j.door);const row=(k,v)=>v===''||v==null?'':`<dt>${k}</dt><dd title="${esc(v)}">${esc(v)}</dd>`;
  return`<div class="qh"><b class="num">#${esc(j.no)}</b><span class="num">${esc(dmy(j.date))}${j.start?' '+esc(j.start)+' - '+esc(endT(j)):''}</span></div>
- <dl>${(x=>x?row('Actual',x.t0+' - '+(x.t1||'in progress')):'')(act(j))}${row('Operator',bay?opNm(bay):'Not set')}${row('Task',isTask(j)?j.title:j.task)}${isTask(j)?row('Notes',j.notes):''}${row('Carrier',j.carrier)}${row(j.task==='Load'?'Customer':'Supplier',j.supplier)}${row('Destination',destOf(j))}${row('Dispatch date',dispOf(j)?dmy(j.dispatch):'')}${row('Rego',j.rego)}${row('Truck type',j.ttype)}${row('Pallets',j.pallets)}${row('Weight',wtOf(j))}${row('CHEP docket',chepOf(j))}${row('Ref',j.ref)}${row('Transport job',j.jobref)}</dl>
+ <dl>${(x=>x?row('Actual',x.t0?x.t0+' - '+(x.t1||'in progress'):'Finished '+x.t1):'')(act(j))}${row('Operator',bay?opNm(bay):'Not set')}${row('Task',isTask(j)?j.title:j.task)}${isTask(j)?row('Notes',j.notes):''}${row('Carrier',j.carrier)}${row(j.task==='Load'?'Customer':'Supplier',j.supplier)}${row('Destination',destOf(j))}${row('Dispatch date',dispOf(j)?dmy(j.dispatch):'')}${row('Rego',j.rego)}${row('Truck type',j.ttype)}${row('Pallets',j.pallets)}${row('Weight',wtOf(j))}${row('CHEP docket',chepOf(j))}${row('Ref',j.ref)}${row('Transport job',j.jobref)}</dl>
  <div class="qa"><button class="btn sm qst" ${nx?`data-qnext="${esc(j.id)}" title="${esc(nx[0])}"`:'disabled'} style="background:${COL[j.status]||'#555'}"><span>${esc(lbl(j.status))}</span>${nx?`<span>${esc(nx[0])} →</span>`:''}</button><button class="btn sm qed" data-open="${esc(j.id)}" aria-label="Edit booking ${esc(j.no)}" title="Edit"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg></button></div>`}
 const QV={el:null,id:null,pin:false,t:0};
 function qvEl(){if(!QV.el){QV.el=document.createElement('div');QV.el.className='qv';QV.el.setAttribute('role','dialog');document.body.appendChild(QV.el);QV.el.addEventListener('pointerleave',()=>{if(!QV.pin)qvHide()})}return QV.el}
@@ -1312,6 +1349,7 @@ async function bookingPdf(j){const PW=1241,PH=1754,M=80,pages=[];let c,x,y;
  const d=dock(j.door),pal=j.pallets!==''&&j.pallets!=null?String(j.pallets)+(j.ptype?' '+j.ptype:''):'-';
  const rows=isTask(j)?[['Task',j.title],['Operator',opNm(d)||'Not set'],['Date',j.date?longD(j.date)+' '+pD(j.date).getFullYear():'-'],['Time',j.start?j.start+' - '+endT(j):'Not set']]:[['Task',j.task],['Carrier',j.carrier],['Supplier / customer',j.supplier],...(j.task==='Load'?[['Destination',destOf(j)]]:[]),['PO / reference',j.ref],['Transport job reference',j.jobref],[j.task==='Load'?'Loading date':'Date',j.date?longD(j.date)+' '+pD(j.date).getFullYear():'-'],[j.task==='Load'?'Loading time':'Arrival slot',j.start?j.start+' - '+endT(j):'Not set'],...(j.task==='Load'?[['Dispatch date',dispOf(j)?longD(j.dispatch)+' '+pD(j.dispatch).getFullYear():'Not set']]:[]),['Operator',opNm(d)||'Not set'],['Pallets',pal],['Weight of load',wtOf(j)],['CHEP docket',chepOf(j)],['Truck rego',j.rego],['Truck type',j.ttype],['Trailer',j.trailer],['Driver',j.driver],['Driver mobile',j.phone]];
  if(j.picked)rows.push(['Picked',(j.picked.t?dhm(j.picked.t):'Yes')+(j.picked.pallets?' · '+j.picked.pallets+' pallets':'')]);
+ if(j.status==='Completed'&&(j.finT||finOf(j)))rows.push(['Completed time',j.finT||finOf(j)]);
  head('Booking details');const cw=(PW-2*M)/2;
  for(let i=0;i<rows.length;i+=2){room(70);[rows[i],rows[i+1]].forEach((r,k)=>{if(!r)return;const x0=M+k*cw;font(17);x.fillStyle='#666';x.fillText(r[0].toUpperCase(),x0,y);x.fillStyle='#000';const L=lines(r[1]||'-',cw-30,24);font(24);x.fillText(L[0],x0,y+24)});y+=68}
  if(String(j.notes||'').trim()){head('Instructions / notes');lines(j.notes,PW-2*M,22).forEach(l=>{room(32);font(22);x.fillText(l,M,y);y+=32})}
@@ -1824,7 +1862,7 @@ function vMailPg(){return vMail()||`<div class="bar"><h2>Warehouse booking email
 const RO_A=['new','save','alloc','clone','toportal','repeat','recnew','recsave','recdel','delbk','delay','complete','arrive','sigclr','fkstart','fkstartnp'],RO_KEEP=['q','fs','tq','tdate','rq'];
 function roLock(){const r=srvRole();if(r!=='view'&&r!=='booker')return;const m=$('#main');if(!m)return;
  m.querySelectorAll('input[data-dkop]').forEach(x=>{x.disabled=true});
- if(r==='booker'){m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(['alloc','clone','delay','complete','arrive'].includes(d.a)||d.call||d.arr||d.tkgo)b.style.display='none'});m.querySelectorAll('#jf select[name=door],#jf select[name=status]').forEach(x=>{x.disabled=true});const sv=m.querySelector('[data-a=save]');if(sv)sv.textContent=S.edit&&!S.edit.isNew&&S.edit.status!=='Requested'?'Save (time changes go to a supervisor)':'Send request';return}
+ if(r==='booker'){m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(['alloc','clone','delay','complete','arrive'].includes(d.a)||d.call||d.arr||d.tkgo)b.style.display='none'});m.querySelectorAll('#jf select[name=door],#jf select[name=status],#jf input[name=finT]').forEach(x=>{x.disabled=true});const sv=m.querySelector('[data-a=save]');if(sv)sv.textContent=S.edit&&!S.edit.isNew&&S.edit.status!=='Requested'?'Save (time changes go to a supervisor)':'Send request';return}
  m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(RO_A.includes(d.a)||d.call||d.arr||d.tkgo||d.iss||d.qi)b.style.display='none'});
  m.querySelectorAll('[data-skipph]').forEach(b=>{b.style.display='none'});
  m.querySelectorAll('input,select,textarea').forEach(x=>{if(!RO_KEEP.includes(x.id))x.disabled=true})}
@@ -2083,7 +2121,7 @@ function render0(){if(S.mode==='loading')return;const r0=route();
  if(r==='request'&&$('#rqf')&&!S.rqForce)return;if(ctHold&&r==='docks')return;const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&a.closest&&a.closest('#rf')&&r==='recur'&&a.tagName!=='BUTTON')return;if(a&&(['podname','fkme','lsite','lcinfo','lcaddr','pinin','dvlic','lind','fkpin','decen'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.flf||a.dataset.ctf||a.dataset.uf||a.dataset.dvf||a.dataset.dcf||a.dataset.wf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
  $('#main').innerHTML=views[r]();fleetDL();roLock();reqCheck();ncCheck();document.querySelectorAll('aside a,#setmenu a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)+(r==='docks'&&curSec()?'/'+curSec()[0]:'')));{const sb=$('#setbtn');if(sb)sb.classList.toggle('on',bk(r)==='docks'||bk(r)==='dash')}
- if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=opNm(dock(jj.door))||'Not set'}}}
+ if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(['status','finT','date','start'].includes(e.target.name)&&!S.edit.isNew)finUI(e.target.name==='status');if(['door','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=opNm(dock(jj.door))||'Not set'}}}
  if(r==='recur'){const f=$('#rf');if(f){f.onsubmit=e=>e.preventDefault();f.oninput=f.onchange=()=>readRec();if(!canApprove())f.querySelectorAll('input,select,textarea,[data-rday]').forEach(x=>x.disabled=true)}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();if(r==='driver'&&(S.dv.screen==='dec2'||S.dv.screen==='dec1')){sigSetup('dvsig','dv'+S.dv.id);const c=$('#dvsig');if(c)c.addEventListener('pointerup',()=>c.classList.remove('need'))}if(r==='booking'&&S.edit&&$('#decsig'))sigSetup('decsig','dec'+S.edit.id);
  if(r==='forklift'&&S.fk.job){const j=appt(S.fk.job);sigSetup('fksig','fk'+S.fk.job,j&&j.fk&&j.fk.sig);if(j)sigSetup('tcop',opSig(j));sigSetup('tcsup','tcsup'+S.fk.job)}
