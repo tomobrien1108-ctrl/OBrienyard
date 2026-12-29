@@ -44,7 +44,7 @@ button:disabled{opacity:.6;cursor:default}
 .chg{background:#fff1d6;border:2px solid #d98a00;border-radius:8px;padding:12px 14px}.chg b{display:block;font-size:19px;color:#7a4300}.chg span{font-size:17px}
 summary{cursor:pointer;font-weight:700;color:var(--link);min-height:28px}
 dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 18px;margin:10px 0 0}dt{font-size:13.5px;color:var(--mute)}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
-.arr{border-top:1px solid #e3e7eb;margin-top:16px;padding-top:14px}.arr p{margin:2px 0 8px}.addr{font-weight:700;font-size:17px}.map{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--link);border-radius:8px;text-decoration:none;margin-bottom:10px}.info{white-space:pre-wrap}.arr ul{margin:4px 0 0;padding-left:20px}
+.arr{border-top:1px solid #e3e7eb;margin-top:16px;padding-top:14px}.arr p{margin:2px 0 8px}.addr{font-weight:700;font-size:17px}.map{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--link);border-radius:8px;text-decoration:none;margin-bottom:10px}.info{white-space:pre-wrap}.arr ul{margin:4px 0 0;padding-left:20px}.arr .rh{display:block;margin-top:10px}
 .waiting{background:#efe8fa;color:#5b3596}.approved,.done{background:#ddf2e4;color:#17602f}.declined{background:#fbe4e2;color:#8c1d18}
 @media(max-width:760px){form{grid-template-columns:1fr}dl{grid-template-columns:1fr 1fr}h1{font-size:25px}.seg{grid-template-columns:auto auto auto}.seg label{white-space:nowrap;font-size:15px;gap:6px}}
 @media(max-width:380px){.seg{gap:5px}.seg label{font-size:14px;gap:4px}}
@@ -128,9 +128,15 @@ dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12
     var m = el('a', 'map', 'Open in maps'); m.href = a.map; m.target = '_blank'; m.rel = 'noopener';
     box.append(el('p', 'addr', a.address), m);
     if (a.info) box.append(el('p', 'info', a.info));
-    var rules = el('details'), ul = el('ul');
-    a.rules.forEach(function (r) { ul.append(el('li', '', r)); });
-    rules.append(el('summary', '', 'Site rules'), ul); box.append(rules);
+    var rules = el('details'), ul = null;
+    rules.append(el('summary', '', 'Site rules'));
+    // A line starting with # is a heading.
+    a.rules.forEach(function (r) {
+      if (/^#/.test(r)) { rules.append(el('b', 'rh', r.replace(/^#+\s*/, ''))); ul = null; return; }
+      if (!ul) { ul = el('ul'); rules.append(ul); }
+      ul.append(el('li', '', r));
+    });
+    box.append(rules);
     return box;
   }
   function card(r, a, i) {

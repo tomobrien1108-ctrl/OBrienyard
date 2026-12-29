@@ -10,6 +10,8 @@ import { isNestleLoad } from './nestle';
 
 export const DOCK_COLS = ['appts', 'docks', 'settings'] as const;
 export type DockCol = (typeof DOCK_COLS)[number];
+// Kept beside them for undo (see lib/dock-undo.ts) and never sent to the page with the bookings.
+export type UndoCol = 'undo' | 'deleted';
 export type Doc = Record<string, unknown> & { id: string };
 export type DockData = { appts: Doc[]; docks: Doc[]; lists: Record<string, unknown> | null };
 // Only what changed since a time, plus every id (so a phone can drop deleted ones). listsChanged: lists is new.
@@ -32,15 +34,17 @@ export const isDocId = (id: unknown): id is string => typeof id === 'string' && 
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'chep', 'dk', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'container', 'seal', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
   all(): Promise<DockData>;
   since(t: string): Promise<DockDelta>;
-  get(col: DockCol, id: string): Promise<Doc | null>;
-  put(col: DockCol, id: string, data: Doc): Promise<void>;
-  del(col: DockCol, id: string): Promise<void>;
+  get(col: DockCol | UndoCol, id: string): Promise<Doc | null>;
+  put(col: DockCol | UndoCol, id: string, data: Doc): Promise<void>;
+  del(col: DockCol | UndoCol, id: string): Promise<void>;
+  // Clear out undo records last saved before a time.
+  purge(col: UndoCol, before: string): Promise<void>;
   saveFile(bytes: Uint8Array, mime: string): Promise<string>;
   // Archive: old bookings move out of the live list so the app stays quick as the years go by.
   archiveBefore(date: string): Promise<number>;
@@ -108,17 +112,21 @@ class SupabaseDock implements Store {
     }
     return delta(changed ?? [], ids);
   }
-  async get(col: DockCol, id: string) {
+  async get(col: DockCol | UndoCol, id: string) {
     const { data, error } = await this.db.from('dock_docs').select('data').eq('col', col).eq('id', id).maybeSingle();
     if (error) throw new Error(error.message);
     return data ? ({ ...(data.data as object), id } as Doc) : null;
   }
-  async put(col: DockCol, id: string, data: Doc) {
+  async put(col: DockCol | UndoCol, id: string, data: Doc) {
     const { error } = await this.db.from('dock_docs').upsert({ col, id, data, updated_at: new Date().toISOString() });
     if (error) throw new Error(error.message);
   }
-  async del(col: DockCol, id: string) {
+  async del(col: DockCol | UndoCol, id: string) {
     const { error } = await this.db.from('dock_docs').delete().eq('col', col).eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+  async purge(col: UndoCol, before: string) {
+    const { error } = await this.db.from('dock_docs').delete().eq('col', col).lt('updated_at', before);
     if (error) throw new Error(error.message);
   }
   async archiveBefore(date: string) {
@@ -208,15 +216,18 @@ class MemoryDock implements Store {
     const rows = [...this.docs.values()];
     return delta(rows.filter((r) => (r.updated_at ?? '') > t), rows);
   }
-  async get(col: DockCol, id: string) {
+  async get(col: DockCol | UndoCol, id: string) {
     const r = this.docs.get(col + '/' + id);
     return r ? ({ ...(r.data as object), id } as Doc) : null;
   }
-  async put(col: DockCol, id: string, data: Doc) {
+  async put(col: DockCol | UndoCol, id: string, data: Doc) {
     this.docs.set(col + '/' + id, { col, id, data: structuredClone(data), updated_at: new Date().toISOString() });
   }
-  async del(col: DockCol, id: string) {
+  async del(col: DockCol | UndoCol, id: string) {
     this.docs.delete(col + '/' + id);
+  }
+  async purge(col: UndoCol, before: string) {
+    for (const [k, r] of this.docs) if (r.col === col && (r.updated_at ?? '') < before) this.docs.delete(k);
   }
   private arch = new Map<string, Doc>();
   async window(from: string, to: string) {
@@ -289,7 +300,7 @@ export function driverCanReturn(a: Doc) {
   return a.status === 'Completed' && !!decl?.pre && !steps?.signed;
 }
 
-// A driver looking for their booking: an exact booking number, rego or PO / reference.
+// A driver looking for their booking: an exact booking number, rego, container number or PO / reference.
 // Phones only ever get the bookings they search for this way (or already have open), never the whole list.
 const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 // A PO / reference can hold more than one number ("13791598 24-12", "PO 13791598 / 13791602"): each part of 4 or
@@ -305,7 +316,7 @@ function refKeys(v: unknown) {
 export function driverMatch(a: Doc, q: string) {
   const n = norm(q);
   if (n.length < 3) return false;
-  if (String(a.no ?? '') === n || norm(a.rego) === n || norm(a.trailer) === n) return true;
+  if (String(a.no ?? '') === n || norm(a.rego) === n || norm(a.trailer) === n || norm(a.container) === n) return true;
   const m = noPO(n);
   const ref = refKeys(a.ref), job = refKeys(a.jobref);
   return ref.has(n) || ref.has(m) || job.has(n) || job.has(m);
@@ -327,6 +338,9 @@ export async function autoArchive(settings: Settings, force = false) {
   await settings.setSetting(ARCHIVE_KEY, { ...last, lastRun: new Date().toISOString() });
   const before = archiveBefore();
   const moved = await dockStore().archiveBefore(before);
+  // Undo records don't need keeping: a day for deleted bookings, 30 days for changes.
+  await dockStore().purge('deleted', new Date(Date.now() - 24 * 3600e3).toISOString());
+  await dockStore().purge('undo', new Date(Date.now() - 30 * 86400e3).toISOString());
   const total = (last?.total ?? 0) + moved;
   await settings.setSetting(ARCHIVE_KEY, { lastRun: new Date().toISOString(), before, moved, total });
   if (moved) console.log(`[dock archive] moved ${moved} bookings dated before ${before}`);
@@ -336,7 +350,7 @@ export async function autoArchive(settings: Settings, force = false) {
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
   // No licence numbers, and no signature images: a phone only ever needs to know it was signed.
-  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'trailer', 'status', 'steps', 'delayed'];
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'dk', 'driver', 'rego', 'trailer', 'container', 'status', 'steps', 'delayed'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
   if (isNestleLoad(a)) out.form = 'nestle'; // which declaration to show; the customer's name itself isn't sent
@@ -447,6 +461,14 @@ export function addInductedDriver(lists: Record<string, unknown> | null, rec: Re
   const had = drivers.find((d) => d.lic === lic);
   // A driver doing the induction again keeps their induction number.
   const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: str(rec.carrier, 80) ?? '', inducted: Date.now(), site: str(rec.site, 120) ?? '', ...(had?.ind ? { ind: had.ind } : {}) };
+  // The rules the driver had on screen and the words they ticked. Each version is kept once, and the driver points to it.
+  const rules = (Array.isArray(rec.rules) ? rec.rules : []).slice(0, 80).map((r) => str(r, 400)?.trim()).filter((r): r is string => !!r);
+  const say = str(rec.say, 300) ?? '';
+  if (rules.length && say) {
+    const agreed = crypto.createHash('sha256').update(JSON.stringify([say, rules])).digest('base64url').slice(0, 12);
+    const sets = (base.indSets ?? {}) as Record<string, unknown>;
+    return { ...base, indSets: { ...sets, [agreed]: sets[agreed] ?? { rules, say } }, drivers: numberInductions([...drivers.filter((d) => d.lic !== lic), { ...clean, agreed }]).drivers };
+  }
   return { ...base, drivers: numberInductions([...drivers.filter((d) => d.lic !== lic), clean]).drivers };
 }
 

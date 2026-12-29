@@ -9,7 +9,7 @@ export const isNestleLoad = (a: Record<string, unknown>) => a.task === 'Load' &&
 export type NestleKind = 'cor' | 'header' | 'chep' | 'note';
 // map: a point on the sample (points from the top left, page the right way up) sits at x*map[0]+map[1], y*map[2]+map[3] here.
 export type NestlePage = { kind: NestleKind | ''; map?: [number, number, number, number]; blank?: true };
-export type NestleRead = { pages: NestlePage[]; ship: string };
+export type NestleRead = { pages: NestlePage[]; ship: string; nos?: string[] }; // nos: every shipment number seen on it, trusted or not
 type Word = { s: string; x: number; y: number };
 
 // Printed words on each form and where they start on the sample.
@@ -58,7 +58,7 @@ export function readPage(words: Word[]): NestlePage {
 
 // Shipment numbers look like A100220016. Scans turn some digits into letters (AL00220016), so read every copy on the
 // paperwork and only trust a number seen at least twice, and at least twice as often as any other.
-export function shipmentNo(texts: string[]) {
+function countNos(texts: string[]) {
   const seen = new Map<string, number>();
   for (const t of texts) {
     for (const m of t.toUpperCase().matchAll(/(?<![A-Z0-9])A([0-9OQILS]{9})(?![A-Z0-9])/g)) {
@@ -66,7 +66,11 @@ export function shipmentNo(texts: string[]) {
       seen.set(no, (seen.get(no) ?? 0) + 1);
     }
   }
-  const [a, b] = [...seen].sort((x, y) => y[1] - x[1]);
+  return [...seen].sort((x, y) => y[1] - x[1]);
+}
+export const shipmentNos = (texts: string[]) => countNos(texts).map(([no]) => no);
+export function shipmentNo(texts: string[]) {
+  const [a, b] = countNos(texts);
   return a && a[1] >= 2 && a[1] >= 2 * (b?.[1] ?? 0) ? a[0] : '';
 }
 
@@ -92,7 +96,7 @@ export async function readNestle(bytes: Uint8Array): Promise<NestleRead> {
       });
       pages.push(readPage(joined));
     }
-    return { pages, ship: shipmentNo(texts) };
+    return { pages, ship: shipmentNo(texts), nos: shipmentNos(texts) };
   } finally {
     await doc.loadingTask.destroy();
   }
