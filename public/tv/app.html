@@ -20,7 +20,8 @@ header img{height:3.4rem;display:block;margin-right:3rem}
 #clock{margin-left:auto;font-size:4.2rem;font-weight:900;line-height:1}
 main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
 .list{background:#fff;border:1px solid #d9dee3;border-radius:1rem;display:grid;grid-template-rows:4.2rem repeat(9,minmax(0,1fr)) 4rem;overflow:hidden}
-.row{display:grid;grid-template-columns:8.5rem minmax(0,1fr) 13rem 15rem 12.5rem minmax(0,1.05fr) 9rem 5.5rem;grid-column-gap:1.6rem;align-items:center;padding:0 2rem;border-top:1px solid #d9dee3}
+.row{display:grid;grid-template-columns:8.5rem minmax(0,1fr) 13rem 15rem 12.5rem minmax(0,1.05fr) 14.5rem 5.5rem;grid-column-gap:1.6rem;align-items:center;padding:0 2rem;border-top:1px solid #d9dee3}
+.dk .row{grid-template-columns:7.6rem minmax(0,1.1fr) 11.5rem 14rem 9.6rem 8.5rem minmax(0,1.05fr) 13.8rem 5.5rem;grid-column-gap:1.2rem}
 .row>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .head{border:0;color:#5d6670;font-size:1.5rem}
 .time{font-size:2.5rem;font-weight:900}.cust{font-size:2.1rem;font-weight:700}
@@ -54,11 +55,14 @@ main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
   function hm(ms) { return new Date(ms).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }); }
   function longDay(ymd) { return new Date(ymd + 'T00:00:00Z').toLocaleDateString('en-AU', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).replace(',', ''); }
 
+  // The Dock column only shows on days when a booking has one.
+  function anyDock() { return data.rows.some(function (r) { return r.dock; }); }
   function row(j) {
+    var hasDock = anyDock();
     var c = COL[j.status] || '#6b7480', cls = j.status === 'In Progress' ? ' on' : j.status === 'Late' || j.status === 'Delayed' ? ' lt' : '';
     return '<div class="row' + cls + '"><span class="time">' + esc(j.time || '-') + '</span><span class="cust">' + esc(j.customer || '-') + '</span><span>' + esc(j.po || '-') +
       '</span><span><span class="st" style="background:' + mix(c, 255, 0.16) + ';color:' + mix(c, 0, 0.72) + '">' + esc(j.status) + '</span></span><span><b>' + esc(j.operator || '-') +
-      '</b></span><span>' + esc(j.carrier || '-') + '</span><span>' + esc(j.task || '-') + '</span><span>' + esc(j.pallets || '-') + '</span></div>';
+      '</b></span>' + (hasDock ? '<span><b>' + esc(j.dock || '-') + '</b></span>' : '') + '<span>' + esc(j.carrier || '-') + '</span><span>' + esc(j.task || '-') + '</span><span>' + esc(j.pallets || '-') + '</span></div>';
   }
 
   function draw() {
@@ -74,7 +78,7 @@ main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
     el('day').textContent = longDay(data.date);
     el('stats').innerHTML = '<span><b>' + data.total + '</b>today</span><span><b>' + data.onSite + '</b>on site</span><span><b>' + data.done + '</b>done</span>' + (data.late ? '<span class="r"><b>' + data.late + '</b>late</span>' : '');
     var body = data.rows.slice(page * ROWS, page * ROWS + ROWS).map(row).join('') || '<div class="none">' + (data.total ? 'All of today’s bookings are finished' : 'No bookings today') + '</div>';
-    el('main').innerHTML = '<div class="list"><div class="row head"><span>Time</span><span>Customer</span><span>PO / reference</span><span>Status</span><span>Operator</span><span>Carrier</span><span>Task</span><span>Pallets</span></div>' + body +
+    el('main').innerHTML = '<div class="list' + (anyDock() ? ' dk' : '') + '"><div class="row head"><span>Time</span><span>Customer</span><span>PO / reference</span><span>Status</span><span>Operator</span>' + (anyDock() ? '<span>Dock</span>' : '') + '<span>Carrier</span><span>Task</span><span>Pallets</span></div>' + body +
       '<div class="foot"><span>' + (data.hidden ? data.hidden + ' finished booking' + (data.hidden === 1 ? '' : 's') + ' not shown' : '') + '</span><span' + (offline ? ' class="bad">' + offline : '>' + (pages > 1 ? 'Page ' + (page + 1) + ' of ' + pages : '')) + '</span></div></div>';
   }
 
