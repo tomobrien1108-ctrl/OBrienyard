@@ -32,7 +32,7 @@ export const isDocId = (id: unknown): id is string => typeof id === 'string' && 
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'chep', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'chep', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'container', 'seal', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {
@@ -289,7 +289,7 @@ export function driverCanReturn(a: Doc) {
   return a.status === 'Completed' && !!decl?.pre && !steps?.signed;
 }
 
-// A driver looking for their booking: an exact booking number, rego or PO / reference.
+// A driver looking for their booking: an exact booking number, rego, container number or PO / reference.
 // Phones only ever get the bookings they search for this way (or already have open), never the whole list.
 const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 // A PO / reference can hold more than one number ("13791598 24-12", "PO 13791598 / 13791602"): each part of 4 or
@@ -305,7 +305,7 @@ function refKeys(v: unknown) {
 export function driverMatch(a: Doc, q: string) {
   const n = norm(q);
   if (n.length < 3) return false;
-  if (String(a.no ?? '') === n || norm(a.rego) === n || norm(a.trailer) === n) return true;
+  if (String(a.no ?? '') === n || norm(a.rego) === n || norm(a.trailer) === n || norm(a.container) === n) return true;
   const m = noPO(n);
   const ref = refKeys(a.ref), job = refKeys(a.jobref);
   return ref.has(n) || ref.has(m) || job.has(n) || job.has(m);
@@ -336,7 +336,7 @@ export async function autoArchive(settings: Settings, force = false) {
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
   // No licence numbers, and no signature images: a phone only ever needs to know it was signed.
-  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'trailer', 'status', 'steps', 'delayed'];
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'driver', 'rego', 'trailer', 'container', 'status', 'steps', 'delayed'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
   if (isNestleLoad(a)) out.form = 'nestle'; // which declaration to show; the customer's name itself isn't sent
