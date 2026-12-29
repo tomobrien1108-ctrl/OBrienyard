@@ -152,15 +152,17 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
     .filter((j) => j.date === now.date && j.status !== 'Cancelled')
     .sort((a, b) => (text(a.start) || '99').localeCompare(text(b.start) || '99') || Number(a.no) - Number(b.no))
     .map((j) => ({ j, status: statusNow(j, docks, now) }));
-  const done = (s: string) => s === 'Completed' || s === 'No-show';
+  // Completed jobs go below everything still to do, so they never push an open one down the screen.
+  const open = day.filter((x) => x.status !== 'Completed' && x.status !== 'No-show');
+  const completed = day.filter((x) => x.status === 'Completed');
   return {
     date: now.date,
     total: day.length,
     onSite: day.filter(({ j }) => j.task !== 'Task' && ['Arrived', 'At Door', 'In Progress'].includes(String(j.status))).length,
-    done: day.filter((x) => x.status === 'Completed').length,
+    done: completed.length,
     late: day.filter((x) => x.status === 'Late').length,
-    hidden: day.filter((x) => done(x.status)).length,
-    rows: day.filter((x) => !done(x.status)).map(({ j, status }) => {
+    noShows: day.length - open.length - completed.length,
+    rows: [...open, ...completed].map(({ j, status }) => {
       const bay = docks.find((x) => x.id === j.door);
       const isTask = j.task === 'Task';
       return {
