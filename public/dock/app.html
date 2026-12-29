@@ -1004,7 +1004,7 @@ function shrink(file,max){return new Promise((ok,no)=>{const im=new Image();im.o
 
 /* ---------- forklift job flow ---------- */
 const CHK={in:[['seal','Seal intact on arrival'],['secure','Load secure, no shifting in transit'],['damage','No visible damage to product or pallets'],['match','Product and quantity match the PO'],['pallets','Pallets in good condition and the right type'],['labels','Labels and barcodes readable'],['temp','Temperature OK (chilled or frozen only)'],['trailer','Trailer clean, dry and pest free']],
- out:[['pick','Product and quantity match the pick slip'],['v8','No damaged stock has been loaded into the vehicle?','yn'],['restrain','Load restrained (straps, gates or bars)'],['weight','Weight spread evenly, within axle limits'],['v9','Have security seals been applied to the truck or trailer? Add the seal numbers below if you have them','yn'],['paperwork','Paperwork handed to the driver']]};
+ out:[['pick','Product and quantity match the pick slip'],['v8','No damaged stock has been loaded into the vehicle?','yn'],['restrain','Load restrained (straps, gates or bars)'],['weight','Weight spread evenly, within axle limits'],['v9','Have security seals been applied to the truck or trailer? Add the seal numbers below if you have them'],['paperwork','Paperwork handed to the driver']]};
 const kind=j=>j.task==='Load'?'out':'in';
 /* Nestle loads: the same check sheet in the words of Nestle's loading checks, plus the three it doesn't already cover. */
 CHK.nes=[['safety','Site safety instructions provided'],['position','Vehicle positioned safely'],...CHK.out.map(c=>c[0]==='pick'?['pick','Correct shipment loaded: product and quantity match the pick slip']:c[0]==='restrain'?['restrain','Load restraint applied and checked (straps, gates or bars)']:c)];
@@ -1159,6 +1159,8 @@ async function vciSubmit(j){const D=fd(j.id);const T=tcDraft(j);const err=$('#fk
  if(next){D.back='ild';fkFill(appt(j.id)||j,D);D.ti.trailerNo=rec.trailerNo;D.ti.driver=rec.driver;D.dirty=D.resign=true;render()}}
 // The load's answers to questions 8 and 9 come from the outbound check sheet.
 const vciAns=(j,n)=>{const t=j.tcd||{};if(n<=7)return{v:(t.items||{})[n],c:(t.comments||{})[n]};const s=(j.fk&&j.fk.sheet)||{};return{v:s['v'+n],c:n===9?(j.fk&&j.fk.seal)||'':''}};
+// Asahi's form only prints YES and NO, so seals answered N/A leave both unringed and say so under Comments.
+const vciNote=(n,a)=>n===9?[a.v==='N/A'?'N/A':'',a.c?'Seal numbers: '+a.c:''].filter(Boolean).join('. '):a.c||'';
 async function vciPage(j){const t=j.tcd;const PW=1241,PH=1754,M=80;const c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle='#000';x.strokeStyle='#000';x.lineWidth=1.5;x.textBaseline='middle';
  const font=(s,b,i)=>x.font=`${i?'italic ':''}${b?'bold ':''}${s}px Arial, "Liberation Sans", Helvetica, sans-serif`;
  const lines=(txt,w,size)=>{font(size);const out=[];String(txt??'').split('\n').forEach(p=>{let cur='';p.split(' ').forEach(wd=>{const tr=cur?cur+' '+wd:wd;if(x.measureText(tr).width>w&&cur){out.push(cur);cur=wd}else cur=tr});out.push(cur)});return out};
@@ -1179,10 +1181,10 @@ async function vciPage(j){const t=j.tcd;const PW=1241,PH=1754,M=80;const c=docum
  let y=225;const hc=640;for(const [k,v] of H){const rh=k.length>40?58:44;box(M,y,hc,y+rh);box(hc,y,PW-M,y+rh);text(k,M,hc,y,y+rh,18);text(v||'',hc,PW-M-(rh>44?300:0),y,y+rh,18);if(k.startsWith('Inspection'))await sig(t.op,PW-M-300,y,PW-M,y+rh);if(k.startsWith('Transport Driver'))await sig(t.drv,PW-M-300,y,PW-M,y+rh);y+=rh}
  // questions
  y+=24;const c1=720,c2=800,c3=880;box(M,y,c1,y+56);box(c1,y,c3,y+56);box(c3,y,PW-M,y+56);text('Vehicle Inspection',M,c1,y,y+56,20,true,true);text('Yes or No',c1,c3,y,y+56,18,true,true);text('Comments',c3,PW-M,y,y+56,20,true,true);y+=56;
- for(const [n,q] of VCI){const L=lines(q,c1-M-16,17);const cm=vciAns(j,n);const CL=lines(n===9&&cm.c?'Seal numbers: '+cm.c:(cm.c||''),PW-M-c3-16,16);const rh=Math.max(48,Math.max(L.length*21,CL.length*20)+16);
+ for(const [n,q] of VCI){const L=lines(q,c1-M-16,17);const cm=vciAns(j,n);const cn=vciNote(n,cm),CL=lines(cn,PW-M-c3-16,16);const rh=Math.max(48,Math.max(L.length*21,CL.length*20)+16);
   box(M,y,c1,y+rh);box(c1,y,c2,y+rh);box(c2,y,c3,y+rh);box(c3,y,PW-M,y+rh);text(q,M,c1,y,y+rh,17);text('YES',c1,c2,y,y+rh,17,false,true);text('NO',c2,c3,y,y+rh,17,false,true);
-  if(cm.v==='Yes')ring((c1+c2)/2,y+rh/2,30,18);else if(cm.v==='No')ring((c2+c3)/2,y+rh/2,30,18);else if(cm.v==='N/A'){font(14);x.fillText('N/A',c1+4,y+12)}
-  if(n===9&&cm.c){text('Seal numbers: '+cm.c,c3,PW-M,y,y+rh,16)}else if(cm.c)text(cm.c,c3,PW-M,y,y+rh,16);y+=rh}
+  if(cm.v==='Yes')ring((c1+c2)/2,y+rh/2,30,18);else if(cm.v==='No')ring((c2+c3)/2,y+rh/2,30,18);else if(cm.v==='N/A'&&n!==9){font(14);x.fillText('N/A',c1+4,y+12)}
+  if(cn)text(cn,c3,PW-M,y,y+rh,16);y+=rh}
  box(M,y,PW-M,y+80);text('NOTE: 1. Truck / Trailers must not be loaded until all requirements are met.\n2. Any loads to Martin Brower must be sealed with numbered security seals & seal numbers recorded above.',M,PW-M,y,y+80,17,true,true);y+=80;
  font(14);x.fillText(`Questions 1-7 checked before loading${t.op&&t.op.t?' at '+new Date(t.op.t).toLocaleString('en-AU',{dateStyle:'short',timeStyle:'short'}):''}. Questions 8-9 from the outbound check sheet${j.fk&&j.fk.sheetAt?' signed by '+(j.fk.by||'')+' at '+new Date(j.fk.sheetAt).toLocaleString('en-AU',{dateStyle:'short',timeStyle:'short'}):' (not done yet)'}.`,M,y+28);
  return c}
@@ -1455,7 +1457,7 @@ async function sheetPage(j){const f=j.fk||{},s=f.sheet||{},t=j.tcd||{};
  const chk=(txt,v,na)=>{const h=Math.max(46,lines(txt,q3-M-16,19).length*23+14);box(M,y,q3,y+h);text(txt,M,q3,y,y+h,19);['Yes','No','N/A'].forEach((o,i)=>{box(q[i],y,q[i+1],y+h);if(o!=='N/A'||na)pick(o,(q[i]+q[i+1])/2,y+h/2,v===o,18)});y+=h};
  if(f.checks)chk('PO, truck rego, carrier and product checked against the booking before loading','Yes');
  chkOf(j).forEach(([k,txt,yn])=>chk(k==='v9'?'Have security seals been applied to the truck or trailer?':txt,s[k],!yn));
- chk('Any non-conformances reported to team leader / supervisor',f.ncReported);
+ /* only loads signed before the question was taken off the sheet have an answer */if(f.ncReported)chk('Any non-conformances reported to team leader / supervisor',f.ncReported);
  wide('Seal numbers',f.seal);wide('Comments',f.comments,70);y+=18;
  bar('Signed by forklift operator');{const h=96,m=M+400,n=R-260;box(M,y,m,y+h);box(m,y,n,y+h);box(n,y,R,y+h);text('Name',M,m,y,y+28,15);text('Signature',m,n,y,y+28,15);text('Date and time',n,R,y,y+28,15);text(f.by,M,m,y+26,y+h,22);await sig(f.sig,m+90,y,n,y+h);text(`${dmy(ymd(new Date(f.sheetAt)))} ${hm(f.sheetAt)}`,n,R,y+26,y+h,20);y+=h}
  font(14);x.fillStyle='#666';x.fillText(`Booking #${j.no} · ${SITE()} · printed ${dmy(today())} ${hm(Date.now())}`,M,PH-28);
@@ -1629,7 +1631,8 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
  const palRows=`<p class="note" style="margin:0">Booked: <b>${esc(j.pallets||0)} ${esc(j.ptype||'')}</b></p>
   <div class="row2"><label>Pallets counted<input type="number" min="0" inputmode="numeric" data-fd="counted" value="${esc(c)}" class="num" style="font-size:28px;min-height:60px"></label><label>Pallet type<select data-fd="ptype">${['CHEP','Loscam','Plain','Mixed','Loose cartons'].map(x=>`<option ${x===(D.ptype||f.ptype||j.ptype)?'selected':''}>${x}</option>`).join('')}</select></label></div>
   <div class="row2"><label>Damaged pallets<input type="number" min="0" inputmode="numeric" data-fd="damaged" value="${esc(D.damaged??f.damaged??0)}"></label><label>CHEP docket number<input data-fd="chep" value="${esc(D.chep??chepOf(j))}" autocomplete="off" placeholder="Optional"></label></div>`;
- const palNotes=`<div class="ckrow"><span><b>Have you reported any non-conformances to your team leader / supervisor?</b></span><span class="yn${out?' l3':''}">${['Yes','No'].map(o=>`<button class="btn sm" data-ncr="${o}" aria-pressed="${ncr===o}">${o}</button>`).join('')}</span></div>
+ /* loads don't ask about non-conformances, only the unload and cross-dock count does */
+ const palNotes=`${out?'':`<div class="ckrow"><span><b>Have you reported any non-conformances to your team leader / supervisor?</b></span><span class="yn">${['Yes','No'].map(o=>`<button class="btn sm" data-ncr="${o}" aria-pressed="${ncr===o}">${o}</button>`).join('')}</span></div>`}
   ${diff?`<p class="warn" style="margin:0">That's ${Number(c)>Number(j.pallets||0)?'more':'fewer'} than booked (${esc(j.pallets||0)}). Add a note below.</p>`:''}
   <label>${out?'Pallet note':'Note'}<textarea data-fd="cnote" rows="2" placeholder="Short shipped, extra pallets, damage…">${esc(D.cnote??f.cnote??'')}</textarea></label>`;
  let body='';
@@ -1668,11 +1671,11 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
 const st0=j=>j.steps||{};
 /* The pallet fields as typed: {fk} to save, or {err} to show. */
 function palRead(j,D){const f=j.fk||{},c=fkCount(j,D);if(c==='')return{err:'Enter the pallets counted.'};
- const cnote=D.cnote??f.cnote??'',ncr=D.ncr??f.ncReported;if(Number(c)!==Number(j.pallets||0)&&!String(cnote).trim())return{err:"The count doesn't match the booking. Add a note."};
- if(!ncr)return{err:'Answer: have you reported any non-conformances to your team leader / supervisor?'};
- return{fk:{ncReported:ncr,counted:Number(c),ptype:D.ptype||f.ptype||j.ptype,damaged:Number(D.damaged??f.damaged??0),cnote,chep:String(D.chep??chepOf(j)).trim()}}}
+ const cnote=D.cnote??f.cnote??'',out=kind(j)==='out',ncr=D.ncr??f.ncReported;if(Number(c)!==Number(j.pallets||0)&&!String(cnote).trim())return{err:"The count doesn't match the booking. Add a note."};
+ if(!out&&!ncr)return{err:'Answer: have you reported any non-conformances to your team leader / supervisor?'};
+ return{fk:{...(out?{}:{ncReported:ncr}),counted:Number(c),ptype:D.ptype||f.ptype||j.ptype,damaged:Number(D.damaged??f.damaged??0),cnote,chep:String(D.chep??chepOf(j)).trim()}}}
 const palLog=(j,p)=>verb(j)+' complete, '+p.counted+' pallets counted'+(p.damaged?', '+p.damaged+' damaged':'')+(p.chep?', CHEP docket '+p.chep:'');
-const palNc=p=>'. Non-conformances reported to team leader / supervisor: '+p.ncReported;
+const palNc=p=>p.ncReported?'. Non-conformances reported to team leader / supervisor: '+p.ncReported:'';
 async function fkAct(a){const j=appt(S.fk.job);if(!j)return;const D=fd(j.id),f=j.fk||{},err=$('#fkerr'),nm=S.me||D.name||'Forklift';
  if(a==='fkstart'||a==='fkstartnp'){if(!D.po||!D.rego||!D.det){err.textContent='Tick all three checks first, or tap Details are wrong.';return}
   const noShip=kind(j)==='out'&&!(j.shipPhotos||[]).length;const wasSkip=skipped(j,'shipPhotos');if(noShip&&!wasSkip&&a==='fkstart'){D.shipAsk=true;render();const b=$('#shipbox');if(b)b.scrollIntoView({block:'center'});return}
