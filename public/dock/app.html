@@ -1125,7 +1125,7 @@ const fkBase=j=>{const st=j.steps||{},f=j.fk||{};return !st.loading||!st.loaded&
    (fkBase), and a signed inspection only changes when it's signed again. dirty: something was changed there and not saved yet. */
 const FKORD=['check','tcd','ild','work','count','sheet','done'];
 const fkStage=j=>{if(fd(j.id).late&&wrongSheet(j))return'late';const b=fkBase(j),k=fd(j.id).back;return k&&b!=='done'&&FKORD.indexOf(k)<FKORD.indexOf(b)?k:b};
-const fkName=(j,s)=>({check:'Check details',tcd:bothSheets(j)?'Asahi checklist':kind(j)==='out'?'Vehicle inspection':'Trailer condition',ild:'Load declaration',work:verb(j),count:signLast(j)&&(!j.tcd||unsigned(j.tcd))?'Count, check and sign':'Count pallets',sheet:'Check sheet'})[s]||'';
+const fkName=(j,s)=>({check:'Check details',tcd:bothSheets(j)?'Asahi checklist':kind(j)==='out'?'Vehicle inspection':'Trailer condition',ild:'Load declaration',work:verb(j),count:signLast(j)&&(!j.tcd||unsigned(j.tcd))?'Check, count and sign':'Count pallets',sheet:'Check sheet'})[s]||'';
 const fkRedo=j=>fkStage(j)!==fkBase(j);
 /* Unloads and container unloads: section A (the trailer) is answered and saved before unloading starts (tcd.qa: who and when). Sections B, C and D
    are answered once the unload is finished (tcd.qb), with the pallet count, and the operator signs once under them. Until then the declaration is unsigned. Rejecting the load ends the job, so that's signed there.
@@ -1139,14 +1139,14 @@ const endQs=t=>tcdSet(t).slice(1),endActs=['Rectified','Product isolated/held','
 const noOf=o=>Object.keys(o||{}).filter(n=>o[n]==='No');
 /* its own draft, read directly because saving moves the job on from this step */
 const endD=j=>{const D=fd(j.id);return D.tb||(D.tb={items:{},c:{},act:[]})};
-function endForm(j){const T=endD(j),nos=noOf(T.items);
- return`<h3 class="tch">Checks after ${esc(verb(j).toLowerCase())}</h3><p class="note" style="margin:-6px 0 0">Mark each point Yes or No.</p>${qRows(endQs(j.tcd),T)}
+function endChecks(j){const T=endD(j),nos=noOf(T.items);
+ return`<h3>Checks after ${esc(verb(j).toLowerCase())}</h3><p class="note" style="margin:-6px 0 0">Mark each point Yes or No.</p>${qRows(endQs(j.tcd),T)}
  ${nos.length?`<div id="tcnc" style="display:grid;gap:14px;border:2px solid #d2403a;border-radius:10px;padding:14px"><h3 style="color:#d2403a;margin:0">Non-conformance: points marked NO (${nos.join(', ')})</h3><p class="note" style="margin:0">Say what's wrong and pick the action taken. Keep the product aside until it's sorted out. The supervisors get a notice on their computer when you sign.</p>
  <label>Item no. &amp; fault found<textarea data-tc="fault" rows="2">${esc(T.fault||'')}</textarea></label>
  <div><span class="note">Action taken</span><div class="chips" style="margin-top:6px">${endActs.map(a=>`<button class="btn sm" data-tca="${a}" aria-pressed="${T.act.includes(a)}">${a}</button>`).join('')}</div></div>
  <label>Details / supervisor notified<textarea data-tc="details" rows="2">${esc(T.details||'')}</textarea></label>
- <div><span class="note">Photos taken?</span><div class="photos" style="margin-top:6px">${(j.tcdPhotos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Non-conformance photo">`).join('')}<label aria-label="Add photo">+<input type="file" id="tcph" accept="image/*" capture="environment" hidden></label></div>${skipCtl(j,'tcdPhotos')}</div></div>`:''}
- <h3 class="tch">Declaration</h3><p style="margin:0">${ildW(j.tcd).decl}</p>`}
+ <div><span class="note">Photos taken?</span><div class="photos" style="margin-top:6px">${(j.tcdPhotos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Non-conformance photo">`).join('')}<label aria-label="Add photo">+<input type="file" id="tcph" accept="image/*" capture="environment" hidden></label></div>${skipCtl(j,'tcdPhotos')}</div></div>`:''}`}
+const endDecl=j=>`<h3 class="tch">Declaration</h3><p style="margin:0">${ildW(j.tcd).decl}</p>`;
 /* What's still missing at the end, or ''. */
 function endMiss(j){const T=endD(j),miss=endQs(j.tcd).flatMap(([,q])=>q.map(x=>x[0])).filter(n=>!T.items[n]);if(miss.length)return'Mark every point Yes or No ('+miss.length+' left: '+miss.join(', ')+').';
  if(noOf(T.items).length){if(!String(T.fault||'').replace(/[\d.\s]/g,''))return'Describe the fault for each point marked NO.';if(!T.act.length)return'Pick the action taken.'}return''}
@@ -1798,20 +1798,20 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
  else if(stage==='work'){
   body=`<div class="panel" style="margin-bottom:14px;border-left:4px solid var(--or)"><b style="font-size:20px">${esc(v)} in progress</b><div class="note">Started ${esc(f.start||hm(st.loading))}${f.by?' by '+esc(f.by):''}</div></div>${details}<div class="acts2" style="margin-top:14px"><button class="btn g big" data-a="fkfinish">${out?'All loaded, go to check sheet':esc(v)+' finished'}</button><button class="btn big" data-iss="${esc(j.id)}">Report a problem</button></div>${j.issue?`<p class="err">Problem: ${esc(j.issue)}</p>`:''}`}
  else if(stage==='count'){
-  body=`<div class="panel" style="display:grid;gap:14px;max-width:560px"><h3>Confirm pallets</h3>${palRows}
+  body=`<div class="panel" style="display:grid;gap:14px;max-width:${unsigned(j.tcd)?'none':'560px'}">${unsigned(j.tcd)?endChecks(j):''}<h3${unsigned(j.tcd)?' class="tch"':''}>Confirm pallets</h3>${palRows}
   ${kind(j)==='in'?(()=>{const sb=D.staging??f.staging??'';const L=S.lists.staging||[];return`<div><span class="note">Staging bay <small>(optional, where the pallets were put down)</small></span>${L.length?`<div class="chips" style="margin:6px 0">${L.map(b=>`<button class="btn" data-stg="${esc(b)}" aria-pressed="${sb===b}">${esc(b)}</button>`).join('')}</div>`:''}<input data-fd="staging" value="${esc(sb)}" placeholder="${L.length?'Or type another bay':'e.g. Staging 3'}" autocomplete="off" style="max-width:320px;margin-top:6px"></div>`})():''}
   ${kind(j)==='in'?`<div><b>Photo of the load in the staging bay (optional)</b><div class="photos" style="margin-top:6px">${(f.photos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Load in the staging bay">`).join('')}<label aria-label="Take photo of the load in the staging bay">📷<input type="file" id="fkph" accept="image/*" capture="environment" hidden></label></div>${skipCtl(j,'fk')}<p class="note" id="fkphn" style="margin:0"></p></div>`:''}
   ${palNotes}
-  ${unsigned(j.tcd)?`${endForm(j)}${j.tcd.qa.by!==S.me?`<p class="note" style="margin:0">Points 1 to 6 answered by ${esc(j.tcd.qa.by)} at ${esc(hm(j.tcd.qa.t))}.</p>`:''}
+  ${unsigned(j.tcd)?`${endDecl(j)}${j.tcd.qa.by!==S.me?`<p class="note" style="margin:0">Points 1 to 6 answered by ${esc(j.tcd.qa.by)} at ${esc(hm(j.tcd.qa.t))}.</p>`:''}
   <div class="tsig"><b>Operator signature</b><label>Name (print)<input data-fd="name" value="${esc(D.name??S.me)}"></label><div class="bar" style="margin:0"><span class="note">Signature</span><button class="btn sm ghost" data-a="fksigclr2" data-k="tcop" style="color:var(--or)">Clear</button></div><canvas class="sig" id="tcop"></canvas></div>`:''}
   <p class="err" id="fkerr" role="alert"></p><button class="btn g big" data-a="fkcount">${unsigned(j.tcd)?'Sign and complete job':'Confirm pallet count'}</button><button class="btn ghost" data-a="fkuncount">Back</button></div>`}
  else if(stage==='sheet'){const inb=kind(j)==='in';const items=inb?[]:chkOf(j);/* inbound: the declaration already covers these, so only a staging bay photo */
   const photos=`<h3>${inb?'Photo of the load in the staging bay (optional)':'Photo of the load (optional)'}</h3><div class="photos">${(f.photos||[]).map(x=>`<img src="${esc(okUrl(x.url)||String(x.url).startsWith('data:image/')?x.url:'')}" alt="Load photo">`).join('')}<label aria-label="Take photo of the load">📷<input type="file" id="fkph" accept="image/*" capture="environment" hidden></label></div>${skipCtl(j,'fk')}<p class="note" id="fkphn"></p>`;
-  body=`<div class="panel" style="display:grid;gap:12px"><h3>${kind(j)==='in'?'Inbound':'Outbound'} load check sheet</h3>${inb?`<p class="note" style="margin:0">${esc(f.counted)} pallets counted${f.damaged?', '+esc(f.damaged)+' damaged':''}. Add a photo of the load in the staging bay if you can, then sign.</p>`:palRows+palNotes+'<h3>Load checks</h3>'}
+  body=`<div class="panel" style="display:grid;gap:12px">${unsigned(j.tcd)?endChecks(j):''}<h3${unsigned(j.tcd)?' class="tch"':''}>${kind(j)==='in'?'Inbound':'Outbound'} load check sheet</h3>${inb?`<p class="note" style="margin:0">${esc(f.counted)} pallets counted${f.damaged?', '+esc(f.damaged)+' damaged':''}. Add a photo of the load in the staging bay if you can, then sign.</p>`:palRows+palNotes+'<h3>Load checks</h3>'}
   ${items.map(([k,t,yn])=>`<div class="ckrow"><span>${esc(t)}</span><span class="yn l3">${(yn?['Yes','No']:['Yes','No','N/A']).map(o=>`<button class="btn sm" data-fdi="${k}" data-v="${o}" aria-pressed="${D.items[k]===o}">${o}</button>`).join('')}</span></div>`).join('')}
   ${inb?'':`<label style="max-width:420px">Seal number${kind(j)==='out'?'s':''}<input data-fd="seal" value="${esc(D.seal||'')}" placeholder="${kind(j)==='out'?(needSeal(j)?'Required: Martin Brower load':'Optional'):'If fitted'}"></label>`}
   <label>Comments<textarea data-fd="comments" rows="2" placeholder="${inb?'Optional':'Required if any answer is No'}">${esc(D.comments||'')}</textarea></label>
-  ${inb?photos:''}${unsigned(j.tcd)?endForm(j):''}
+  ${inb?photos:''}${unsigned(j.tcd)?endDecl(j):''}
   <div class="bar" style="margin:0"><h3>Your signature</h3><button class="btn sm ghost" data-a="fksigclr" style="color:var(--or)">Clear</button></div><canvas class="sig" id="fksig"></canvas>
   <label style="max-width:320px">Name<input data-fd="name" value="${esc(D.name??S.me)}"></label>
   ${inb?'':photos}
@@ -1843,9 +1843,9 @@ async function fkAct(a){const j=appt(S.fk.job);if(!j)return;const D=fd(j.id),f=j
  else if(a==='fkdrop')fkGo(j,fkBase(j),true);
  else if(a==='fksigclr2'){const k=event.target.closest('button').dataset.k;const c=$('#'+k);c.getContext('2d').clearRect(0,0,c.width,c.height);S.sigs[k==='tcop'?opSig(j):k+j.id]=''}
  else if(a==='fkfinish'){D.back='';S.fk.stage='count';render()}else if(a==='fkuncount'){S.fk.stage='';render()}
- else if(a==='fkcount'){const p=palRead(j,D);if(p.err){err.textContent=p.err;return}
+ else if(a==='fkcount'){const em=unsigned(j.tcd)&&endMiss(j);if(em){err.textContent=em;return}const p=palRead(j,D);if(p.err){err.textContent=p.err;return}
   const inb=kind(j)==='in',us=unsigned(j.tcd),sg=S.sigs['tcop'+j.id],who=us?String(D.name??S.me).trim():S.me||f.by||'';
-  const em=us&&endMiss(j);if(em){err.textContent=em;return}if(us&&!who){err.textContent='Add your name.';return}if(us&&!sg){err.textContent='Sign the declaration.';return}
+  if(us&&!who){err.textContent='Add your name.';return}if(us&&!sg){err.textContent='Sign the declaration.';return}
   /* inbound: the declaration covers the check sheet, so the job completes here */const done=inb?{sheet:{},seal:'',comments:'',by:who,sheetAt:tnow()}:{};
   S.fk.stage='';await upd(j,{steps:{...j.steps,loaded:tnow()},pallets:j.pallets,chep:p.fk.chep,fk:{...f,...done,...p.fk,...(inb?{staging:String(D.staging??f.staging??'').trim()}:{}),end:toT(nowM())},...(us?signNow(j,who,sg):{})},palLog(j,p.fk)+(inb&&String(D.staging??'').trim()?', staged in '+String(D.staging).trim():'')+(inb&&(f.photos||[]).length?', staging bay photo taken':'')+(us?'. '+endLog(j,who):''),us?who:nm);if(us)signKept(j)}
  else if(a==='fksheet'){const out=kind(j)==='out',p=out?palRead(j,D):{fk:{}};if(p.err){err.textContent=p.err;return}const items=out?chkOf(j):[];const miss=items.filter(([k])=>!D.items[k]);if(miss.length){err.textContent='Answer every line ('+miss.length+' left).';return}
