@@ -12,7 +12,7 @@ import { dockStore, nextBookingNo, opNumbers, type Doc } from './dock';
 const FIELDS: Record<string, string> = {
   status: 'Status', door: 'Operator', date: 'Date', start: 'Time', duration: 'Time needed', task: 'Task', title: 'What needs doing',
   carrier: 'Carrier', supplier: 'Supplier / customer', dest: 'Destination', dispatch: 'Dispatch date', ref: 'PO / reference', jobref: 'Transport job reference',
-  pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', ttype: 'Truck type',
+  pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', container: 'Container number', seal: 'Seal number', ttype: 'Truck type',
   driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
   forklift: '', 'fk.chep': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '',
 };
@@ -117,7 +117,7 @@ function blocked(step: Step, cur: Doc): string {
   if (moved.length) return `${[...new Set(moved)].join(', ')} changed again after that`;
   if (signedOff(cur) && !step.signed) return 'the job has been signed off since';
   if (['status', 'door', 'date', 'start', 'task', 'steps'].some((f) => f in step.set) && jobAt(cur) !== step.job) return 'the truck has moved on since';
-  if (['rego', 'trailer', 'trailer2', 'driver', 'carrier'].some((f) => f in step.set) && papersOf(cur) !== step.papers) return 'a sheet has been signed with these truck and driver details since';
+  if (['rego', 'trailer', 'trailer2', 'container', 'seal', 'driver', 'carrier'].some((f) => f in step.set) && papersOf(cur) !== step.papers) return 'a sheet has been signed with these truck and driver details since';
   return '';
 }
 
