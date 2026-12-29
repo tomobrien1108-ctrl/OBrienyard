@@ -20,8 +20,8 @@ header img{height:3.4rem;display:block;margin-right:3rem}
 #clock{margin-left:auto;font-size:4.2rem;font-weight:900;line-height:1}
 main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
 .list{background:#fff;border:1px solid #d9dee3;border-radius:1rem;display:grid;grid-template-rows:4.2rem repeat(9,minmax(0,1fr)) 4rem;overflow:hidden}
-.row{display:grid;grid-template-columns:8.5rem minmax(0,1.05fr) 15rem 13.2rem 13rem minmax(0,1fr) 9rem 5.5rem;grid-column-gap:1.6rem;align-items:center;padding:0 2rem;border-top:1px solid #d9dee3}
-.dk .row{grid-template-columns:7.2rem minmax(0,1.05fr) 15rem 13.2rem 11rem 7rem minmax(0,1fr) 8.7rem 5.5rem;grid-column-gap:1.2rem}
+.row{display:grid;grid-template-columns:7.2rem minmax(0,1.05fr) 14rem 13.2rem 12rem 8.4rem minmax(0,1fr) 8.7rem 5rem;grid-column-gap:1.4rem;align-items:center;padding:0 2rem;border-top:1px solid #d9dee3}
+.dk .row{grid-template-columns:6.8rem minmax(0,1.05fr) 13.6rem 13.1rem 10rem 6.2rem 8.4rem minmax(0,1fr) 8.6rem 4.8rem;grid-column-gap:1.1rem}
 .row>*{overflow:hidden;line-height:1.18;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2} /* long names take a second line; the PO column fits a whole container number */
 .head{border:0;color:#5d6670;font-size:1.5rem}
 .time{font-size:2.5rem;font-weight:900}.cust{font-size:2.1rem;font-weight:700}
@@ -31,6 +31,7 @@ main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
 .foot .more{font-size:1.9rem;color:#16191d;margin-right:2rem}
 .foot .bad{background:#d2403a;color:#fff;font-weight:700;padding:.5rem 1.4rem;border-radius:.6rem}
 .none{grid-row:2/11;display:grid;place-items:center;font-size:3.4rem;font-weight:700;color:#5d6670;border-top:1px solid #d9dee3}
+.tr{word-break:break-word}
 .ln{font-size:1.5rem;color:#5d6670}
 .pair{display:grid;align-content:center;justify-items:center;text-align:center;font-size:2.4rem}
 .pair h1{font-size:4rem;margin:0}.pair .code{font-size:14rem;font-weight:900;letter-spacing:.12em;margin:2.5rem 0 2.5rem .12em;line-height:1;color:#0f2a44}
@@ -64,7 +65,7 @@ main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
     var c = COL[j.status] || '#6b7480', cls = j.status === 'In Progress' ? ' on' : j.status === 'Late' || j.status === 'Delayed' ? ' lt' : j.status === 'Completed' ? ' dn' : '';
     return '<div class="row' + cls + '"><span class="time">' + esc(j.time || '-') + '</span><span class="cust">' + esc(j.customer || '-') + '</span><span>' + esc(j.po || '-') + (j.line ? '<br><small class="ln">' + esc(j.line) + '</small>' : '') +
       '</span><span><span class="st" style="background:' + mix(c, 255, 0.16) + ';color:' + mix(c, 0, 0.72) + '">' + esc(j.status) + '</span></span><span><b>' + esc(j.operator || '-') +
-      '</b></span>' + (hasDock ? '<span><b>' + esc(j.dock || '-') + '</b></span>' : '') + '<span>' + esc(j.carrier || '-') + '</span><span>' + esc(j.task || '-') + '</span><span>' + esc(j.pallets || '-') + '</span></div>';
+      '</b></span>' + (hasDock ? '<span><b>' + esc(j.dock || '-') + '</b></span>' : '') + '<span class="tr">' + ((j.trailers || []).map(esc).join('<br>') || '-') + '</span><span>' + esc(j.carrier || '-') + '</span><span>' + esc(j.task || '-') + '</span><span>' + esc(j.pallets || '-') + '</span></div>';
   }
 
   function draw() {
@@ -82,7 +83,7 @@ main{padding:1.8rem 3rem 2rem;min-height:0;display:grid}
     el('day').textContent = longDay(data.date);
     el('stats').innerHTML = '<span><b>' + data.total + '</b>today</span><span><b>' + data.onSite + '</b>on site</span><span><b>' + data.done + '</b>done</span>' + (data.late ? '<span class="r"><b>' + data.late + '</b>late</span>' : '');
     var body = data.rows.slice(0, ROWS).map(row).join('') || '<div class="none">' + (data.total ? 'No bookings left today' : 'No bookings today') + '</div>';
-    el('main').innerHTML = '<div class="list' + (anyDock() ? ' dk' : '') + '"><div class="row head"><span>Time</span><span>Customer</span><span>PO / reference</span><span>Status</span><span>Operator</span>' + (anyDock() ? '<span>Dock</span>' : '') + '<span>Carrier</span><span>Task</span><span>Pallets</span></div>' + body +
+    el('main').innerHTML = '<div class="list' + (anyDock() ? ' dk' : '') + '"><div class="row head"><span>Time</span><span>Customer</span><span>PO / reference</span><span>Status</span><span>Operator</span>' + (anyDock() ? '<span>Dock</span>' : '') + '<span>Trailer</span><span>Carrier</span><span>Task</span><span>Pallets</span></div>' + body +
       '<div class="foot"><span>' + (restOpen ? '<b class="more">+ ' + restOpen + ' more still to do</b>' : '') + (others ? others + ' not shown' : '') + '</span>' + (offline ? '<span class="bad">' + offline + '</span>' : '') + '</div></div>';
   }
 

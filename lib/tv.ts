@@ -143,7 +143,17 @@ function forkliftNames(j: Doc, bay: Doc | undefined): string[] {
   return ops; // the TV only shows today, so today's names are the right ones
 }
 
-// Visitors and drivers can see the TV, so this is all it is ever sent. The only names are the forklift operators': no driver names, phones, licences, regos or notes.
+// Every trailer on a booking: both on a B-double, or the from and to trailers on a cross-dock. Saving a booking in the
+// office clears a B-double's rear trailer, so it falls back to the driver's declaration if that is for the same lead trailer.
+function trailers(j: Doc): string[] {
+  const plate = (v: unknown) => String(v ?? '').trim().toUpperCase();
+  const given = ((j.decl as { a?: Doc } | undefined)?.a ?? {}) as Record<string, unknown>;
+  const lead = plate(j.trailer);
+  const rear = plate(j.trailer2) || (j.task !== 'Cross-dock' && lead && plate(given.trailer) === lead ? plate(given.trailer2) : '');
+  return [lead, rear && j.task === 'Cross-dock' ? `to ${rear}` : rear].filter(Boolean);
+}
+
+// Visitors and drivers can see the TV, so this is all it is ever sent. The only names are the forklift operators', and the only regos are the trailers': no driver names, phones, licences, truck regos or notes.
 export function tvBoard({ appts, docks }: DockData, d = new Date()) {
   const now = yardNow(d);
   const nos = opNumbers(docks);
@@ -173,6 +183,7 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
         status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
         operator: forkliftNames(j, bay).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
         dock: text(j.dk),
+        trailers: isTask ? [] : trailers(j),
         carrier: text(j.carrier),
         task: text(j.task),
         pallets: isTask ? '' : String(Number(j.pallets) || 0),
