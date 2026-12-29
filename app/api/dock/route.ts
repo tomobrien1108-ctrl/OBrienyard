@@ -5,6 +5,8 @@ import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, i
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { sendDue } from '@/lib/dock-notify';
+import { isNestleLoad } from '@/lib/nestle';
+import { keepEmailed } from '@/lib/nestle-mail';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
 import { track } from '@/lib/security';
@@ -149,7 +151,10 @@ export async function POST(req: Request) {
       const label = body.col === 'appts' ? `booking ${old?.no ?? body.id}${old?.date ? ` (${old.date})` : ''}` : body.col === 'docks' ? `operator ${body.id}` : `${body.col} ${body.id}`;
       await track({ kind: 'delete', staffId: s.sub, name: s.name, role, detail: `Deleted ${label}` });
     } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
-      await dockStore().put(body.col, body.id, { ...(body.data as Doc), id: body.id });
+      let data = { ...(body.data as Doc), id: body.id };
+      // Nestle paperwork from an email may have gone on while this screen had the booking open: saving mustn't take it off.
+      if (body.col === 'appts' && isNestleLoad(data)) data = keepEmailed(await dockStore().get('appts', body.id), data);
+      await dockStore().put(body.col, body.id, data);
       // Counted so a burst of changes by one person stands out.
       if (body.col === 'appts') await track({ kind: 'edit', staffId: s.sub, name: s.name, role, detail: `Changed booking ${(body.data as Doc).no ?? body.id}` });
     } else {

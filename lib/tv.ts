@@ -2,6 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
+import { newCode } from './pair-code';
 import { sessionKey } from './session';
 import { getStore } from './store';
 import { opNumbers, type Doc, type DockData } from './dock';
@@ -46,10 +47,6 @@ export async function removeScreen(id: string) {
 
 // ---- The TV's side ----
 
-const LETTERS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0 O 1 I L
-export const cleanCode = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-export const isCode = (v: string) => v.length === 6 && [...v].every((c) => LETTERS.includes(c));
-
 async function setCookie(name: string, claims: Record<string, unknown>, seconds: number, path: string) {
   const token = await new SignJWT(claims).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime(Math.floor(Date.now() / 1000) + seconds).sign(sessionKey());
   (await cookies()).set(name, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path, maxAge: seconds });
@@ -92,7 +89,7 @@ export async function thisScreen(): Promise<{ name: string } | { code: string }>
     await markSeen(ok.id, seen, list);
     return { name: ok.name };
   }
-  const code = Array.from({ length: 6 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
+  const code = newCode();
   await setCookie(PAIR, { typ: PAIR, code }, PAIR_MINS * 60, '/api/tv');
   return { code };
 }

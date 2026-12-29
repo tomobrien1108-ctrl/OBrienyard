@@ -5,6 +5,7 @@ import { dockStore, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
 import { gmailMessages, gmailSender, hasGmail, isGmail } from './gmail';
 import { todayISO } from './days';
+import { checkNestle, rereadNestle } from './nestle-mail';
 import type { Store } from './store';
 
 // Warehouse booking emails -> Load bookings in the Dock bookings app.
@@ -510,7 +511,7 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
     (appt.history as unknown[]).push({ t: now, what: `Picked: ${p.picked.pallets} pallets ready to load (pack manifest)`, by: WHO });
   }
   await store.put('appts', id, appt);
-  return { result: (p.picked ? 'booked and marked picked' : 'booked') + (missing.length ? `, needs checking (no ${missing.join(', ')})` : '') + (twin ? `. ${twin}` : ''), booking: no };
+  return { result: (p.picked ? 'sent for supervisor approval, marked picked' : 'sent for supervisor approval') + (missing.length ? `, needs checking (no ${missing.join(', ')})` : '') + (twin ? `. ${twin}` : ''), booking: no };
 }
 
 // ---------------- Reading the mailbox ----------------
@@ -560,7 +561,9 @@ async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?:
 export async function rereadMailbox(store: Store, days = 3) {
   const status = await getMailStatus(store);
   // Forget which emails were read, so each one is listed again: an email already booked shows its booking and isn't booked twice.
-  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: new Date(Date.now() - days * 864e5).toISOString(), done: [], recent: [] });
+  const from = new Date(Date.now() - days * 864e5).toISOString();
+  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: from, done: [], recent: [] });
+  await rereadNestle(store, from);
   return checkMailbox(store, true);
 }
 
@@ -576,11 +579,18 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
   const recent = [...(status.recent ?? [])];
   const done = new Set(status.done ?? []);
   let seenUpTo = since;
+  // Nestle's paperwork first, whoever it's from. If that goes wrong the booking emails still go ahead.
+  const nestle = await checkNestle(store, s.mailbox).catch((e) => (console.error('[nestle email]', e), []));
+  const isNestle = new Set(nestle.map((n) => n.k));
   try {
     for (const m of await inbox(s.mailbox, since)) {
       if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
       const key = m.internetMessageId || m.id;
       if (done.has(key)) continue;
+      if (isNestle.has(key)) {
+        done.add(key); // listed below, and never a booking of its own
+        continue;
+      }
       const skip = skipReason(m, s);
       if (skip) {
         // Shown once, so the office can see why an email in the inbox didn't become a booking.
@@ -599,7 +609,9 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
         recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
       }
     }
-    const next: MailStatus = { lastTry: now, lastOk: now, ok: true, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300) };
+    // In place of any "skipped" line the same email got before.
+    const list = [...nestle.map((n) => ({ ...n })).reverse(), ...recent.filter((r) => !(r.k && isNestle.has(r.k) && /^skipped/.test(r.result)))];
+    const next: MailStatus = { lastTry: now, lastOk: now, ok: true, seenUpTo, recent: list.slice(0, 15), done: [...done].slice(-300) };
     await store.setSetting(STATUS_KEY, next);
     return next;
   } catch (e) {
