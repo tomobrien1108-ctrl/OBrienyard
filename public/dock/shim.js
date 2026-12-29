@@ -260,6 +260,13 @@
       return j;
     });
   }
+  // Reset a job started by mistake: the server clears it and keeps a copy for Undo.
+  window.obReset = DRIVER ? null : function (id) {
+    return settled(20).then(function () { return api('POST', BASE + '/reset', { id: id }); }).then(function (j) {
+      applyLocal({ op: 'put', col: 'appts', id: j.booking.id, data: j.booking }); writeGen++; emit();
+      return j;
+    });
+  };
   window.obUndo = DRIVER ? null : {
     last: function (id) { return settled(20).then(function () { return api('GET', BASE + '/undo?id=' + encodeURIComponent(id)); }); },
     change: function (id, k) { return undoCall({ id: id, k: k }); },
