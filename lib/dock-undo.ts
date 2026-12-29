@@ -1,5 +1,6 @@
 import 'server-only';
 import crypto from 'node:crypto';
+import { markAlloc } from './dock-alert';
 import { dockStore, nextBookingNo, opNumbers, type Doc } from './dock';
 
 // Undo for dock bookings. Each time the office saves a booking, what the save changed is kept (field by field) beside
@@ -17,7 +18,7 @@ const FIELDS: Record<string, string> = {
   forklift: '', 'fk.chep': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '',
 };
 // Saved alongside an office change without making it anything else.
-const BESIDE = new Set(['id', 'history', 'docs']);
+const BESIDE = new Set(['id', 'history', 'docs', 'alloc', 'ack']);
 const KEEP_STEPS = 20;
 export const DELETED_HOURS = 24;
 
@@ -71,7 +72,7 @@ export async function remember(old: Doc, next: Doc, who: { sub: string; name: st
 // A job reset (lib/dock-reset.ts) is kept whole, checks and signatures included, so undoing it puts everything back.
 export async function rememberReset(old: Doc, next: Doc, who: { sub: string; name: string }) {
   const set: Record<string, Val> = {};
-  for (const f of new Set([...Object.keys(old), ...Object.keys(next)])) if (!['id', 'history', 'docs', 'resetAt'].includes(f) && !same(old[f], next[f])) set[f] = { was: old[f], now: next[f] };
+  for (const f of new Set([...Object.keys(old), ...Object.keys(next)])) if (!['id', 'history', 'docs', 'resetAt', 'alloc', 'ack'].includes(f) && !same(old[f], next[f])) set[f] = { was: old[f], now: next[f] };
   const step: Step = { k: crypto.randomUUID(), t: Date.now(), sub: who.sub, by: who.name, set, job: jobAt(next), signed: signedOff(next), papers: papersOf(next), reset: true };
   const store = dockStore();
   await store.put('undo', next.id, { id: next.id, steps: [...stepsOf(await store.get('undo', next.id)), step].slice(-KEEP_STEPS) });
@@ -158,7 +159,7 @@ export async function undoLast(id: string, k: string, who: Who): Promise<{ error
   if (why) return { error: `Can't undo: ${why}.` };
   const v = await view(step, cur);
   const what = step.reset ? `Undid ${step.by}'s reset: the job is back as it was` : `Undid ${step.by}'s change: ${v.changes.map((c) => `${c.label} back to ${c.was} (was ${c.now})`).join(', ')}`;
-  const booking: Doc = { ...put(cur, step), id, ...(step.reset ? { resetAt: Date.now() } : {}), history: [...(Array.isArray(cur.history) ? cur.history : []), { t: Date.now(), what, by: who.name }] };
+  const booking: Doc = markAlloc(cur, { ...put(cur, step), id, ...(step.reset ? { resetAt: Date.now() } : {}), history: [...(Array.isArray(cur.history) ? cur.history : []), { t: Date.now(), what, by: who.name }] }, who.name);
   await store.put('appts', id, booking);
   await store.put('undo', id, { id, steps: steps.slice(0, -1) });
   return { booking, what };
