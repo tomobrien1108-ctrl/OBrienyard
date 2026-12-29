@@ -220,11 +220,12 @@ function details(a: Doc, operator: string, notes: boolean): [string, string][] {
     ['CHEP docket', v(a.chep) || v(f.chep)],
     ['Truck', [v(a.rego), v(a.ttype)].filter(Boolean).join(', ')],
     ['Trailer', [v(a.trailer), v(a.trailer2)].filter(Boolean).join(', ')],
+    ['Container', a.task === 'Container unload' ? v(a.container) : ''],
     ['Driver', v(a.driver)],
     ['Arrived', clock(s.arrived)],
     ['Started', v(f.start) || clock(s.loading)],
     ['Finished', v(f.end) || clock(s.loaded)],
-    ['Seal', v(f.seal)],
+    ['Seal', v(f.seal) || (a.task === 'Container unload' ? v(a.seal) : '')],
     ['Status', v(a.status) === 'At Door' ? 'With operator' : v(a.status)],
     ['Notes', notes ? v(a.notes) : ''],
   ];
