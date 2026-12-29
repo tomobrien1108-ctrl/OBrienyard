@@ -81,7 +81,7 @@ Drivers fill in the **driver declaration** as part of checking in (sections A an
 
 ## Bookings TV
 
-`/tv` shows today's bookings on a wall TV: big text, nothing to tap or scroll, 9 bookings a page (extra pages turn by themselves every 15 seconds), completed jobs in grey below the ones still to do, and no-shows only counted at the bottom. It updates every 20 seconds, moves on to the new day by itself, and picks up new releases of the app.
+`/tv` shows today's bookings on a wall TV: big text, nothing to tap or scroll, one screen of 9 bookings that never flips. Jobs still to do come first, and completed ones fill the room left, in grey. Anything that doesn't fit, and no-shows, are counted along the bottom. It updates every 20 seconds, moves on to the new day by itself, and picks up new releases of the app.
 
 To connect a TV, open `/tv` on it (for example as the start address in Fully Kiosk Browser). It shows a 6-character code. A Super user types that code under **Settings > Operators, carriers & users > TV screens**. Nobody signs in on the TV. It only gets read access to today's list, without driver names, phone numbers, licences, regos or notes. The forklift operator's name does show, or "Operator 5" when nobody is picked under that operator on the Dock timeline. **Disconnect** on the same page cuts a TV off within about 30 seconds. A TV stays connected unless its browser data is cleared or it isn't used for about a year.
 
