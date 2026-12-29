@@ -10,7 +10,7 @@ import { dockStore, nextBookingNo, opNumbers, type Doc } from './dock';
 // The office's own fields. Signed sheets, photos, documents and pallet counts aren't here, so undo can't touch them.
 // An empty label means it goes back along with the others but isn't worth listing.
 const FIELDS: Record<string, string> = {
-  status: 'Status', door: 'Operator', dk: 'Dock', date: 'Date', start: 'Time', duration: 'Time needed', task: 'Task', title: 'What needs doing',
+  status: 'Status', door: 'Operator', dk: 'Dock', bay: 'Bay', date: 'Date', start: 'Time', duration: 'Time needed', task: 'Task', title: 'What needs doing',
   carrier: 'Carrier', supplier: 'Supplier / customer', dest: 'Destination', dispatch: 'Dispatch date', ref: 'PO / reference', jobref: 'Transport job reference',
   pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', container: 'Container number', seal: 'Seal number', line: 'Shipping line', ttype: 'Truck type',
   driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
@@ -79,7 +79,7 @@ export async function rememberReset(old: Doc, next: Doc, who: { sub: string; nam
 
 const dmy = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v).split('-').reverse().join('/') : String(v));
 function show(f: string, v: unknown, ops: Map<string, number>): string {
-  if (norm(v) === '') return f === 'door' || f === 'dk' ? 'Not set' : 'blank';
+  if (norm(v) === '') return f === 'door' || f === 'dk' || f === 'bay' ? 'Not set' : 'blank';
   if (f === 'door') return ops.has(String(v)) ? `Operator ${ops.get(String(v))}` : 'an operator no longer in use';
   if (f === 'date' || f === 'dispatch') return dmy(v);
   if (f === 'duration') return `${v} mins`;

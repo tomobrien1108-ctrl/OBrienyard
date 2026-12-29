@@ -34,7 +34,7 @@ export const isDocId = (id: unknown): id is string => typeof id === 'string' && 
 
 const BUCKET = 'dock-files';
 // What the archive search looks in.
-const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'chep', 'dk', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'container', 'seal', 'line', 'driver'];
+const ARCHIVE_SEARCH = ['no', 'ref', 'jobref', 'chep', 'dk', 'bay', 'carrier', 'supplier', 'title', 'dest', 'rego', 'trailer', 'container', 'seal', 'line', 'driver'];
 export const MAX_FILE = 8 * 1024 * 1024;
 
 type Store = {

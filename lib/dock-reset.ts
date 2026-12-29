@@ -31,7 +31,7 @@ export async function resetJob(id: string, who: { sub: string; name: string }): 
   // Regos, driver, container and the like that the tablet typed over go back, unless the office has changed them since.
   for (const [k, v] of Object.entries(obj(fk.was))) {
     const { was, now } = obj(v);
-    if (['trailer', 'rego', 'driver', 'container', 'seal', 'chep'].includes(k) && String(cur[k] ?? '') === String(now ?? '')) next[k] = was;
+    if (['trailer', 'rego', 'driver', 'container', 'seal', 'chep', 'bay'].includes(k) && String(cur[k] ?? '') === String(now ?? '')) next[k] = was;
   }
   next.status = cur.status === 'Requested' ? 'Requested' : arrived ? 'Arrived' : 'Confirmed';
   // Tablets and office screens still holding the job as it was can't save it back over this (see /api/dock).
