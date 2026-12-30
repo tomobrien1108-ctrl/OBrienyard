@@ -89,7 +89,7 @@ export async function graphSendMail(from: string, m: { to: string[]; subject: st
     subject: m.subject,
     body: { contentType: 'Text', content: m.text },
     toRecipients: m.to.map((address) => ({ emailAddress: { address } })),
-    attachments: (m.attachments ?? []).map((a) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.filename, contentType: 'application/pdf', contentBytes: a.content.toString('base64') })),
+    attachments: (m.attachments ?? []).map((a) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.filename, contentType: /\.xlsx$/i.test(a.filename) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf', contentBytes: a.content.toString('base64') })),
   };
   const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(from)}/sendMail`, { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ message, saveToSentItems: true }), signal: AbortSignal.timeout(40e3) });
   if (r.ok) return;
