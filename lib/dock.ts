@@ -391,6 +391,8 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
   if (typeof sent.delayed === 'boolean') next.delayed = sent.delayed;
   // A request (a walk-in with no booking) stays a request until a supervisor approves it, whatever the driver does.
   if (typeof sent.status === 'string' && STATUSES.includes(sent.status) && cur.status !== 'Requested') next.status = sent.status;
+  // The operator has started the job. Phones aren't sent the forklift checks, so what they send can still say it's at the bay.
+  if (cur.status === 'In Progress' && next.status !== 'Completed') next.status = 'In Progress';
   for (const k of ['lic', 'driver', 'phone'] as const) {
     const v = str(sent[k]);
     if (v !== undefined) next[k] = v;
