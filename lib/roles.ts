@@ -12,7 +12,9 @@ export const isDockRole = (r: unknown): r is DockRole => typeof r === 'string' &
 
 // The yard board and the Driver portal are separate from the dock app. Managers / Super users always get both.
 // Forklift view and Requesters never get either (they only have their own screen), even if someone calls the server directly.
-const ownScreenOnly = (s: Who) => ['forklift', 'requester'].includes(dockRoleOf(s));
+// Anyone picked as a Supervisor in Users & sign in doesn't get them either. (People with no dock role saved, such as
+// yard staff set up before the dock app, also count as Supervisors in the dock app, so they keep their yard access.)
+const ownScreenOnly = (s: Who) => ['forklift', 'requester'].includes(dockRoleOf(s)) || (!s.is_admin && s.dock_role === 'supervisor');
 type Who = { is_admin?: boolean; dock_role?: string | null };
 export const yardOK = (s: Who & { yard_access?: boolean | null }) => !!s.is_admin || (!ownScreenOnly(s) && s.yard_access !== false);
 export const portalOK = (s: Who & { portal_access?: boolean | null }) => !!s.is_admin || (!ownScreenOnly(s) && s.portal_access !== false);
