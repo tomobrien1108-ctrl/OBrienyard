@@ -47,7 +47,7 @@ label{display:grid;gap:5px;font-size:13.5px;color:var(--mute);font-weight:500}
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:11px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--mute);font-weight:500;font-size:13.5px}
-form:not(:has(input[name="task"][value="Load"]:checked)) .ld{display:none}form:has(input[name="task"][value="Load"]:checked) .nl{display:none!important}.xd,.row2.xd{display:none}form:has(input[name="task"][value="Cross-dock"]:checked) .xd{display:revert}form:has(input[name="task"][value="Cross-dock"]:checked) .xd.row2{display:grid}form:has(input[name="task"][value="Cross-dock"]:checked) .nx{display:none}
+form:not(:has(input[name="task"][value="Load"]:checked)) .ld{display:none}form:has(input[name="task"][value="Load"]:checked) .nl{display:none!important}form:not(:has(input[name="task"][value="Cross-dock unload"]:checked)) .xu{display:none}.xd,.row2.xd{display:none}form:has(input[name="task"][value="Cross-dock"]:checked) .xd{display:revert}form:has(input[name="task"][value="Cross-dock"]:checked) .xd.row2{display:grid}form:has(input[name="task"][value="Cross-dock"]:checked) .nx{display:none}
 .cfr th{padding:0 6px 8px;font-weight:400}.cfr input,.cfr select{min-height:32px;padding:4px 8px;font-size:13px;width:100%;min-width:84px}.cfr .on{border-color:var(--or2,#1f6fa8);box-shadow:0 0 0 1px var(--or2,#1f6fa8) inset}tbody tr:hover{background:#ffffff08}
 .num{font-variant-numeric:tabular-nums}
 .av{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#3b3e44;font-size:11.5px;font-weight:700;margin-right:8px;vertical-align:middle}
@@ -118,7 +118,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--pan);col
 @media(prefers-reduced-motion:no-preference){.jb,.jc{transition:filter .15s}.jb:hover,.jc:hover{filter:brightness(1.15)}}
 .s-Requested{background:#8a5cd0}.s-Confirmed{background:var(--blue)}.s-Arrived{background:var(--amber);color:#1a1a1a}.s-OnDock{background:#647d1a}.s-AtDoor{background:var(--orange)}.s-Noshow{background:#8e2b27}
 .t-Task{color:#5fd0c5}.t-Task i{background:#1fa396}/* .nt: not for a Task (truck details). .tko: only for a Task */#main:has(input[name="task"][value="Task"]:checked) .nt{display:none!important}#main:not(:has(input[name="task"][value="Task"]:checked)) .tko{display:none!important}
-.t-Crossdock{color:#c9a4ff}.t-Crossdock i{background:#9b6cf0}
+.t-Crossdock,.t-Crossdockunload,.t-Crossdockload{color:#c9a4ff}.t-Crossdock i,.t-Crossdockunload i,.t-Crossdockload i{background:#9b6cf0}
 /* .cu: only for a Container unload */.t-Containerunload{color:#ff9d6b}.t-Containerunload i{background:#e8632a}form:not(:has(input[name="task"][value="Container unload"]:checked)) .cu{display:none!important}
 .go{background:var(--or);color:#111;border-radius:12px;padding:22px;text-align:center;font-size:20px}.go b{display:block;font-size:40px;font-weight:900}
 .jb.lt{outline:2px solid #ff5a4f;outline-offset:1px}
@@ -189,7 +189,7 @@ html.light tbody tr:hover{background:#0000000a}
 html.light .av{background:#e3e7eb}
 html.light .s-Booked{background:#6b7480}html.light .badge.s-Requested{--sc:#8a5cd0}
 html.light .s-Cancelled{background:transparent}
-html.light .t-Task{color:#0f766c}html.light .t-Shuttle{color:#1f5fc2}html.light .t-Load{color:#1d7a3e}html.light .t-Unload{color:#a06c00}html.light .t-Crossdock{color:#6d3fc4}html.light .t-Containerunload{color:#b8430f}
+html.light .t-Task{color:#0f766c}html.light .t-Shuttle{color:#1f5fc2}html.light .t-Load{color:#1d7a3e}html.light .t-Unload{color:#a06c00}html.light :is(.t-Crossdock,.t-Crossdockunload,.t-Crossdockload){color:#6d3fc4}html.light .t-Containerunload{color:#b8430f}
 html.light .jb{border-color:#00000018}
 html.light .drop{border-color:#b9c1c9}
 html.light .warn,html.light .err{color:#c0352d}
@@ -389,7 +389,13 @@ const COL={Requested:'#8a5cd0',Booked:'#4a505a',Confirmed:'#2f6fde',Arrived:'#c9
 const isTask=j=>!!j&&j.task==='Task';
 // A Container unload works like an Unload everywhere (forklift steps, inbound declaration), with a container and seal number of its own.
 const isCU=j=>!!j&&j.task==='Container unload';
-const isUnl=j=>!!j&&(j.task==='Unload'||isCU(j));
+// A Cross-dock unload works like an Unload too. When it's completed the server makes the load for its goods (lib/cross-dock.ts):
+// a Load with no date, linked back to it by j.xdFrom. "Cross-dock" on its own is the older trailer-to-trailer job.
+const isXU=j=>!!j&&j.task==='Cross-dock unload';
+const isXL=j=>!!j&&j.task==='Load'&&!!j.xdFrom;
+const xdLoadOf=j=>S.appts.find(o=>isXL(o)&&o.xdFrom.id===j.id);
+const taskNm=j=>isXL(j)?'Cross-dock load':j.task;
+const isUnl=j=>!!j&&(j.task==='Unload'||isCU(j)||isXU(j));
 const conNo=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 // What the inspection calls the trailer: the container, or else the trailer or truck.
 const trlNo=j=>String(isCU(j)&&j.container||j.trailer||j.rego||'');
@@ -548,13 +554,13 @@ document.addEventListener('drop',e=>{const th=e.target.closest&&e.target.closest
  const o=bcOrder(BCDEF).filter(k=>k!==from);const r=th.getBoundingClientRect();const after=e.clientX>r.left+r.width/2;o.splice(o.indexOf(to)+(after?1:0),0,from);try{localStorage.setItem(BCK,JSON.stringify(o))}catch(x){}render()});
 let BKL=[];/* the bookings the list is showing, on every page of it */
 function vBookings(){
- const q=S.q.toLowerCase();const day=S.appts.filter(j=>S.fut?j.date>today():S.all||j.date===S.date);const F=S.cf,has=(v,f)=>String(v||'').toLowerCase().includes(String(f).toLowerCase());
+ const q=S.q.toLowerCase();const day=S.appts.filter(j=>S.fut?!['Completed','Cancelled','No-show'].includes(j.status):S.all||j.date===S.date);const F=S.cf,has=(v,f)=>String(v||'').toLowerCase().includes(String(f).toLowerCase());
  const uniq=a=>[...new Set(a.filter(Boolean).map(String))].sort((x,y)=>x.localeCompare(y,undefined,{numeric:true}));
  const opts=(k,label,vals,name)=>`<select id="cf-${k}" data-cf="${k}" class="${F[k]?'on':''}" aria-label="Filter by ${label}"><option value="">All</option>${(F[k]&&!vals.includes(F[k])?[F[k],...vals]:vals).map(v=>`<option value="${esc(v)}" ${v===F[k]?'selected':''}>${esc(name?name(v):v)}</option>`).join('')}</select>`;
  const txt=(k,label,ph)=>`<input id="cf-${k}" data-cf="${k}" class="${F[k]?'on':''}" value="${esc(F[k]||'')}" placeholder="${ph}" aria-label="Filter by ${label}" autocomplete="off">`;
  const bayN=j=>opNm(dock(j.door)),opsN=j=>[...fkNames(j),bayN(j)];
  /* Completed bookings go under everything else, then by date and time. */
- let L=day.filter(j=>!S.fs||nowSt(j)===S.fs).filter(j=>(!F.no||has(j.no,F.no))&&(!F.po||has((j.ref||'')+' '+(j.jobref||'')+' '+conOf(j),F.po))&&(!F.arr||has((j.start?dmy(j.date)+' '+j.start+' - '+endT(j):j.date?dmy(j.date):'')+(dispOf(j)?' dispatch '+dmy(j.dispatch):''),F.arr))&&(!F.bay||opsN(j).includes(F.bay))&&(!F.dk||j.dk===F.dk)&&(!F.carrier||j.carrier===F.carrier)&&(!F.task||j.task===F.task)&&(!F.supplier||j.supplier===F.supplier)&&(!F.trailer||has((j.trailer||'')+' '+(j.trailer2||''),F.trailer))&&(!F.pt||j.ptype===F.pt)).filter(j=>!q||[j.no,j.ref,j.jobref,chepOf(j),j.carrier,j.supplier,j.title,j.dest,j.rego,j.trailer,j.trailer2,j.container,j.seal,lineOf(j),j.driver,dkNm(j.dk),dock(j.door)?.name,...opsN(j)].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.status==='Completed')-(b.status==='Completed')||(a.date||'9').localeCompare(b.date||'9')||(a.start||'99').localeCompare(b.start||'99')||a.no-b.no);
+ let L=day.filter(j=>!S.fs||nowSt(j)===S.fs).filter(j=>(!F.no||has(j.no,F.no))&&(!F.po||has((j.ref||'')+' '+(j.jobref||'')+' '+conOf(j),F.po))&&(!F.arr||has((j.start?dmy(j.date)+' '+j.start+' - '+endT(j):j.date?dmy(j.date):'')+(dispOf(j)?' dispatch '+dmy(j.dispatch):''),F.arr))&&(!F.bay||opsN(j).includes(F.bay))&&(!F.dk||j.dk===F.dk)&&(!F.carrier||j.carrier===F.carrier)&&(!F.task||j.task===F.task||taskNm(j)===F.task)&&(!F.supplier||j.supplier===F.supplier)&&(!F.trailer||has((j.trailer||'')+' '+(j.trailer2||''),F.trailer))&&(!F.pt||j.ptype===F.pt)).filter(j=>!q||[j.no,j.ref,j.jobref,chepOf(j),j.carrier,j.supplier,j.title,j.dest,j.rego,j.trailer,j.trailer2,j.container,j.seal,lineOf(j),j.driver,dkNm(j.dk),dock(j.door)?.name,...opsN(j)].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.status==='Completed')-(b.status==='Completed')||(a.date||'9').localeCompare(b.date||'9')||(a.start||'99').localeCompare(b.start||'99')||a.no-b.no);
  BKL=L;const nClip=L.filter(hasPaper).length;
  const per=25,pages=Math.max(1,Math.ceil(L.length/per));if(S.page>=pages)S.page=0;const P=L.slice(S.page*per,S.page*per+per);
  const BCD=[
@@ -562,11 +568,11 @@ function vBookings(){
   ['po','PO / reference',()=>txt('po','PO or reference','PO / ref'),j=>`<td class="po">${conOf(j)?esc(conOf(j))+(lineOf(j)?`<br><small class="note">${esc(lineOf(j))}</small>`:'')+(j.ref?`<br><small class="note">${esc(j.ref)}</small>`:''):j.ref?esc(j.ref):'<span class="note">-</span>'}</td>`],
   ['supplier','Supplier / customer',()=>opts('supplier','supplier or customer',uniq(day.map(j=>j.supplier))),j=>`<td class="cust">${esc((isTask(j)?j.title:j.supplier)||'-')}</td>`],
   ['status','Status',()=>`<select id="fs" class="${S.fs?'on':''}" aria-label="Filter by status"><option value="">All</option>${STATN.map(s=>`<option value="${s}" ${s===S.fs?'selected':''}>${lbl(s)}</option>`).join('')}</select>`,j=>`<td>${badge1(j)}${PORTAL_SEND&&j.portal&&j.portal.job?`<br><small class="note">Portal job ${esc(j.portal.job)}</small>`:''}</td>`],
-  ['arr','Arrival',()=>txt('arr','arrival','Date or time'),j=>`<td class="num">${j.start?esc(dmy(j.date))+'<br>'+esc(j.start)+' - '+esc(endT(j)):j.date?esc(dmy(j.date)):'-'}${dispOf(j)?`<br><small class="note">Dispatch ${esc(dmy(j.dispatch))}</small>`:''}</td>`],
+  ['arr','Arrival',()=>txt('arr','arrival','Date or time'),j=>`<td class="num">${j.start?esc(dmy(j.date))+'<br>'+esc(j.start)+' - '+esc(endT(j)):j.date?esc(dmy(j.date)):isXL(j)?'<b style="color:#b97800">No date yet</b>':'-'}${S.fut&&j.date&&j.date<today()?'<br><b style="color:var(--red)">Overdue</b>':''}${dispOf(j)?`<br><small class="note">Dispatch ${esc(dmy(j.dispatch))}</small>`:''}</td>`],
   ['bay','Operator',()=>opts('bay','operator',[...new Set([...uniq(day.flatMap(fkNames)),...uniq(day.map(bayN))])]),(j,d)=>`<td><b>${esc(fkNames(j).join(', ')||opNm(d)||'-')}</b></td>`],
   ['dk','Bay / dock',()=>opts('dk','bay or dock',uniq(day.map(j=>j.dk)),dkNm),j=>`<td>${j.dk?`<b>${esc(dkNm(j.dk))}</b>`:'<span class="note">-</span>'}</td>`],
   ['carrier','Carrier',()=>opts('carrier','carrier',uniq(day.map(j=>j.carrier))),j=>`<td>${esc(j.carrier||'-')}${j.driver?`<br><small class="note">${esc(j.driver)}</small>`:''}</td>`],
-  ['task','Task',()=>opts('task','task',uniq(day.map(j=>j.task))),j=>`<td>${task(j.task)}</td>`],
+  ['task','Task',()=>opts('task','task',uniq(day.flatMap(j=>[j.task,taskNm(j)]))),j=>`<td>${task(taskNm(j))}${isXL(j)?`<br><small class="note">From #${esc(j.xdFrom.no)}</small>`:isXU(j)&&xdLoadOf(j)?`<br><small class="note">Load #${esc(xdLoadOf(j).no)}</small>`:''}</td>`],
   ['trailer','Trailer',()=>txt('trailer','trailer','Trailer'),j=>`<td>${j.trailer2?`<span class="plate">${esc(j.trailer||'?')}</span> → <span class="plate">${esc(j.trailer2)}</span>`:j.trailer?`<span class="plate">${esc(j.trailer)}</span>`:'-'}</td>`],
   ['pt','Pallets',()=>opts('pt','pallet type',uniq(day.map(j=>j.ptype))),j=>`<td class="num">${isTask(j)?'-':esc(j.pallets||0)}${j.ptype?' <small class="note">'+esc(j.ptype)+'</small>':''}</td>`]];
  const cols=bcOrder(BCD.map(c=>c[0])).map(k=>BCD.find(c=>c[0]===k));
@@ -576,9 +582,9 @@ function vBookings(){
  const bst=`<div class="bst" role="group" aria-label="Bookings by status">${stats.map(([k,t,n,c])=>`<button data-bstat="${esc(k)}" aria-pressed="${k===S.fs}" class="${n?'':'z'}" style="--c:${c}" title="${k?'Show only '+esc(t)+' bookings':'Show all bookings'}"><b>${n}</b><small>${esc(t)}</small></button>`).join('')}</div>`;
  return`<div class="bar"><h2>Bookings<span class="count">${L.length}</span></h2>${bst}<button class="btn" data-a="recur">↻ Recurring bookings${recs().length?' <span class="note">('+recs().length+')</span>':''}</button><button class="btn o" data-a="new">+ New booking</button></div>
  <div class="bar"><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><input type="date" id="bdate" aria-label="Date" value="${S.date}" style="width:auto;min-height:46px;font-size:24px;font-weight:700" ${S.all||S.fut?'disabled':''}><button class="btn sm" data-a="next" aria-label="Next day">›</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="all" aria-pressed="${S.all}">All dates</button>
- <input id="q" placeholder="Search booking, carrier, rego, PO, task…" value="${esc(S.q)}" style="max-width:300px;min-height:34px"><button class="btn sm" data-a="fut" aria-pressed="${S.fut}" title="Every booking from tomorrow onwards, soonest first">All future jobs</button><button class="btn" data-a="clipall" style="margin-left:auto;display:inline-flex;align-items:center;gap:8px" title="One PDF with the paperwork for every booking in this list" ${nClip?'':'disabled'}>${CLIP}<span>Download all paperwork (${nClip})</span></button></div><p class="warn" id="clipmsg" role="status" style="margin:0"></p>${dupPanel()}${nwPanel()}${window.obArchiveBefore&&((!S.all&&!S.fut&&S.date<window.obArchiveBefore)||(S.all&&S.q.trim().length>=2))?`<p class="note" style="margin:-4px 0 10px">🗄 Includes archived bookings. Bookings dated before ${dmy(window.obArchiveBefore)} are archived to keep the app quick. You can still open and change them.</p>`:S.all&&window.obArchiveBefore?`<p class="note" style="margin:-4px 0 10px">Bookings dated before ${dmy(window.obArchiveBefore)} are archived. Search, or pick their date, to see them.</p>`:''}
+ <input id="q" placeholder="Search booking, carrier, rego, PO, task…" value="${esc(S.q)}" style="max-width:300px;min-height:34px"><button class="btn sm" data-a="fut" aria-pressed="${S.fut}" title="Every job that isn't completed yet: overdue ones first, then today's, then later days">All future jobs</button><button class="btn" data-a="clipall" style="margin-left:auto;display:inline-flex;align-items:center;gap:8px" title="One PDF with the paperwork for every booking in this list" ${nClip?'':'disabled'}>${CLIP}<span>Download all paperwork (${nClip})</span></button></div><p class="warn" id="clipmsg" role="status" style="margin:0"></p>${dupPanel()}${nwPanel()}${window.obArchiveBefore&&((!S.all&&!S.fut&&S.date<window.obArchiveBefore)||(S.all&&S.q.trim().length>=2))?`<p class="note" style="margin:-4px 0 10px">🗄 Includes archived bookings. Bookings dated before ${dmy(window.obArchiveBefore)} are archived to keep the app quick. You can still open and change them.</p>`:S.all&&window.obArchiveBefore?`<p class="note" style="margin:-4px 0 10px">Bookings dated before ${dmy(window.obArchiveBefore)} are archived. Search, or pick their date, to see them.</p>`:''}
  <div class="panel" style="padding:4px 6px"><div class="scroll"><table class="bkt"><thead><tr>${cols.map(c=>`<th draggable="true" data-bcol="${c[0]}" title="Drag to move this column">${c[1]}</th>`).join('')}<th><span class="sr">Actions</span>${bcMoved()?'<button class="btn sm ghost" data-a="bcreset" title="Put the columns back in their usual order">Reset columns</button>':''}</th><th><span class="sr">Paperwork</span></th></tr>
- <tr class="cfr">${cols.map(c=>`<th>${c[2]()}</th>`).join('')}<th>${(S.fs||Object.values(F).some(Boolean))?'<button class="btn sm" data-a="cfclear">Clear filters</button>':''}</th><th></th></tr></thead><tbody>${P.map(j=>{const d=dock(j.door);return`<tr data-row="${esc(j.id)}">${cols.map(c=>c[3](j,d)).join('')}<td>${next(j)}<button class="btn sm ghost chev" data-open="${esc(j.id)}" aria-label="Open booking ${esc(j.no)}">›</button></td><td class="clip">${hasPaper(j)?`<button class="btn sm ghost" data-clip="${esc(j.id)}" data-busy="…" style="min-width:36px;color:var(--mute)" title="Download the paperwork. ${esc(paperNote(j))}" aria-label="Download the paperwork for booking ${esc(j.no)}">${CLIP}</button>`:''}</td></tr>`}).join('')}</tbody></table></div>${P.length?'':`<div class="empty" style="margin:10px">${day.length?'No bookings match these filters. <button class="btn sm" data-a="cfclear">Clear filters</button>':S.fut?'No bookings from tomorrow onwards.':'No bookings for this day. Pick another date, All dates, or make a new booking.'}</div>`}
+ <tr class="cfr">${cols.map(c=>`<th>${c[2]()}</th>`).join('')}<th>${(S.fs||Object.values(F).some(Boolean))?'<button class="btn sm" data-a="cfclear">Clear filters</button>':''}</th><th></th></tr></thead><tbody>${P.map(j=>{const d=dock(j.door);return`<tr data-row="${esc(j.id)}">${cols.map(c=>c[3](j,d)).join('')}<td>${next(j)}<button class="btn sm ghost chev" data-open="${esc(j.id)}" aria-label="Open booking ${esc(j.no)}">›</button></td><td class="clip">${hasPaper(j)?`<button class="btn sm ghost" data-clip="${esc(j.id)}" data-busy="…" style="min-width:36px;color:var(--mute)" title="Download the paperwork. ${esc(paperNote(j))}" aria-label="Download the paperwork for booking ${esc(j.no)}">${CLIP}</button>`:''}</td></tr>`}).join('')}</tbody></table></div>${P.length?'':`<div class="empty" style="margin:10px">${day.length?'No bookings match these filters. <button class="btn sm" data-a="cfclear">Clear filters</button>':S.fut?'No unfinished jobs.':'No bookings for this day. Pick another date, All dates, or make a new booking.'}</div>`}
  <div class="pager"><span>Showing ${L.length?S.page*per+1:0} to ${S.page*per+P.length} of ${L.length} bookings</span><span>${pages>1?Array.from({length:pages},(_,i)=>`<button class="btn sm" data-pg="${i}" aria-pressed="${i===S.page}">${i+1}</button>`).join(' '):''}</span></div></div>`}
 
 /* ---------- booking form ---------- */
@@ -623,6 +629,13 @@ function finSave(j,old){const st=j.steps||{},f=j.fin,had=finOf(j);
  const t=i.value;if(t===had)return{};if(!t)return{err:'This job already has a completed time ('+had+'). Put a time in, or change the status.'};
  const r=finAt(j,t);if(r.err)return r;
  return{...set(r.ts,t),fin:{by:me(),t:Date.now(),loaded:f?f.loaded:st.loaded||0,end:f?f.end:had},what:had?`Completed time changed from ${had} to ${t}${finDay(r.ts)} by the office`:`Completed at ${t}${finDay(r.ts)}, time entered by the office`}}
+/* The other half of a cross-dock, under Task on the booking form. */
+function xdNote(j){const box=t=>`<p class="note" style="margin:0;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid #9b6cf0;display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap">${t}</p>`;
+ const go=o=>o?`<button type="button" class="btn sm" data-xdo="${esc(o.id)}">Open #${esc(o.no)}</button>`:'';
+ if(isXL(j)){const u=appt(j.xdFrom.id);return box(`<span>From cross-dock unload <b style="color:var(--ink)">#${esc(j.xdFrom.no)}</b>${u&&u.status!=='Completed'?' (now '+esc(lbl(u.status).toLowerCase())+')':''}.${j.date?'':' No date yet, so it stays in All future jobs until you put one in.'}</span>${go(u)}`)}
+ const l=xdLoadOf(j);if(l)return box(`<span>Its load is <b style="color:var(--ink)">#${esc(l.no)}</b>, ${l.date?esc(dmy(l.date))+(l.start?' '+esc(l.start):''):'no date yet'}.</span>${go(l)}`);
+ if(j.xdLoad)return box(`<span>Its load was #${esc(j.xdLoad.no)}, which isn't in the current bookings any more.</span>`);
+ return`<div class="xu">${box('When this unload is completed, a load for the same goods is added to All future jobs with no date.')}</div>`}
 function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
  const c=clash(j);const opt=(arr,v)=>arr.map(x=>`<option ${x==v?'selected':''}>${esc(x)}</option>`).join('');
  const times=[];for(let m=0;m<1440;m+=15)times.push(toT(m));
@@ -632,8 +645,8 @@ function vForm(){const j=S.edit;if(!j){location.hash='bookings';return''}
  return`<div class="bar"><button class="btn ghost" data-a="back" aria-label="Back to bookings">←</button><h2>${j.isNew?(j.cloneOf?'Copy of booking #'+esc(j.cloneOf):'New dock booking'):'Dock booking #'+esc(j.no)}</h2>${j.isNew?'':'<button class="btn" data-a="clone">Clone booking</button>'}${toPortalBtn(j)}<button class="btn" data-a="bkpdf" title="Download this booking as a PDF">Export as PDF</button>${j.isNew||!canApprove()?'':'<button class="btn" data-a="bkmail" title="Email this booking as a PDF from the dock app\'s Gmail">Email PDF</button>'}${j.rec||!canApprove()?'':'<button class="btn" data-a="repeat">↻ Repeat booking</button>'}${j.isNew||!canApprove()?'':'<button class="btn" data-a="delbk" style="color:#ff8a7a" title="Delete this booking">Delete</button>'}${rsCan(j)?'<button class="btn" data-a="reset" title="Started the wrong one? Put this job back to not started">Reset job</button>':''}<button class="btn" id="unbtn" data-a="undo" disabled>↶ Undo</button><button class="btn" data-a="back">Cancel</button><button class="btn" data-a="save">Save</button><button class="btn o" data-a="alloc">Save &amp; confirm</button></div><p class="note" id="unmsg" role="status" style="margin:-4px 0 12px;text-align:right"${UN.edit===j&&UN.msg?'':' hidden'}>${UN.edit===j?esc(UN.msg):''}</p>${j.cloneOf?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or)">Copied from booking #${esc(j.cloneOf)}. It gets its own booking number (#${esc(j.no)}). Change the date, time or operator, then save.</p>`:''}${j.rec&&!j.isNew?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or);display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span>↻ Part of recurring booking <b style="color:var(--ink)">${esc(rec(j.rec)?.name||'(deleted)')}</b>. Changes here apply to this day only.</span>${rec(j.rec)?`<button class="btn sm" data-recedit="${esc(j.rec)}">Edit the series</button>`:''}</p>`:''}
  ${portalNote(j)}${contactNote(j)}<div class="jobhead panel"><div><small>Booking #</small><b class="num">${esc(j.no)}</b></div><div>${badge1(j)}</div><div style="margin-left:auto"><small>Operator</small><b id="jhbay" style="font-size:22px">${esc(opNm(dock(j.door))||'Not set')}</b></div><div><small>Created</small><div class="num">${j.created?esc(dmy(ymd(new Date(j.created))))+' '+hm(j.created):''}</div></div></div>${issPanel(j)}
  <form id="jf" class="form" autocomplete="off">
- <div class="col"><div class="panel"><div><span class="note">Task</span><div class="radios">${['Unload','Container unload','Load','Cross-dock','Task'].map(t=>`<label><input type="radio" name="task" value="${t}" ${j.task===t?'checked':''}>${t}</label>`).join('')}</div></div>
-  ${titleIn(j.title)}
+ <div class="col"><div class="panel"><div><span class="note">Task</span><div class="radios">${['Unload','Container unload','Cross-dock unload','Load','Cross-dock','Task'].map(t=>`<label><input type="radio" name="task" value="${t}" ${j.task===t?'checked':''}>${t}</label>`).join('')}</div></div>
+  ${xdNote(j)}${titleIn(j.title)}
   <label class="nt">Carrier<input name="carrier" list="cl" value="${esc(j.carrier)}" required></label><datalist id="cl">${S.lists.carriers.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
   <label class="nt">Supplier / customer<input name="supplier" list="sl" value="${esc(j.supplier)}"></label><datalist id="sl">${S.lists.suppliers.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
   ${destIn(j.dest)}
@@ -724,7 +737,8 @@ const clashMsg=j=>{const c=clash(j);return c?`${opNm(dock(j.door))} already has 
 function prepJob(conf){const j=readForm();const w=$('#fw');
  if(isTask(j)){if(!j.title){w.textContent='Write what needs doing.';return null}TRUCKF.forEach(k=>j[k]='');
   /* put back to not started (or not finished) by the office: forget the old times, so it can be started again */if(srvRole()!=='booker'&&appt(j.id)&&j.steps){if(['Requested','Booked','Confirmed','Delayed'].includes(j.status))j.steps={};else if(j.status==='In Progress'&&j.steps.loaded){const{loaded,...st}=j.steps;j.steps=st}}}
- else if(!j.carrier){w.textContent='Add a carrier.';return null}
+ /* a load made from a cross-dock unload can be given its date before anyone knows who is taking it */
+ else if(!j.carrier&&!isXL(j)){w.textContent='Add a carrier.';return null}
  else if(wtBad(j)){w.textContent=wtBad(j);return null}
  if(j.dispatch&&j.date&&j.dispatch<j.date){w.textContent='The dispatch date is before the loading date.';return null}
  if(srvRole()==='booker'){const old=appt(j.id);const timed=!old||old.date!==j.date||old.start!==j.start||Number(old.duration)!==Number(j.duration);
@@ -739,6 +753,7 @@ function prepJob(conf){const j=readForm();const w=$('#fw');
  if(j.isNew)h=[...h,{t:Date.now(),what:j.cloneOf?'Booking created (cloned from #'+j.cloneOf+')':'Booking created',by:me()}];
  if(conf&&(j.status==='Booked'||!old)){j.status='Confirmed';h=[...h,{t:Date.now(),what:'Confirmed'+(dock(j.door)?' for '+opNm(dock(j.door)):'')+(j.start?' at '+j.start:'')+(dock(j.door)&&j.start?'':' (place it by dragging it onto the Dock timeline)'),by:me()}]}
  else if(old&&old.status!==j.status){if(!fin.what||finOf(j))h=[...h,{t:Date.now(),what:'Status set to '+j.status,by:me()}];j.delayed=j.status==='Delayed'}
+ else if(old&&!old.date&&j.date&&old.door===j.door&&old.start===j.start)h=[...h,{t:Date.now(),what:'Date set to '+dmy(j.date),by:me()}];
  else if(old&&(old.door!==j.door||old.start!==j.start||old.date!==j.date))h=[...h,{t:Date.now(),what:'Moved to '+(opNm(dock(j.door))||'no operator')+' at '+j.start,by:me()}];
  if(fin.what)h=[...h,{t:Date.now(),what:fin.what,by:me()}];
  if(old&&dispOf(old)!==dispOf(j))h=[...h,{t:Date.now(),what:dispOf(j)?'Dispatch date set to '+dmy(j.dispatch):'Dispatch date removed',by:me()}];
@@ -850,7 +865,7 @@ function vRecForm(){const r=S.redit;if(!r){location.hash='recurring';return''}
  ${r.fromAppt?`<p class="note" style="margin:-4px 0 12px;padding:10px 12px;border-radius:8px;background:var(--pan2);border-left:3px solid var(--or)">Made from booking #${esc(r.fromNo)}. That booking stays as it is and becomes the first of this series. Pick the days and an expiry, then save.</p>`:''}
  <form id="rf" class="form" autocomplete="off">
  <div class="panel"><label>Name<input name="name" value="${esc(r.name)}" placeholder="e.g. IMPORTS OBT 18:00" required></label>
-  <div><span class="note">Task</span><div class="radios">${['Unload','Container unload','Load','Cross-dock','Task'].map(t=>`<label><input type="radio" name="task" value="${t}" ${r.task===t?'checked':''}>${t}</label>`).join('')}</div></div>
+  <div><span class="note">Task</span><div class="radios">${['Unload','Container unload','Cross-dock unload','Load','Cross-dock','Task'].map(t=>`<label><input type="radio" name="task" value="${t}" ${r.task===t?'checked':''}>${t}</label>`).join('')}</div></div>
   ${titleIn(r.title)}
   <label class="nt">Carrier<input name="carrier" list="cl" value="${esc(r.carrier)}" required></label><datalist id="cl">${S.lists.carriers.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
   <label class="nt">Supplier / customer<input name="supplier" list="sl" value="${esc(r.supplier)}"></label><datalist id="sl">${S.lists.suppliers.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
@@ -974,7 +989,7 @@ function vTimeline(){
  const U=S.appts.filter(j=>j.date===S.date&&(!j.start||!dock(j.door))&&!['Cancelled','Completed','No-show'].includes(j.status)).sort((x,y)=>(x.start||'99').localeCompare(y.start||'99')||(Number(x.no)||0)-(Number(y.no)||0));
  const uCard=j=>`<button class="jb ${q&&![j.no,j.carrier,j.rego,j.container,j.supplier,j.ref,j.title,dkNm(j.dk)].join(' ').toLowerCase().includes(q)?'dim':''}" data-open="${esc(j.id)}"${mvA(j)} style="--c:${COL[j.status]||'#555'}">${jbTxt(j,`${esc(j.rego||j.task)} · ${j.start?esc(j.start)+' · ':''}${Number(j.duration||60)} min${dock(j.door)?'':' · no operator'}`)}</button>`;
  // One section per booking type, under each other. A type with nothing waiting is left out.
- const uSecs=[['Load','Loads'],['Unload','Unloads'],['Container unload','Container unloads'],['Cross-dock','Cross docks'],['Task','Tasks']];
+ const uSecs=[['Load','Loads'],['Unload','Unloads'],['Container unload','Container unloads'],['Cross-dock unload','Cross-dock unloads'],['Cross-dock','Cross docks'],['Task','Tasks']];
  const uGroups=[...uSecs.map(([t,n])=>[t,n,U.filter(j=>j.task===t)]),['','Other',U.filter(j=>!uSecs.some(([t])=>t===j.task))]].filter(g=>g[2].length);
  const tray=`<div class="unal${U.length?'':' emp'}" data-dk="" data-tray="1"><h3>${U.length?`Unallocated · ${U.length} booking${U.length===1?'':'s'} with no operator or time yet. Drag one onto an operator.`:'Unallocated · drop a booking here to take it off its operator'}</h3>${uGroups.map(([t,n,js])=>`<section class="ug"><h4 class="t-${t.replace(/\W/g,'')}"><i></i>${n} <span class="num">${js.length}</span></h4><div class="uw">${js.map(uCard).join('')}</div></section>`).join('')}</div>`;
  const isT=S.date===today();const SH=S.lists.hours||{from:'06:00',to:'18:00'};
@@ -1709,8 +1724,8 @@ const PONO=v=>{const s=String(v||'').toUpperCase().trim().replace(/[\s_-]+\d{1,2
 const sqz=v=>String(v||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
 /* "Return 2" on its own is used again and again, so a name only counts with its date on the end */
 const samePO=(a,b)=>{const x=sqz(a.ref);if(x&&x===sqz(b.ref)&&(PONO(a.ref).length||/ \d{1,2} \d{1,2}( \d{2,4})?$/.test(x)))return true;const n=PONO(b.ref);return PONO(a.ref).some(t=>n.includes(t))};
-/* within two weeks of each other, and not two days of one recurring booking */
-const dupPair=(a,b)=>samePO(a,b)&&!(a.rec&&a.rec===b.rec)&&Math.abs(pD(a.date||today())-pD(b.date||today()))<=14*864e5;
+/* within two weeks of each other, and not two days of one recurring booking, or the loads from two different cross-dock unloads */
+const dupPair=(a,b)=>samePO(a,b)&&!(isXL(a)&&isXL(b)&&a.xdFrom.id!==b.xdFrom.id)&&!(a.rec&&a.rec===b.rec)&&Math.abs(pD(a.date||today())-pD(b.date||today()))<=14*864e5;
 const dupOf=j=>j.task!=='Load'?null:S.appts.find(o=>o.id!==j.id&&o.task==='Load'&&!['Cancelled','No-show'].includes(o.status)&&dupPair(o,j));
 /* who to keep: the one that's been worked on, then the one with a time and operator, then the one that's picked, then the first made */
 const dupWork=j=>!!(j.walkin||j.fk||j.decl||j.tcd||j.ild||(j.pod&&j.pod.name)||Object.values(j.steps||{}).some(Boolean)||['Arrived','On Dock','At Door','In Progress','Completed'].includes(j.status));
@@ -2424,6 +2439,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  else if(d.a==='bcreset'){try{localStorage.removeItem(BCK)}catch(x){}render()}
  else if(d.a==='cfclear'){S.cf={};S.fs='';S.page=0;render()}
  else if(d.a==='rqsend'){sendRequest()}else if(d.a==='new'){S.edit=blank();location.hash='booking';render()}
+ else if(d.xdo){if(UN.edit===S.edit&&UN.stack.length){unSay('Save or undo your changes here first, then open the other booking.');scrollTo(0,0);return}const j=appt(d.xdo);if(j){t.blur();/* the form isn't redrawn while something in it has the focus */S.edit=JSON.parse(JSON.stringify(j));render();scrollTo(0,0)}}
  else if(d.open){const j=appt(d.open);if(j){if(noPdf(j))tcdAutoKeep(j.id);S.edit=JSON.parse(JSON.stringify(j));location.hash='booking';render()}}
  else if(d.a==='back'){S.edit=null;location.hash='bookings'}
  else if(d.a==='clone'&&S.edit){const src=S.edit,b=blank();const keep=['task','title','line','carrier','supplier','dest','dispatch','pallets','ptype','weight','duration','door','dk','start','ref','jobref','driver','phone','rego','ttype','trailer','trailer2','notes'];keep.forEach(k=>{if(src[k]!==undefined)b[k]=JSON.parse(JSON.stringify(src[k]))});b.date=src.date||b.date;b.cloneOf=src.no;S.edit=b;render();window.scrollTo(0,0)}

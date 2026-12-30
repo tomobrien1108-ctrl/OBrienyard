@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
+import { crossDockLoad } from '@/lib/cross-dock';
 import { movedTo } from '@/lib/dock-checkin-move';
 import { addInductedDriver, dockStore, driverCanReturn, driverMatch, driverVisible, driverWindow, ensureInductionNumbers, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
 
@@ -63,6 +64,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'That booking can’t be changed here. Please call the office.' }, { status: 403 });
       }
       await store.put('appts', cur.id, mergeDriverChange(cur, back ? { id: cur.id, decl: body.data.decl, history: body.data.history } : body.data, String(cur.driver ?? '')));
+      await crossDockLoad(cur.id, String(cur.driver || 'Driver')); // the driver signing off can be what completes it
       return NextResponse.json({ ok: true });
     }
     if (body.col === 'settings' && body.id === 'docklists') {
