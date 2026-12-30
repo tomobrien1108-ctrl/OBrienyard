@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
+import { crossDockLoad } from '@/lib/cross-dock';
+import { movedTo } from '@/lib/dock-checkin-move';
 import { addInductedDriver, dockStore, driverCanReturn, driverMatch, driverVisible, driverWindow, ensureInductionNumbers, forDriver, isDocId, listsForDriver, mergeDriverChange, type Doc } from '@/lib/dock';
 
 export const dynamic = 'force-dynamic';
@@ -18,17 +20,27 @@ export async function GET(req: Request) {
     const open = d.appts.filter((a) => driverVisible(a) && !['Cancelled', 'No-show'].includes(String(a.status)));
     const ids = new Set((u.get('ids') ?? '').split(',').filter(isDocId).slice(0, 10));
     const out = open.filter((a) => ids.has(a.id));
+    // The office moved this driver's check-in onto the booking they already had: the tablet carries on with that one.
+    const moved: Record<string, string> = {};
+    for (const id of ids) {
+      if (d.appts.some((a) => a.id === id)) continue;
+      const to = await movedTo(id);
+      if (!to) continue;
+      moved[id] = to.id;
+      if (!out.some((a) => a.id === to.id)) out.push(to);
+    }
     const q = u.get('q') ?? '';
     const lic = (u.get('lic') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (q && lic.length >= 5) {
       const drivers = Array.isArray(d.lists?.drivers) ? (d.lists!.drivers as { lic?: string }[]) : [];
       if (drivers.some((x) => x.lic === lic)) {
-        for (const a of open.filter((x) => (x.status !== 'Completed' || driverCanReturn(x)) && driverMatch(x, q)).slice(0, 6)) if (!ids.has(a.id)) out.push(a);
+        for (const a of open.filter((x) => (x.status !== 'Completed' || driverCanReturn(x)) && driverMatch(x, q)).slice(0, 6)) if (!out.some((x) => x.id === a.id)) out.push(a);
       }
     }
     return NextResponse.json(
       {
         appts: out.map(forDriver),
+        ...(Object.keys(moved).length ? { moved } : {}),
         docks: d.docks.map(({ id, name, type, active }) => ({ id, name, type, active })),
         lists: listsForDriver(d.lists),
       },
@@ -46,12 +58,13 @@ export async function POST(req: Request) {
   const store = dockStore();
   try {
     if (body.col === 'appts') {
-      const cur = await store.get('appts', body.id);
+      const cur = (await store.get('appts', body.id)) ?? (await movedTo(body.id));
       const back = !!cur && driverCanReturn(cur);
       if (!cur || !driverVisible(cur) || (!back && ['Cancelled', 'No-show', 'Completed'].includes(String(cur.status)))) {
         return NextResponse.json({ error: 'That booking can’t be changed here. Please call the office.' }, { status: 403 });
       }
-      await store.put('appts', body.id, mergeDriverChange(cur, back ? { id: cur.id, decl: body.data.decl, history: body.data.history } : body.data, String(cur.driver ?? '')));
+      await store.put('appts', cur.id, mergeDriverChange(cur, back ? { id: cur.id, decl: body.data.decl, history: body.data.history } : body.data, String(cur.driver ?? '')));
+      await crossDockLoad(cur.id, String(cur.driver || 'Driver')); // the driver signing off can be what completes it
       return NextResponse.json({ ok: true });
     }
     if (body.col === 'settings' && body.id === 'docklists') {

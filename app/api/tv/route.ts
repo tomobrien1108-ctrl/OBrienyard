@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { dockStore } from '@/lib/dock';
+import { onTablets } from '@/lib/session';
 import { thisScreen, tvBoard, yardNow } from '@/lib/tv';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +14,7 @@ export async function GET() {
     const headers = { 'Cache-Control': 'no-store' };
     if ('code' in me) return NextResponse.json({ ...base, code: me.code }, { headers });
     const { date } = yardNow();
-    return NextResponse.json({ ...base, ...tvBoard(await dockStore().window(date, date)) }, { headers });
+    return NextResponse.json({ ...base, ...tvBoard(await dockStore().window(date, date), await onTablets()) }, { headers });
   } catch (e) {
     console.error('[tv]', e);
     // Anyone can open /tv, so no details in the answer.

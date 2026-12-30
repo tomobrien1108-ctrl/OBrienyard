@@ -1,5 +1,6 @@
 import 'server-only';
 import crypto from 'node:crypto';
+import { markAlloc } from './dock-alert';
 import { dockStore, nextBookingNo, opNumbers, type Doc } from './dock';
 
 // Undo for dock bookings. Each time the office saves a booking, what the save changed is kept (field by field) beside
@@ -14,15 +15,15 @@ const FIELDS: Record<string, string> = {
   carrier: 'Carrier', supplier: 'Supplier / customer', dest: 'Destination', dispatch: 'Dispatch date', ref: 'PO / reference', jobref: 'Transport job reference',
   pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', container: 'Container number', seal: 'Seal number', line: 'Shipping line', ttype: 'Truck type',
   driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
-  forklift: '', 'fk.chep': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '',
+  forklift: '', 'fk.chep': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '', xd: '',
 };
 // Saved alongside an office change without making it anything else.
-const BESIDE = new Set(['id', 'history', 'docs']);
+const BESIDE = new Set(['id', 'history', 'docs', 'alloc', 'ack']);
 const KEEP_STEPS = 20;
 export const DELETED_HOURS = 24;
 
 type Val = { was?: unknown; now?: unknown };
-type Step = { k: string; t: number; sub: string; by: string; set: Record<string, Val>; job: string; signed: boolean; papers: string; reset?: boolean };
+type Step = { k: string; t: number; sub: string; by: string; set: Record<string, Val>; job: string; signed: boolean; papers: string; reset?: boolean; moved?: { id: string; no: unknown } };
 type Hist = { t?: number; what?: string; by?: string };
 export type UndoView = { k: string; t: number; by: string; changes: { label: string; now: string; was: string }[]; slot: { door: string; date: string; start: string; duration: number } | null; approved: boolean };
 
@@ -71,8 +72,17 @@ export async function remember(old: Doc, next: Doc, who: { sub: string; name: st
 // A job reset (lib/dock-reset.ts) is kept whole, checks and signatures included, so undoing it puts everything back.
 export async function rememberReset(old: Doc, next: Doc, who: { sub: string; name: string }) {
   const set: Record<string, Val> = {};
-  for (const f of new Set([...Object.keys(old), ...Object.keys(next)])) if (!['id', 'history', 'docs', 'resetAt'].includes(f) && !same(old[f], next[f])) set[f] = { was: old[f], now: next[f] };
+  for (const f of new Set([...Object.keys(old), ...Object.keys(next)])) if (!['id', 'history', 'docs', 'resetAt', 'alloc', 'ack'].includes(f) && !same(old[f], next[f])) set[f] = { was: old[f], now: next[f] };
   const step: Step = { k: crypto.randomUUID(), t: Date.now(), sub: who.sub, by: who.name, set, job: jobAt(next), signed: signedOff(next), papers: papersOf(next), reset: true };
+  const store = dockStore();
+  await store.put('undo', next.id, { id: next.id, steps: [...stepsOf(await store.get('undo', next.id)), step].slice(-KEEP_STEPS) });
+}
+
+// A driver's check-in moved here from the request they made at the tablet (lib/dock-checkin-move.ts). Undoing it brings the request back.
+export async function rememberMove(old: Doc, next: Doc, who: { sub: string; name: string }, from: Doc) {
+  const set: Record<string, Val> = {};
+  for (const f of new Set([...Object.keys(old), ...Object.keys(next)])) if (!BESIDE.has(f) && !same(old[f], next[f])) set[f] = { was: old[f], now: next[f] };
+  const step: Step = { k: crypto.randomUUID(), t: Date.now(), sub: who.sub, by: who.name, set, job: jobAt(next), signed: signedOff(next), papers: papersOf(next), moved: { id: from.id, no: from.no } };
   const store = dockStore();
   await store.put('undo', next.id, { id: next.id, steps: [...stepsOf(await store.get('undo', next.id)), step].slice(-KEEP_STEPS) });
 }
@@ -100,6 +110,7 @@ async function view(step: Step, cur: Doc): Promise<UndoView> {
     .filter(([f]) => FIELDS[f])
     .map(([f, v]) => (f === 'steps' ? { label: FIELDS[f], now: showTimes(v.now), was: showTimes(v.was) } : { label: FIELDS[f], now: show(f, v.now, ops), was: show(f, v.was, ops) }));
   if (step.reset && Object.keys(step.set).some((f) => !FIELDS[f])) changes.push({ label: 'Tablet checks, photos and signatures', now: 'cleared', was: 'as they were' });
+  if (step.moved) changes.push({ label: "Driver's check-in", now: 'on this booking', was: `on request #${step.moved.no}` });
   const back = put(cur, step);
   const moves = ['door', 'date', 'start', 'duration', 'status'].some((f) => f in step.set);
   return {
@@ -125,7 +136,7 @@ function put(cur: Doc, step: Step): Doc {
 
 // Why this change can't be taken back any more, or '' if it can.
 function blocked(step: Step, cur: Doc): string {
-  const moved = Object.entries(step.set).filter(([f, v]) => !same(read(cur, f), v.now)).map(([f]) => FIELDS[f]?.toLowerCase() || (step.reset ? 'the job' : 'the booking'));
+  const moved = Object.entries(step.set).filter(([f, v]) => !same(read(cur, f), v.now)).map(([f]) => FIELDS[f]?.toLowerCase() || (step.reset ? 'the job' : step.moved ? "the driver's check-in" : 'the booking'));
   if (moved.length) return `${[...new Set(moved)].join(', ')} changed again after that`;
   if (signedOff(cur) && !step.signed) return 'the job has been signed off since';
   if (['status', 'door', 'dk', 'date', 'start', 'task', 'steps'].some((f) => f in step.set) && jobAt(cur) !== step.job) return 'the truck has moved on since';
@@ -157,15 +168,21 @@ export async function undoLast(id: string, k: string, who: Who): Promise<{ error
   const why = blocked(step, cur);
   if (why) return { error: `Can't undo: ${why}.` };
   const v = await view(step, cur);
-  const what = step.reset ? `Undid ${step.by}'s reset: the job is back as it was` : `Undid ${step.by}'s change: ${v.changes.map((c) => `${c.label} back to ${c.was} (was ${c.now})`).join(', ')}`;
-  const booking: Doc = { ...put(cur, step), id, ...(step.reset ? { resetAt: Date.now() } : {}), history: [...(Array.isArray(cur.history) ? cur.history : []), { t: Date.now(), what, by: who.name }] };
+  // The request goes back first, so the check-in is never lost.
+  if (step.moved) {
+    const r = await undoDelete(step.moved.id, who);
+    if ('error' in r) return { error: `Can't undo: request #${step.moved.no} can no longer be brought back.` };
+  }
+  const what = step.moved ? `Undid ${step.by}'s move: the driver's check-in is back on request #${step.moved.no}` : step.reset ? `Undid ${step.by}'s reset: the job is back as it was` : `Undid ${step.by}'s change: ${v.changes.map((c) => `${c.label} back to ${c.was} (was ${c.now})`).join(', ')}`;
+  const booking: Doc = markAlloc(cur, { ...put(cur, step), id, ...(step.reset ? { resetAt: Date.now() } : {}), history: [...(Array.isArray(cur.history) ? cur.history : []), { t: Date.now(), what, by: who.name }] }, who.name);
   await store.put('appts', id, booking);
   await store.put('undo', id, { id, steps: steps.slice(0, -1) });
   return { booking, what };
 }
 
-export async function keepDeleted(old: Doc, by: string) {
-  await dockStore().put('deleted', old.id, { id: old.id, t: Date.now(), by, booking: old });
+// movedTo: the booking a driver's check-in went to, so pages still open on the old one can follow.
+export async function keepDeleted(old: Doc, by: string, movedTo?: string) {
+  await dockStore().put('deleted', old.id, { id: old.id, t: Date.now(), by, booking: old, ...(movedTo ? { movedTo } : {}) });
 }
 
 export async function undoDelete(id: string, who: Who): Promise<{ error: string } | { booking: Doc; what: string }> {
