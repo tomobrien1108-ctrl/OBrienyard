@@ -2,6 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { dockStore, type Doc } from './dock';
+import { XD_UNLOAD } from './cross-dock';
 import { graphGet, hasGraph } from './graph';
 import { gmailMessages, gmailSender, hasGmail, isGmail } from './gmail';
 import { todayISO } from './days';
@@ -335,7 +336,8 @@ export const wmsRefs = (a: Doc) => [a.wmsref, ...(Array.isArray(a.wmsalso) ? a.w
 export function findBooking(appts: Doc[], ref: string, dispatch = ''): { same?: Doc; maybe: Doc[] } {
   const n = norm(ref);
   if (!n) return { maybe: [] };
-  const open = appts.filter((a) => !DONE.includes(String(a.status)));
+  // .wms orders are for goods going out, so never the unload that brought cross-dock goods in, even with the same PO.
+  const open = appts.filter((a) => !DONE.includes(String(a.status)) && a.task !== XD_UNLOAD);
   const exact = open.find((a) => wmsRefs(a).some((v) => norm(v) === n)) ?? open.find((a) => norm(String(a.ref ?? '')) === n);
   if (exact) return { same: exact, maybe: [] };
   const w = refParts(ref);

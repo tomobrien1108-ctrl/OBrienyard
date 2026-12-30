@@ -131,10 +131,11 @@ class SupabaseDock implements Store {
   }
   async archiveBefore(date: string) {
     // Never archive the booking with the highest number: new booking numbers carry on from it.
+    // Nor one with no date, which is still waiting for one: '' sorts before every date, so the search starts from '0'.
     const top = await this.topNo();
     let moved = 0;
     for (let round = 0; round < 20; round++) {
-      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').lt('data->>date', date).order('id').limit(200);
+      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').gte('data->>date', '0').lt('data->>date', date).order('id').limit(200);
       if (error) throw new Error(error.message);
       const rows = (data ?? []).filter((r) => !(top && r.id === top));
       if (!rows.length) break;
