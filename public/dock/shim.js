@@ -170,6 +170,8 @@
       if (state !== 'ok' && !queue.length) status('ok'); // the server answered, so there is signal again
       if (j.me) setMe(j.me);
       if (j.staff) window.obStaff = j.staff;
+      // Who is signed in on the yard tablets now: [{ name, at }]
+      if (j.on && JSON.stringify(j.on) !== JSON.stringify(window.obOn)) { window.obOn = j.on; setTimeout(function () { dispatchEvent(new Event('obon')); }, 0); }
       // Ignore an answer that started before our own latest save, or while saves are waiting.
       if (gen !== writeGen || queue.length) return;
       if (j.delta) {

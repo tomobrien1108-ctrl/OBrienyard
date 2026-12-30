@@ -1,7 +1,7 @@
 import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
-import { clearSession, createSession, currentDevice, registerDevice, renewDevice, tabletUsed } from '@/lib/session';
+import { clearSession, createSession, currentDevice, registerDevice, renewDevice, tabletFree, tabletUsed } from '@/lib/session';
 import { dockRoleOf, pinAllowed, yardOK } from '@/lib/roles';
 import { checkCode, newSecret, otpauthUrl } from '@/lib/totp';
 import QRCode from 'qrcode';
@@ -59,6 +59,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ tablet: true });
       }
       await createSession({ sub: r.staff.id, name: r.staff.name, canMove: r.staff.can_move, isAdmin: r.staff.is_admin });
+      await tabletFree().catch(() => {}); // on a yard tablet: whoever was signed in there isn't any more
       await track({ kind: 'login-ok', staffId: r.staff.id, name: r.staff.name, admin: r.staff.is_admin, detail: 'Email + password' });
       return NextResponse.json({ name: r.staff.name, canMove: r.staff.can_move, dockRole: dockRoleOf(r.staff), yard: yardOK(r.staff) });
     }
