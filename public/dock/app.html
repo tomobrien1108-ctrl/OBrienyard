@@ -441,10 +441,38 @@ S.tlv=false;
 // A driver who is part way through check-in keeps their place if the page reloads (a swipe down, a crash, an update).
 // Kept in this tab only, for as long as the tablet's idle reset would allow, so the next driver never sees it.
 const DVS='ob-dvs',DVS_MAX=150e3;
-try{const v=JSON.parse(sessionStorage.getItem(DVS)||'null');if(v&&v.dv&&Date.now()-v.t<DVS_MAX){S.dv=Object.assign({id:null,screen:'find',q:''},v.dv);Object.assign(S.sigs,v.sigs||{})}else sessionStorage.removeItem(DVS)}catch(e){}
-function dvSave(){try{const d=S.dv;if(!d.id&&!d.lic&&!d.licq&&!d.f&&!d.dc&&d.screen==='find'){sessionStorage.removeItem(DVS);return}
- const sigs={};Object.keys(S.sigs).filter(k=>k.startsWith('dv')).forEach(k=>sigs[k]=S.sigs[k]);sessionStorage.setItem(DVS,JSON.stringify({t:Date.now(),dv:d,sigs}))}catch(e){}}
-addEventListener('pagehide',dvSave);document.addEventListener('visibilitychange',()=>{if(document.hidden)dvSave()});
+try{const v=JSON.parse(sessionStorage.getItem(DVS)||'null');if(v&&v.dv&&Date.now()-v.t<DVS_MAX){S.dv=Object.assign({id:null,screen:'find',q:''},v.dv);Object.assign(S.sigs,v.sigs||{});if(v.sig)S.sig=v.sig;if(v.pn)S.pn=v.pn}else sessionStorage.removeItem(DVS)}catch(e){}
+function dvSave(){try{signFlush();const d=S.dv;if(!d.id&&!d.lic&&!d.licq&&!d.f&&!d.dc&&d.screen==='find'){sessionStorage.removeItem(DVS);return}
+ const sigs={};Object.keys(S.sigs).filter(k=>k.startsWith('dv')).forEach(k=>sigs[k]=S.sigs[k]);sessionStorage.setItem(DVS,JSON.stringify({t:Date.now(),dv:d,sigs,sig:S.sig&&S.sig.id===d.id?S.sig:null,pn:S.pn&&S.pn.id===d.id?S.pn:null}))}catch(e){}}
+addEventListener('pagehide',()=>{dvSave();fkSave()});document.addEventListener('visibilitychange',()=>{if(document.hidden){dvSave();fkSave()}});
+/* ---------- signing: nothing may interrupt it ----------
+   SIGN is the stroke being drawn now. While a finger is on a pad the page isn't redrawn (render waits for the finger to lift),
+   and every stroke is kept as soon as it ends, or when the tablet cuts it short (a kiosk browser's swipe, a second finger). */
+const SIGN={c:null,pid:null,save:null,key:'',late:false};
+function signFlush(){if(SIGN.c)SIGN.save(SIGN.c.toDataURL('image/png'),SIGN.key)}
+function signDrop(){SIGN.c=null;SIGN.late=false}
+function inkPad(c,x,key,save){const p=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+ c.onpointerdown=e=>{if(SIGN.c===c&&!e.isPrimary)return;Object.assign(SIGN,{c,pid:e.pointerId,save,key});try{c.setPointerCapture(e.pointerId)}catch(x){}x.beginPath();x.moveTo(...p(e))};
+ c.onpointermove=e=>{if(SIGN.c===c&&e.pointerId===SIGN.pid){x.lineTo(...p(e));x.stroke()}};
+ c.onpointerup=c.onpointercancel=c.onlostpointercapture=e=>{if(SIGN.c!==c||e.pointerId!==SIGN.pid)return;signFlush();SIGN.c=null;c.classList.remove('need');dvSave();fkSave();if(SIGN.late){SIGN.late=false;render()}}}
+/* The forklift job open on this tablet, its unsaved answers and the operator's signature come back if the page reloads (Fully's Home
+   button, a crash, an update). This tab only, for 15 minutes, for the same operator, and only if the job is still at the same step. */
+const FKS='ob-fks',FKS_MAX=15*60e3;let fkBack=null;
+try{const v=JSON.parse(sessionStorage.getItem(FKS)||'null');if(v&&Date.now()-v.t<FKS_MAX)fkBack=v;else sessionStorage.removeItem(FKS)}catch(e){}
+const fkUser=()=>(window.obMe&&window.obMe.name)||S.me||'';
+function fkSave(){if(S.mode==='loading')return;try{signFlush();const id=S.fk.job,j=id&&appt(id);if(!j||!fkUser()||fkBase(j)==='done'){sessionStorage.removeItem(FKS);return}
+ const sigs={};['fk','tcop','ilop','ltop'].forEach(k=>{if(S.sigs[k+id])sigs[k+id]=S.sigs[k+id]});
+ sessionStorage.setItem(FKS,JSON.stringify({t:Date.now(),me:fkUser(),op:S.fkop||'',id,stage:S.fk.stage,step:fkBase(j),reset:j.resetAt||0,y:scrollY,d:S.fd[id]||null,sigs}))}catch(e){try{sessionStorage.removeItem(FKS)}catch(x){}}}
+function fkRestore(){const v=fkBack;fkBack=null;if(!v||S.fk.job||route()!=='forklift'&&srvRole()!=='forklift')return;const j=appt(v.id);if(!j||v.me!==fkUser()||v.op!==(S.fkop||'')||v.reset!==(j.resetAt||0)||j.status==='Cancelled')return;
+ S.fk.stage=v.stage||'';if(fkBase(j)!==v.step){S.fk.stage='';return}
+ S.fk.job=v.id;if(v.d)S.fd[v.id]=v.d;Object.assign(S.sigs,v.sigs||{});setTimeout(()=>scrollTo(0,v.y||0),0)}
+/* A swipe that means "go back" to the tablet's browser (Fully Kiosk's Swipe to Navigate) must not take someone off a form they are
+   part way through. A spare copy of this page goes in the browser's history, so going back lands on the same page, still filled in. */
+const fkHas=id=>{const D=S.fd[id];return !!(D&&(Object.keys(D).some(k=>k!=='items')||Object.keys(D.items||{}).length))||Object.entries(S.sigs).some(([k,v])=>v&&k.endsWith(id))};
+const padOpen=()=>[...document.querySelectorAll('canvas.sig')].some(c=>c.getClientRects().length);
+const holding=()=>{const r=route();if(r==='forklift')return !!(S.fk.job&&appt(S.fk.job)&&(padOpen()||fkHas(S.fk.job)));return r==='driver'&&S.dv.screen!=='find'&&!!(padOpen()||S.dv.dc||S.dv.f)};
+function holdPage(){try{if(S.mode==='loading'||!holding()||(history.state&&history.state.obHold))return;history.scrollRestoration='manual';history.pushState({obHold:1},'',location.href)}catch(e){}}
+addEventListener('popstate',()=>{signFlush();holdPage()});
 const keep=()=>{try{localStorage.setItem('ob-dk',JSON.stringify({dv:S.dv.id,door:S.fk.door,me:S.me,uid:S.uid,dvl:S.dv.lic||'',fko:S.fkop||''}))}catch(e){}};
 $('#me').value=S.me;
 
@@ -463,7 +491,7 @@ const fb=0; // the yard board server always answers (see /dock/shim.js); never f
 (async()=>{try{db=window.claude&&window.claude.use?await window.claude.use('db'):null}catch(e){}
  try{assets=window.claude&&window.claude.use?await window.claude.use('assets'):null}catch(e){}
  if(!db){clearTimeout(fb);goLocal();return}
- const got={};const ready=()=>{if(got.a&&got.d&&S.mode==='loading'){clearTimeout(fb);S.mode='db'}render()};
+ const got={};const ready=()=>{if(got.a&&got.d&&S.mode==='loading'){clearTimeout(fb);S.mode='db';fkRestore()}render()};
  const rows=s=>s.docs.map(d=>({...d.data(),id:d.id}));
  db.collection('appts').onSnapshot(s=>{const was=S.appts;S.appts=rows(s).map(j=>j.status==='In Progress'&&statusFrom(j)==='Completed'?{...j,status:'Completed'}:j);if(got.a)rsSeen(was,S.appts);got.a=1;ready()},()=>{clearTimeout(fb);goLocal()});
  db.collection('docks').onSnapshot(s=>{S.docks=rows(s);got.d=1;ready()},()=>{clearTimeout(fb);goLocal()});
@@ -732,7 +760,7 @@ async function rsOk(b){const j=S.edit;if(!j)return;b.disabled=true;b.textContent
 /* on a tablet: forget what was half filled in on a job the office has just reset, and leave it if it's the one open */
 function rsSeen(was,now){const m=new Map(was.map(j=>[j.id,j.resetAt||0]));for(const j of now){if(!m.has(j.id)||m.get(j.id)===(j.resetAt||0))continue;
   delete S.fd[j.id];if(S.kept)delete S.kept[j.id];['fk','tcop','ilop','ltop','tcsup','nc','nck'].forEach(k=>delete S.sigs[k+j.id]);
-  if(S.fk.job===j.id){S.fk.job=null;S.fk.stage='';const a=document.activeElement;if(a&&a.blur)a.blur();rsBar('The office changed job #'+j.no+'. Check it before you start again.')}}}
+  if(S.fk.job===j.id){signDrop();S.fk.job=null;S.fk.stage='';const a=document.activeElement;if(a&&a.blur)a.blur();rsBar('The office changed job #'+j.no+'. Check it before you start again.')}}}
 function rsBar(t){let b=$('#rsbar');if(!b){b=document.createElement('div');b.id='rsbar';b.setAttribute('role','alert');b.style.cssText='position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:98;max-width:calc(100vw - 24px);padding:14px 20px;border-radius:10px;background:#1c2733;color:#fff;font-size:18px;box-shadow:0 6px 20px rgba(0,0,0,.3)';document.body.appendChild(b)}b.textContent=t;setTimeout(()=>b.remove(),15000)}
 function fkPanel(j){const f=j.fk;if(!f&&!j.tcd&&!(j.shipPhotos||[]).length&&!skipNotes(j))return'';if(!f)return`<div class="panel"><h3>Forklift check</h3>${shipPanel(j)}${skipNotes(j)}${tcdPanel(j)}${carrierBox(j)}</div>`;const items=chkOf(j);const no=items.filter(([k])=>(f.sheet||{})[k]==='No');
  return`<div class="panel"><h3 style="margin-bottom:8px">Forklift check</h3><div class="note">Started ${esc(f.start||'-')}${f.end?' · finished '+esc(f.end):''}${f.by?' · '+esc(f.by):''}</div>${f.checks?'<div>✓ PO, rego and details confirmed</div>':''}${shipPanel(j)}${skipNotes(j)}${f.counted!=null?`<div>Pallets: <b>${esc(f.counted)}</b> counted of ${esc(j.pallets||0)} booked${f.damaged?', '+esc(f.damaged)+' damaged':''}</div>${f.cnote?`<div class="note">${esc(f.cnote)}</div>`:''}${chepOf(j)?`<div>CHEP docket: <b>${esc(chepOf(j))}</b></div>`:''}${f.staging?`<div>Staging bay: <b>${esc(f.staging)}</b></div>`:''}${f.ncReported?`<div>Reported non-conformances to team leader / supervisor: <b>${esc(f.ncReported)}</b></div>`:''}`:''}
@@ -1138,7 +1166,7 @@ const dvBack=b=>b.status==='Completed'&&!!(b.decl&&b.decl.pre)&&!(b.steps||{}).s
 function dvMatch(b,q){const N=v=>String(v??'').toUpperCase().replace(/[^A-Z0-9]/g,''),P=v=>v.replace(/^PO(?=\d)/,'');const n=N(q),m=P(n);if(n.length<3)return false;if(String(b.no)===n||N(b.container)===n)return true;
  const K=v=>{const s=String(v??'').toUpperCase();const k=new Set([N(s),P(N(s))]);s.split(/[^A-Z0-9]+/).forEach(t=>{if(t.length>=4){k.add(t);k.add(P(t))}});k.delete('');return k};const r=K(b.ref),jb=K(b.jobref);return r.has(n)||r.has(m)||jb.has(n)||jb.has(m)}
 /* the office moved this driver's request onto the booking they already had: carry on with that one, keeping what's half filled in */
-window.obMoved=m=>{const was=S.dv.id,to=was&&m[was];if(!to)return;S.dv.id=to;if(S.dv.dc&&S.dv.dc.id===was){S.dv.dc.id=to;S.dv.dc.moved=true}if(S.sigs['dv'+was]){S.sigs['dv'+to]=S.sigs['dv'+was];delete S.sigs['dv'+was]}keep()};
+window.obMoved=m=>{const was=S.dv.id,to=was&&m[was];if(!to)return;S.dv.id=to;if(S.dv.dc&&S.dv.dc.id===was){S.dv.dc.id=to;S.dv.dc.moved=true}if(SIGN.key==='dv'+was)SIGN.key='dv'+to;if(S.sigs['dv'+was]){S.sigs['dv'+to]=S.sigs['dv'+was];delete S.sigs['dv'+was]}keep()};
 function dvReset(){S.dv={id:null,screen:'find',q:'',lic:'',licq:''};try{sessionStorage.removeItem(DVS)}catch(e){}S.sig=null;S.pn=null;Object.keys(S.sigs).filter(k=>k.startsWith('dv')).forEach(k=>delete S.sigs[k]);keep();render();scrollTo(0,0)}
 function vDecl(j,me,two){const dv=S.dv;
  /* moved onto a Nestle load part way through the standard declaration: Nestle's has its own questions, so those and the signature start again */
@@ -1180,8 +1208,7 @@ function declPanel(j){const dc=j.decl;if(!dc||!(dc.at||dc.d))return'';const A=dc
  ${nesDecl(dc)?''/* Nestle's sheet has no section E */:`<h3 style="margin:12px 0 4px">Section E: our sign-off</h3>`}${nesDecl(dc)?'':E?`<div>Reviewed by <b>${esc(E.name)}</b> · ${esc(dhm(E.t))}</div>${E.sig&&String(E.sig).startsWith('data:image/')?`<img class="sg" src="${esc(E.sig)}" alt="Signature of ${esc(E.name)}">`:''}`:ro?'<p class="note">Not reviewed yet.</p>':`<label>Full name<input id="decen" value="${esc(S.me||'')}" autocomplete="off"></label><div class="bar" style="margin:6px 0 0"><span class="note">Signature</span><button class="btn sm ghost" type="button" data-a="decEclr" data-id="${esc(j.id)}">Clear</button></div><canvas class="sig" id="decsig" style="height:110px"></canvas><p class="err" id="decerr"></p><button class="btn o sm" type="button" data-a="decE" data-id="${esc(j.id)}" style="margin-top:6px">Sign off declaration</button>`}</div>`}
 function sigPad(){const c=$('#sig');if(!c)return;const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);x.strokeStyle=sigInk();x.lineWidth=3.6;x.lineCap='round';x.lineJoin='round';
  const j=appt(S.dv.id);const src=S.sig&&S.sig.id===S.dv.id?S.sig.url:(j&&j.pod&&j.pod.sig);if(src&&String(src).startsWith('data:image/')){const im=new Image();im.onload=()=>x.drawImage(im,0,0,r.width,r.height);im.src=src}
- let on=false;const p=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
- c.onpointerdown=e=>{on=true;c.setPointerCapture(e.pointerId);x.beginPath();x.moveTo(...p(e))};c.onpointermove=e=>{if(on){x.lineTo(...p(e));x.stroke()}};c.onpointerup=()=>{if(on)S.sig={id:S.dv.id,url:c.toDataURL('image/png')};on=false}}
+ inkPad(c,x,'',url=>{S.sig={id:S.dv.id,url}})}
 /* ---------- photos taken on the forklift tablet ----------
    A small copy goes on the job straight away, marked pend, so the photo shows with or without signal. The full photo
    is held on this tablet (IndexedDB, so it survives a reload) and swapped in once it has uploaded. */
@@ -1248,8 +1275,7 @@ function fkBackBar(j){const D=fd(j.id),to=fkName(j,fkBase(j)),no=fkNewNo(j,D);
 const fkDone=j=>{const s=j.steps||{};return !!(s.loaded&&(isTask(j)||!j.fk||j.fk.sheetAt))};
 function sigSetup(id,key,saved){const c=$('#'+id);if(!c)return;const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);x.strokeStyle=sigInk();x.lineWidth=3.6;x.lineCap='round';x.lineJoin='round';
  const src=key in S.sigs?S.sigs[key]:saved;if(src&&String(src).startsWith('data:image/')){const im=new Image();im.onload=()=>x.drawImage(im,0,0,r.width,r.height);im.src=src}
- let on=false;const p=e=>{const b=c.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
- c.onpointerdown=e=>{on=true;c.setPointerCapture(e.pointerId);x.beginPath();x.moveTo(...p(e))};c.onpointermove=e=>{if(on){x.lineTo(...p(e));x.stroke()}};c.onpointerup=()=>{if(on)S.sigs[key]=c.toDataURL('image/png');on=false}}
+ inkPad(c,x,key,(url,k)=>{S.sigs[k]=url})}
 const TCD=[['A. Cleanliness and contamination',[[1,'Trailer is clean, dry and free from rubbish, debris or previous load residue'],[2,'No unusual odour, chemical, fuel, smoke, mould or other contamination risk'],[3,'Floor and walls free from water, condensation or moisture']]],
  ['B. Pest activity',[[4,'No evidence of pest activity in the trailer: droppings, insects, webbing, nesting, gnaw marks'],[5,'No evidence of pest activity within the palletised product: chewed wrap, damaged cartons, insects'],[6,'Pallets clean, dry, undamaged and free from infestation']]],
  ['C. Structural condition',[[7,'Trailer structure, floor, roof/curtains and doors are sound and suitable for unloading'],[8,'Doors, barn doors, gates and side boards sound and latching correctly'],[9,'No sharp edges or protruding hardware likely to injure personnel or damage product'],[10,'Load restraint equipment on board, serviceable and sufficient (straps, load bars, gates)']]],
@@ -2394,7 +2420,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
 /* ---------- render and events ---------- */
 const views={request:vRequest,dash:vDash,bookings:vBookings,booking:vForm,recurring:vRecurring,recur:vRecForm,timeline:vTimeline,driver:vDriver,forklift:vFork,docks:vDocks};
 const route=()=>{const h=location.hash.slice(1).split('/')[0];return views[h]?h:'bookings'};
-function render(){if(S.dragging)return;if(window.obArchive)window.obArchive({date:S.fut?'':S.date,all:S.all,q:S.q});if(window.obFind)window.obFind(S.dv.screen==='find'?S.dv.q:'',S.dv.lic||'');render0();qvRefresh();if(S.mode!=='loading')shell()}
+function render(){if(S.dragging)return;if(SIGN.c){if(SIGN.c.isConnected){SIGN.late=true;return}signDrop()}if(window.obArchive)window.obArchive({date:S.fut?'':S.date,all:S.all,q:S.q});if(window.obFind)window.obFind(S.dv.screen==='find'?S.dv.q:'',S.dv.lic||'');render0();holdPage();qvRefresh();if(S.mode!=='loading')shell()}
 function render0(){if(S.mode==='loading')return;const r0=route();
  const lock=usersOn()&&!curU();const bk=x=>['booking','recurring','recur'].includes(x)?'bookings':x;const r=lock?r0:(can(bk(r0))?r0:firstScr());if(!lock&&r!==r0){location.hash=r}
  document.querySelectorAll('aside a[data-scr],#setmenu [data-scr]').forEach(x=>x.style.display=lock||!can(x.dataset.scr)?'none':'');document.documentElement.classList.add('navok');{const ty=$('#toyard'),so=$('#srvout');if(ty)ty.style.display=srvRole()==='forklift'||(window.obMe&&window.obMe.yard===false)?'none':'';if(so)so.hidden=!window.obMe;const ts=$('#tosec');if(ts)ts.style.display=window.obMe&&srvRole()==='super'?'':'none';const sw=$('#setw');if(sw)sw.style.display=[...$('#setmenu').children].some(a=>a.style.display!=='none')?'':'none'}const mb=$('#mebox'),mu=$('#meuser');if(mb&&mu){mb.style.display=usersOn()?'none':'';mu.style.display=!usersOn()||lock?'none':'';const u=curU();if(u)mu.innerHTML=`<span class="note">Signed in as</span><b style="display:block;margin:2px 0 6px">${esc(u.name)}</b><button class="btn sm" data-a="signout">Sign out</button>`}
@@ -2435,7 +2461,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button');i
  if(d.app){S.app=d.app;keepApp();render();return}
  if(d.a==='reqs'){openReqs();return}if(d.a==='ncs'){const R=ncs();if(R.length)openNc(R[0].id);return}if(d.ncok){ncSign(d.ncok,t);return}if(d.a==='ncone'){openNc(d.id);return}if(d.a==='nclater'){$('#dlg').close();return}if(d.a==='ncclr'){const c=$('#ncsig');c.getContext('2d').clearRect(0,0,c.width,c.height);S.sigs['nc'+$('#dlg').dataset.nc]='';return}if(d.rqok){reqAct('ok',d.rqok,t);return}if(d.rqopen){reqAct('open',d.rqopen,t);return}if(d.rqno){reqAct('no',d.rqno,t);return}
  if(d.sucode){const p=SU.list.find(x=>x.id===d.sucode);if(p&&confirm('Reset '+p.name+"'s phone code? They'll scan a new QR code at their next sign in.")){fetch('/api/staff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({name:p.name,resetCode:p.id})}).then(r=>r.json()).then(j=>{SU.msg=j.error?'':'Reset '+p.name+"'s phone code.";SU.err=j.error||'';suLoad()})}return}if(d.susave){if(!SU.busy)suSave(d.susave);return}if(d.surm){suRemove(d.surm,t);return}
- if(d.a==='srvout'){try{localStorage.removeItem('yard-cache-v1')}catch(e){}fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{}).finally(()=>{location.replace('/?next=%2Fdock')});return}
+ if(d.a==='srvout'){S.fk.job=null;try{sessionStorage.removeItem(FKS);localStorage.removeItem('yard-cache-v1')}catch(e){}fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(()=>{}).finally(()=>{location.replace('/?next=%2Fdock')});return}
  if(d.a==='apps'){S.app='';keepApp();render();return}
  if(d.tcdpdf){tcdDownload(d.tcdpdf,t);return}
  if(d.late){lateOpen(d.late,d.office);return}
@@ -2625,11 +2651,11 @@ window.obChatAbout=()=>{const j=S.fk&&S.fk.job&&appt(S.fk.job);if(!j)return'';co
 (()=>{const files=['/dock/app.html','/dock/shim.js','/dock/chat.js'];let base=null,last=Date.now(),ready=false;
  const sig=async()=>{const r=await Promise.all(files.map(f=>fetch(f,{cache:'no-store'}).then(x=>x.ok?x.text():'')));return r.map(t=>t.length+':'+[...t].reduce((h,c)=>(h*31+c.charCodeAt(0))|0,0)).join('|')};
  ['pointerdown','keydown','input'].forEach(e=>addEventListener(e,()=>{last=Date.now()},true));
- // Safe to reload: nobody has touched the screen for 2 minutes, no dialog is open and no signature is half drawn.
- const busy=()=>{if(window.obChatBusy&&window.obChatBusy())return true;const id=S.fk&&S.fk.job;if(id){const D=(S.fd||{})[id];if(D&&(Object.keys(D).some(k=>k!=='items')||Object.keys(D.items||{}).length))return true;if(Object.entries(S.sigs||{}).some(([k,v])=>v&&k.endsWith(id)))return true}return !!(S.edit||(S.dv&&S.dv.f))};
+ // Safe to reload: nobody has touched the screen for 2 minutes, no dialog is open, and no signature pad or unsaved answers are on the screen.
+ const busy=()=>{if(window.obChatBusy&&window.obChatBusy())return true;if(padOpen())return true;const id=S.fk&&S.fk.job;if(id&&fkHas(id))return true;return !!(S.edit||(S.dv&&(S.dv.f||S.dv.dc)))};
  const idle=()=>Date.now()-last>120000&&!(document.getElementById('dlg')&&document.getElementById('dlg').open)&&!busy();
  const bar=()=>{if(document.getElementById('updbar'))return;const b=document.createElement('button');b.id='updbar';b.textContent='A new version is ready. Tap to update.';b.style.cssText='position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:99;background:#2a7de1;color:#fff;border:0;border-radius:999px;padding:10px 18px;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.25)';b.onclick=()=>location.reload();document.body.appendChild(b)};
- const check=async()=>{try{const v=await sig();if(base===null){base=v;return}if(v!==base)ready=true}catch(e){}if(ready){if(idle())location.reload();else bar()}};
+ const check=async()=>{try{const v=await sig();if(base===null){base=v;return}if(v!==base)ready=true}catch(e){}if(ready){if(idle())location.reload();else if(!padOpen())bar()}};
  setTimeout(check,5000);setInterval(check,60000)})();
 
 }
