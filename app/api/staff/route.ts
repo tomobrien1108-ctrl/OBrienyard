@@ -111,7 +111,13 @@ export async function POST(req: Request) {
       await track({ kind: 'access-refused', staffId: session?.sub, name: session?.name, detail: `Supervisor tried to change ${target?.name ?? name}` });
       return NextResponse.json({ error: why }, { status: 403 });
     }
+    // The yard board and Driver portal aren't a Supervisor's to hand out: new people get neither, and the people
+    // they change keep whatever a Super user gave them.
+    delete login.yardAccess;
+    delete login.portalAccess;
+    if (!target) { login.yardAccess = false; login.portalAccess = false; }
   }
+  const canMove = !first && !actor?.is_admin ? (target?.can_move ?? false) : b?.canMove !== false;
   // Another Super user can clear someone's authenticator app (lost phone). They set it up again at their next sign in.
   if (b?.resetCode) {
     if (b.resetCode === session!.sub) return NextResponse.json({ error: 'Ask another Super user to reset your sign-in code app.' }, { status: 400 });
@@ -140,7 +146,7 @@ export async function POST(req: Request) {
   try {
     if (login.password && !login.email && !target?.email) throw new Error('Add an email before setting a password.');
     if (!isAdmin && target?.id === session!.sub) throw new Error("You can't take your own Super user / Manager access away. Ask another Super user.");
-    await store.saveStaff(oldName, pin, b?.canMove !== false, isAdmin, login);
+    await store.saveStaff(oldName, pin, canMove, isAdmin, login);
     if (renamed) {
       await store.renameStaff(target.id, name);
       try {
