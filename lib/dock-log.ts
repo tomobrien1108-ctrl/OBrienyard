@@ -5,10 +5,10 @@ import { opNumbers, type Doc, type DockCol } from './dock';
 import { FIELDS, dmy, norm, obj, read, same, show, showTimes } from './dock-fields';
 import { supabaseServiceKey, supabaseUrl } from './env';
 
-// The change log: every change made in the dock app, newest first, for Supervisors and Super users (#log).
+// The change log: every change made in the dock app, newest first (#log). Super users see all of it, Supervisors only the bookings.
 // lib/dock.ts calls logSave on every save and delete. Each new history line on a booking becomes an entry, along with
 // what the save changed (was and now). Bays and the Settings lists have no history of their own, so there it's the changes alone.
-// Users, tablets, TVs, booking links and email settings come in through logAdmin, and only Super users see those.
+// Users, tablets, TVs, booking links and email settings come in through logAdmin.
 // Entries are kept for good. History from before the log existed is brought in by scripts/migrate.mjs, using the same keys.
 
 export type LogKind = 'booking' | 'operator' | 'list' | 'admin';
@@ -204,7 +204,7 @@ export async function logSave(store: { window(from: string, to: string): Promise
   }
 }
 
-// Users, tablets, TVs, booking links and email settings. Only Super users see these.
+// Users, tablets, TVs, booking links and email settings.
 export async function logAdmin(who: string | null | undefined, what: string, key = `c/${crypto.randomUUID()}`, at = new Date()) {
   try {
     await dockLog().add([{ key, at: at.toISOString(), kind: 'admin', doc: '', no: '', title: '', who: clip(who, 80), what: clip(what, 1000), changes: [] }]);

@@ -13,7 +13,7 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
 - **Tap a container** for its details: customer (Mars/GEO), loading week colour, shipping line, ETA, free-day count (GEO 7, OOCL 28, others 21, from ETA), days at export after reuse, and its full movement history.
 - **Movement log** under the board, filterable by container, customer or person.
 - **Key & filters:** turn loading colours off, hide customers, hide columns. Remembered on each device.
-- **Change log** (dock app, for Supervisors and Super users): every change to bookings, operators and the Settings lists, with who, when, and what it was before. Super users also see changes to users, tablets, TVs, booking links and email settings. Kept for good in `dock_log`.
+- **Change log** (dock app): every change, with who, when, and what it was before. Supervisors see changes to bookings. Super users also see operators, the Settings lists, users, tablets, TVs, booking links and email settings. Kept for good in `dock_log`.
 - **Offline:** the sync box in the header shows "All saved", "Sending…", or "No signal · N waiting". If a queued move can't be applied (for example someone else filled that dock first) you get a message and the board shows where the container really is.
 - **View-only staff** can see everything but can't move anything.
 - **Containers sheet** (Key & filters > Sheet): a manager pastes the OneDrive share link to the CONTAINERS 2026 workbook (set to "Anyone with the link can view"). While the board is open it re-reads the sheet every 10 minutes; the panel shows when it last read it and any problem. You can also upload the file by hand. Each read:

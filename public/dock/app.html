@@ -2582,7 +2582,7 @@ function lfClear(k){delete LF.f[k];delete LF.keep[k];document.querySelectorAll(`
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-lfx],[data-a="adddk"]');if(!t)return;lfClear(t.dataset.lfx||'operators')},true);
 
 /* ---------- change log ---------- */
-// Every change made in the dock app, newest first (lib/dock-log.ts). Supervisors and Super users; the server leaves out users, tablets and links for Supervisors.
+// Every change made in the dock app, newest first (lib/dock-log.ts). Supervisors only get changes to bookings; the server leaves out the rest.
 const LG={rows:null,more:false,busy:false,err:'',at:0,n:0,kind:'',who:'',q:'',from:'',to:'',names:new Set(),t:0};
 const LGK={booking:['Booking','#1f7ab8'],operator:['Operator','#12808f'],list:['Settings','#9a6a2f'],admin:['Users & links','#6b4fb3']};
 const lgOn=()=>!!(LG.kind||LG.who||LG.q||LG.from||LG.to);
@@ -2606,10 +2606,10 @@ function vLog(){
   const j=e.kind==='booking'&&appt(e.doc);const nm=e.no?'#'+e.no:k[0];
   return h+`<tr><td class="num lgt">${esc(hm(+d))}</td><td class="lgw"><b>${esc(e.who||'Not recorded')}</b></td><td class="lgi">${j?`<button class="btn sm" data-open="${esc(e.doc)}" title="Open booking ${esc(e.no)}">${esc(nm)}</button>`:`<span class="lgk" style="--c:${k[1]}">${esc(nm)}</span>`}${e.title?`<small class="note">${esc(e.title)}</small>`:''}</td><td class="lgx">${esc(e.what)}${e.changes&&e.changes.length?`<ul>${e.changes.map(chg).join('')}</ul>`:''}</td></tr>`};
  const R=LG.rows;
- return`<div class="bar"><h2>Change log</h2><span class="note">Every change, newest first</span></div>
+ return`<div class="bar"><h2>Change log</h2><span class="note">${srvRole()==='super'?'Every change':'Changes to bookings'}, newest first</span></div>
  <div class="bar lgf"><input id="lgq" data-lg="q" placeholder="Search booking, customer, carrier, rego…" aria-label="Search the change log" autocomplete="off" value="${esc(LG.q)}">
  <select id="lgwho" data-lg="who" aria-label="Who made the change"><option value="">Everyone</option>${names.map(n=>`<option ${n===LG.who?'selected':''}>${esc(n)}</option>`).join('')}</select>
- <select id="lgkind" data-lg="kind" aria-label="What was changed"><option value="">All changes</option>${Object.entries({booking:'Bookings',operator:'Operators',list:'Settings lists',...(srvRole()==='super'?{admin:'Users, tablets & links'}:{})}).map(([k,t])=>`<option value="${k}" ${k===LG.kind?'selected':''}>${esc(t)}</option>`).join('')}</select>
+ ${srvRole()==='super'?`<select id="lgkind" data-lg="kind" aria-label="What was changed"><option value="">All changes</option>${Object.entries({booking:'Bookings',operator:'Operators',list:'Settings lists',admin:'Users, tablets & links'}).map(([k,t])=>`<option value="${k}" ${k===LG.kind?'selected':''}>${esc(t)}</option>`).join('')}</select>`:''}
  <label>From<input type="date" id="lgfrom" data-lg="from" value="${esc(LG.from)}"></label><label>To<input type="date" id="lgto" data-lg="to" value="${esc(LG.to)}"></label>${lgOn()?'<button class="btn sm" data-lgclear="1">Clear filters</button>':''}</div>
  ${LG.err?`<p class="warn" role="alert">${esc(LG.err)}</p>`:''}
  ${!R?LG.err?'':'<p class="note">Loading the log…</p>':!R.length?`<div class="empty">${lgOn()?'No changes match.':'No changes yet.'}</div>`:`<div class="panel" style="padding:4px 6px"><div class="scroll"><table class="lg"><thead><tr><th>Time</th><th>Who</th><th>Where</th><th>What changed</th></tr></thead><tbody>${R.map(row).join('')}</tbody></table></div></div>${LG.more?`<p style="text-align:center;margin:14px 0"><button class="btn" data-lgmore="1" ${LG.busy?'disabled':''}>Show older changes</button></p>`:''}`}`}

@@ -325,12 +325,12 @@ create index if not exists security_events_who_idx on security_events (staff_nam
 create index if not exists security_events_open_idx on security_events (at desc) where level <> 'info' and reviewed_at is null;
 alter table security_events enable row level security;
 
--- Change log: every change made in the dock app (lib/dock-log.ts), for Supervisors and Super users. Kept for good.
+-- Change log: every change made in the dock app (lib/dock-log.ts). Super users see all of it, Supervisors only the bookings. Kept for good.
 -- key stops the same change being listed twice. search is everything in the entry as text.
 create table if not exists dock_log (
   key text primary key,
   at timestamptz not null default now(),
-  kind text not null,                  -- booking, operator, list or admin (admin: Super users only)
+  kind text not null,                  -- booking, operator, list or admin
   doc text not null default '',
   no text not null default '',         -- booking number
   title text not null default '',

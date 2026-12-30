@@ -12,7 +12,7 @@ const PAGE = 100;
 const time = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : undefined);
 
 // The change log, newest first: ?kind= ?who= ?q= ?from= ?to= (times) ?offset=
-// Supervisors and Super users, read fresh so a role change applies at once. Changes to users, tablets and links are for Super users.
+// Supervisors only get changes to bookings; Super users get everything. Read fresh, so a role change applies at once.
 export async function GET(req: Request) {
   const s = await getSession();
   const p = s ? await getStore().getStaff(s.sub) : null;
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   }
   try {
     const u = new URL(req.url).searchParams;
-    const may = LOG_KINDS.filter((k) => k !== 'admin' || role === 'super');
+    const may = LOG_KINDS.filter((k) => k === 'booking' || role === 'super');
     const kind = u.get('kind') as LogKind | null;
     const rows = await dockLog().list({
       kinds: kind ? may.filter((k) => k === kind) : may,
