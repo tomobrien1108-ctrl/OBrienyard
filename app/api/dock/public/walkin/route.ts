@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
+import { movedTo } from '@/lib/dock-checkin-move';
 import { bookingRequest, dockStore, driverWindow, forDriver, nextBookingNo, type Doc } from '@/lib/dock';
 
 export const dynamic = 'force-dynamic';
@@ -34,6 +35,9 @@ export async function POST(req: Request) {
     // Sending again after losing signal doesn't make a second booking.
     const old = await store.get('appts', id);
     if (old) return old.walkin && old.lic === lic ? NextResponse.json({ booking: forDriver(old) }, { headers }) : refuse('Bad request', 400);
+
+    const went = await movedTo(id);
+    if (went && went.lic === lic) return NextResponse.json({ booking: forDriver(went) }, { headers });
 
     const task = text(b.task, 20);
     if (!['Load', 'Unload', 'Cross-dock'].includes(task)) return refuse('Pick load, unload or cross-dock.', 400);
