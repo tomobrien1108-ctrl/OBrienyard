@@ -13,8 +13,12 @@ const refuse = (error: string, status: number) => NextResponse.json({ error }, {
 const PER_DRIVER_DAY = 3;
 const ALL_PER_HOUR = 20;
 
+// Turned off (Tom, Dec 2026): drivers whose booking doesn't come up see the office instead. Set true to bring it back, and WALKIN in public/dock/app.html.
+const WALKIN_ON = false;
+
 export async function POST(req: Request) {
   try {
+    if (!WALKIN_ON) return refuse('Please see the office to check in.', 403);
     const raw = await req.text();
     if (raw.length > 6000) return refuse('That request is too long.', 413);
     let b: Record<string, unknown> | null = null;
