@@ -51,7 +51,8 @@ const finished = (a: Doc) => a.status === 'Completed' || !!steps(a).signed || !!
 
 const HOLDS: Record<Exclude<NotifyEvent, 'changed'>, (a: Doc) => boolean> = {
   requested: (a) => a.status === 'Requested',
-  booked: live,
+  // A load made from a cross-dock unload waits with no date. It counts as booked once it's given one.
+  booked: (a) => live(a) && !!a.date,
   confirmed: (a) => live(a) && a.status !== 'Booked',
   picked: (a) => !!a.picked && !OFF.includes(String(a.status)),
   arrived: (a) => !!steps(a).arrived,
@@ -70,7 +71,7 @@ export function eventsFor(r: NotifyRule, prev: Doc | null, next: Doc): { event: 
   const out: { event: NotifyEvent; key: string }[] = [];
   for (const event of r.events) {
     if (event === 'changed') {
-      const moved = prev && fitted && live(prev) && live(next) && !finished(next) && (['date', 'start', 'door'] as const).some((k) => String(prev[k] ?? '') !== String(next[k] ?? ''));
+      const moved = prev && fitted && !!prev.date && live(prev) && live(next) && !finished(next) && (['date', 'start', 'door'] as const).some((k) => String(prev[k] ?? '') !== String(next[k] ?? ''));
       if (moved) out.push({ event, key: ['changed', next.date, next.start, next.door].map((x) => String(x ?? '')).join('|') });
       continue;
     }

@@ -31,6 +31,8 @@ export const opNumbers = (docks: Doc[]): Map<string, number> =>
       .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
       .map((d, i) => [d.id, i + 1]),
   );
+// An Unload whose goods go straight out again: see lib/cross-dock.ts.
+export const XD_UNLOAD = 'Cross-dock unload';
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
@@ -132,10 +134,11 @@ class SupabaseDock implements Store {
   }
   async archiveBefore(date: string) {
     // Never archive the booking with the highest number: new booking numbers carry on from it.
+    // Nor one with no date, which is still waiting for one: '' sorts before every date, so the search starts from '0'.
     const top = await this.topNo();
     let moved = 0;
     for (let round = 0; round < 20; round++) {
-      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').lt('data->>date', date).order('id').limit(200);
+      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').gte('data->>date', '0').lt('data->>date', date).order('id').limit(200);
       if (error) throw new Error(error.message);
       const rows = (data ?? []).filter((r) => !(top && r.id === top));
       if (!rows.length) break;
@@ -368,10 +371,14 @@ export async function autoArchive(settings: Settings, force = false) {
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
   // No licence numbers, and no signature images: a phone only ever needs to know it was signed.
-  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'dk', 'driver', 'rego', 'trailer', 'container', 'status', 'steps', 'delayed'];
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'dk', 'driver', 'rego', 'trailer', 'ttype', 'container', 'status', 'steps', 'delayed'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
   if (isNestleLoad(a)) out.form = 'nestle'; // which declaration to show; the customer's name itself isn't sent
+  // Trailer regos on the declaration: Asahi loads need them, Nestle and Mars loads don't, anything else does (Tom, Dec 2026).
+  const sup = String(a.supplier ?? '');
+  const asahi = a.task === 'Load' && /\basahi\b/i.test(sup);
+  out.trl = asahi || !(isNestleLoad(a) || (a.task === 'Load' && /\bmars\b/i.test(sup))) ? 1 : 0;
   if (a.pod && typeof a.pod === 'object') {
     const { sig: _sig, ...pod } = a.pod as Record<string, unknown>;
     out.pod = pod;

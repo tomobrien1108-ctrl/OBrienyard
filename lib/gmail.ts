@@ -1,6 +1,6 @@
 import 'server-only';
 import { ImapFlow } from 'imapflow';
-import { simpleParser } from 'mailparser';
+import { simpleParser, type Attachment } from 'mailparser';
 import type { Mail } from './dock-mail';
 import type { PdfMail } from './nestle-mail';
 
@@ -82,8 +82,15 @@ export async function gmailMessages(mailbox: string, since: string, max = 50): P
 // ---------------- PDFs (Nestle's paperwork, lib/nestle-mail.ts) ----------------
 
 type Part = { type?: string; childNodes?: Part[] };
-const maybePdf = (p?: Part): boolean => !!p && (/^application\/(pdf|x-pdf|octet-stream)$/i.test(p.type ?? '') || !!p.childNodes?.some(maybePdf));
+const maybePdf = (p?: Part): boolean => !!p && (/^application\/(pdf|x-pdf|octet-stream)$|^message\/rfc822$/i.test(p.type ?? '') || !!p.childNodes?.some(maybePdf));
 export const isPdf = (name: string, type: string, bytes: Uint8Array) => (/\.pdf$/i.test(name) || /pdf/i.test(type) || /octet-stream/i.test(type)) && Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-');
+
+// An email can be forwarded as an attachment: the PDFs inside it count too.
+async function withForwarded(list: Attachment[], deep = 0): Promise<Attachment[]> {
+  const out: Attachment[] = [];
+  for (const a of list) out.push(...(a.contentType === 'message/rfc822' && deep < 3 ? await withForwarded((await simpleParser(a.content)).attachments, deep + 1) : [a]));
+  return out;
+}
 
 // Hands over each email with a PDF on it, oldest first, until `each` says stop. Only those emails are downloaded in full.
 // `upTo` is how far it got, for the next check to start from.
@@ -115,7 +122,7 @@ export async function inboxPdfs(client: ImapFlow, since: string, want: (key: str
         const msg = await client.fetchOne(String(x.uid), { source: true }, { uid: true });
         if (msg && msg.source) {
           const p = await simpleParser(msg.source);
-          const pdfs = p.attachments.filter((a) => isPdf(a.filename ?? '', a.contentType, a.content)).map((a) => ({ name: a.filename ?? '', bytes: new Uint8Array(a.content) }));
+          const pdfs = (await withForwarded(p.attachments)).filter((a) => isPdf(a.filename ?? '', a.contentType, a.content)).map((a) => ({ name: a.filename ?? '', bytes: new Uint8Array(a.content) }));
           if (pdfs.length) more = await each({ key: x.key, subject: p.subject ?? '', from: p.from?.value?.[0]?.address ?? '', t: x.t, pdfs });
         }
       }

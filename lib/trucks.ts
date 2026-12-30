@@ -145,7 +145,7 @@ export async function nextJobNo() {
 export function jobFieldsFromDock(a: Doc, bay: string, site: string) {
   const notes = str(a.notes, 1600);
   const deliver = (notes.match(/^Deliver to:\s*(.+)$/im) ?? [])[1]?.trim() ?? '';
-  const isUnload = a.task === 'Unload' || a.task === 'Container unload';
+  const isUnload = ['Unload', 'Container unload', 'Cross-dock unload'].includes(String(a.task));
   const where = [site, bay].filter(Boolean).join(', ');
   const head = [
     `Dock booking #${str(String(a.no ?? ''), 12)}${a.ref ? ' · ref ' + str(a.ref, 60) : ''}`,
