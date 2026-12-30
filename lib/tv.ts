@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 import { newCode } from './pair-code';
 import { sessionKey } from './session';
 import { getStore } from './store';
-import { bayOps, opNumbers, type Doc, type DockData } from './dock';
+import { bayOps, jobDone, opNumbers, type Doc, type DockData } from './dock';
 
 // The bookings TV (/tv): shows today's bookings on a wall screen, with nobody signed in.
 // A new TV shows a short code. A Super user types it in under Settings > TV screens, and the TV gets its own cookie.
@@ -133,14 +133,23 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
   return c.length ? c.reduce((a, b) => (b[1] >= a[1] ? b : a))[0] : st;
 }
 
-// Who is driving the forklift for a booking, worked out the same way as fkNames() in public/dock/app.html: whoever
-// started the job, or before that everyone picked under its operator on the Dock timeline. Change both together.
-function forkliftNames(j: Doc, bay: Doc | undefined): string[] {
+// Who is on a booking now, worked out the same way as fkNames() in public/dock/app.html (the rule is explained there). Change both together.
+type On = { name: string; at: number }[];
+function forkliftNames(j: Doc, bay: Doc | undefined, on: On): string[] {
   const started = (j.fk as { by?: unknown } | undefined)?.by;
-  const by = !j.fkHand && (started || j.forklift);
   const ops = bayOps(bay);
-  if (by && by !== 'Forklift' && (started || ops.includes(String(by)))) return [String(by)];
-  return ops; // the TV only shows today, so today's names are the right ones
+  const over = jobDone(j);
+  const latest = String(j.forklift || '');
+  const by = !over && (ops.includes(latest) || on.some((x) => x.name === latest)) ? latest : String(started || latest);
+  const hand = j.fkHand as { from?: unknown } | undefined;
+  const owner = !hand && by && by !== 'Forklift' && (started || ops.includes(by)) ? by : '';
+  if (over) return owner ? [owner] : ops;
+  const here = on.filter((x) => ops.includes(x.name) && x.name !== hand?.from);
+  if (!owner) return here.length ? [...new Set(here.map((x) => x.name))] : ops;
+  if (on.some((x) => x.name === owner)) return [owner];
+  const last = Math.max(0, ...((Array.isArray(j.history) ? j.history : []) as { t?: unknown; by?: unknown }[]).filter((h) => h.by === owner).map((h) => Number(h.t) || 0));
+  const now = here.find((x) => ops.includes(owner) || x.at > last);
+  return [now ? now.name : owner];
 }
 
 // Every trailer on a booking: both on a B-double, or the from and to trailers on a cross-dock. Saving a booking in the
@@ -157,7 +166,7 @@ function trailers(j: Doc): string[] {
 }
 
 // Visitors and drivers can see the TV, so this is all it is ever sent. The only names are the forklift operators', and the only regos are the trailers': no driver names, phones, licences, truck regos or notes.
-export function tvBoard({ appts, docks }: DockData, d = new Date()) {
+export function tvBoard({ appts, docks }: DockData, on: On = [], d = new Date()) {
   const now = yardNow(d);
   const nos = opNumbers(docks);
   const text = (v: unknown) => String(v ?? '').trim();
@@ -184,7 +193,7 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
         line: j.task === 'Container unload' ? text(j.line) : '', // the shipping line, under the container number
         po: (j.task === 'Container unload' && text(j.container)) || text(j.ref), // a container job goes by its container number
         status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
-        operator: forkliftNames(j, bay).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
+        operator: forkliftNames(j, bay, on).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
         dock: text(j.dk).replace(/^[A-Z]\d+$/i, 'Bay $&'),
         trailers: isTask ? [] : trailers(j),
         carrier: text(j.carrier),
