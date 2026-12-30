@@ -6,7 +6,7 @@ import { rememberReset } from './dock-undo';
 // signatures) and the booking's own details stay, so it can be started again. The Undo button can put it all back.
 
 // What working a job puts on a booking. The driver's own declaration and the paperwork aren't here: a reset leaves them alone.
-export const WORK = ['steps', 'fk', 'tcd', 'ild', 'vciWas', 'forklift', 'fkHand', 'photoSkip', 'shipPhotos', 'loadPhotos', 'tcdPhotos', 'nesck', 'fin', 'delayed', 'issue'];
+export const WORK = ['steps', 'fk', 'tcd', 'ild', 'vciWas', 'forklift', 'fkHand', 'photoSkip', 'shipPhotos', 'loadPhotos', 'tcdPhotos', 'nesck', 'fin', 'delayed', 'issue', 'issuePhotos'];
 
 type Hist = { t?: number; what?: string; by?: string };
 const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
