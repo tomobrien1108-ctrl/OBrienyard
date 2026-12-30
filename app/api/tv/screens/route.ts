@@ -3,18 +3,19 @@ import { serverError } from '@/lib/api-error';
 import { cleanCode, isCode } from '@/lib/pair-code';
 import { track } from '@/lib/security';
 import { getSession } from '@/lib/session';
+import { dockRoleOf } from '@/lib/roles';
 import { getStore } from '@/lib/store';
 import { addScreen, removeScreen, screens, screensSeen } from '@/lib/tv';
 
 export const dynamic = 'force-dynamic';
 
-// The list of bookings TVs. Super users only, checked fresh so a role change applies straight away.
+// The list of bookings TVs. Super users and Supervisors, checked fresh so a role change applies straight away.
 async function superUser() {
   const s = await getSession();
   const p = s ? await getStore().getStaff(s.sub) : null;
-  return p?.is_admin ? p : null;
+  return p && (p.is_admin || dockRoleOf(p) === 'supervisor') ? p : null;
 }
-const denied = () => NextResponse.json({ error: 'Only a Super user can manage TV screens.' }, { status: 403 });
+const denied = () => NextResponse.json({ error: 'Only a Super user or Supervisor can manage TV screens.' }, { status: 403 });
 async function answer() {
   const [list, seen] = await Promise.all([screens(), screensSeen()]);
   return NextResponse.json({ screens: list.map(({ code: _code, ...s }) => ({ ...s, seen: seen[s.id] ?? null })) }, { headers: { 'Cache-Control': 'no-store' } });
