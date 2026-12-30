@@ -19,6 +19,19 @@
     document.documentElement.classList.add('ob-driver');
     if (location.hash !== '#driver') history.replaceState(null, '', '#driver');
     addEventListener('hashchange', function () { if (location.hash !== '#driver') location.replace('#driver'); }, true);
+    // A swipe down at the top of the page must not reload it (that used to lose the driver's place).
+    // Browsers that ignore the overscroll-behavior CSS still honour this. Boxes that scroll on their own still scroll.
+    var y0 = 0;
+    addEventListener('touchstart', function (e) { if (e.touches.length === 1) y0 = e.touches[0].clientY; }, { passive: true });
+    addEventListener('touchmove', function (e) {
+      if (e.touches.length !== 1 || e.touches[0].clientY <= y0) return;
+      var se = document.scrollingElement || document.documentElement;
+      if (se.scrollTop > 0) return;
+      for (var el = e.target; el && el !== document.body && el.nodeType === 1; el = el.parentNode) {
+        if (el.scrollTop > 0 && el.scrollHeight > el.clientHeight) return;
+      }
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
   }
   if (KIOSK) {
     document.documentElement.classList.add('ob-kiosk');
@@ -157,6 +170,8 @@
       if (state !== 'ok' && !queue.length) status('ok'); // the server answered, so there is signal again
       if (j.me) setMe(j.me);
       if (j.staff) window.obStaff = j.staff;
+      // Who is signed in on the yard tablets now: [{ name, at }]
+      if (j.on && JSON.stringify(j.on) !== JSON.stringify(window.obOn)) { window.obOn = j.on; setTimeout(function () { dispatchEvent(new Event('obon')); }, 0); }
       // Ignore an answer that started before our own latest save, or while saves are waiting.
       if (gen !== writeGen || queue.length) return;
       if (j.delta) {
@@ -166,10 +181,16 @@
       } else {
         cache.appts = j.appts || []; cache.docks = j.docks || []; cache.lists = j.lists || null;
       }
+      if (j.moved && window.obMoved) window.obMoved(j.moved);
       if (j.at) since = j.at;
       if (j.archive && j.archive.before) archBefore = window.obArchiveBefore = j.archive.before;
       emit();
     }, function (e) { if (!e.status) status('offline'); throw e; });
+  }
+  // A check-in the page was part way through when it reloaded (saved by app.html as ob-dvs, for 150 seconds).
+  function midCheckin() {
+    try { var m = JSON.parse(sessionStorage.getItem('ob-dvs') || 'null'); if (m && m.dv && Date.now() - m.t < 150e3) return m.dv; } catch (e) {}
+    return {};
   }
   // Driver page: the server only sends the bookings this phone has open, plus what the driver searched for.
   var find = { q: '', lic: '' }, findTimer = null;
@@ -177,10 +198,20 @@
     var ids = {};
     cache.appts.forEach(function (d) { ids[d.id] = 1; });
     try { var dv = (JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}).dv; if (dv) ids[dv] = 1; } catch (e) {}
+    var mid = midCheckin(); if (mid.id) ids[mid.id] = 1;
     var p = ['ids=' + encodeURIComponent(Object.keys(ids).slice(-10).join(','))];
     if (find.q.replace(/[^A-Za-z0-9]/g, '').length >= 3 && find.lic) p.push('q=' + encodeURIComponent(find.q), 'lic=' + encodeURIComponent(find.lic));
     return BASE + '?' + p.join('&');
   }
+  // Check-in tablet: a driver with no booking asks for one (a request a supervisor approves). The new booking shows straight away.
+  window.obWalkin = DRIVER ? function (body) {
+    return api('POST', BASE + '/walkin', body).then(function (j) {
+      var b = j.booking;
+      if (b && !cache.appts.some(function (x) { return x.id === b.id; })) { cache.appts.push(b); emit(); }
+      return b;
+    });
+  } : null;
+
   window.obFind = DRIVER ? function (q, lic) {
     q = String(q || '').trim(); lic = String(lic || '');
     if (q === find.q && lic === find.lic) return;
@@ -218,11 +249,58 @@
     }, function () { return null; });
   } : null;
 
+  // Undo (office page): everything waiting goes to the server first, then the server works out what can be put back.
+  function settled(n) {
+    return flush().then(function () {
+      if (!queue.length) return null;
+      if (n > 0 && state === 'ok') return new Promise(function (ok) { setTimeout(ok, 250); }).then(function () { return settled(n - 1); });
+      throw new Error('No signal. Try again when it comes back.');
+    });
+  }
+  function undoCall(body) {
+    return settled(20).then(function () { return api('POST', BASE + '/undo', body); }).then(function (j) {
+      applyLocal({ op: 'put', col: 'appts', id: j.booking.id, data: j.booking }); writeGen++; emit();
+      return j;
+    });
+  }
+  // Reset a job started by mistake: the server clears it and keeps a copy for Undo.
+  window.obReset = DRIVER ? null : function (id) {
+    return settled(20).then(function () { return api('POST', BASE + '/reset', { id: id }); }).then(function (j) {
+      applyLocal({ op: 'put', col: 'appts', id: j.booking.id, data: j.booking }); writeGen++; emit();
+      return j;
+    });
+  };
+  // Join two bookings made for the same job. check: only say what would be brought across.
+  window.obMerge = DRIVER ? null : function (keep, drop, check) {
+    return settled(20).then(function () { return api('POST', BASE + '/merge', { keep: keep, drop: drop, check: !!check }); }).then(function (j) {
+      if (j.booking) { applyLocal({ op: 'put', col: 'appts', id: keep, data: j.booking }); applyLocal({ op: 'del', col: 'appts', id: drop }); writeGen++; emit(); }
+      return j;
+    });
+  };
+  // Move a driver's check-in from the request they made at the tablet onto a booking. check: only say what would change.
+  window.obMoveIn = DRIVER ? null : function (from, to, check, redo) {
+    return settled(20).then(function () { return api('POST', BASE + '/checkin-move', { from: from, to: to, check: !!check, redo: !!redo }); }).then(function (j) {
+      if (j.booking) { applyLocal({ op: 'put', col: 'appts', id: to, data: j.booking }); applyLocal({ op: 'del', col: 'appts', id: from }); writeGen++; emit(); }
+      return j;
+    });
+  };
+  window.obUndo = DRIVER ? null : {
+    last: function (id) { return settled(20).then(function () { return api('GET', BASE + '/undo?id=' + encodeURIComponent(id)); }); },
+    change: function (id, k) { return undoCall({ id: id, k: k }); },
+    del: function (id) { return undoCall({ id: id, deleted: true }); },
+  };
+
   function start() {
     if (firstLoad) return firstLoad;
     var pre = Promise.resolve();
     if (DRIVER) {
-      try { var lic = (JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}).dvl; if (lic) pre = window.obDriver(lic); } catch (e) {}
+      try {
+        var lic = (JSON.parse(localStorage.getItem('ob-dk') || '{}') || {}).dvl;
+        // The page reloaded part way through a check-in (see ob-dvs in app.html): look that driver up again.
+        var mid = midCheckin();
+        if (!lic && mid.lic) lic = mid.lic;
+        if (lic) pre = window.obDriver(lic);
+      } catch (e) {}
     }
     firstLoad = pre.then(function () {
       function first() {

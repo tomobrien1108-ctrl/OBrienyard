@@ -1,10 +1,11 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
-import { dockStore, type Doc } from './dock';
+import { dockStore, XD_UNLOAD, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
 import { gmailMessages, gmailSender, hasGmail, isGmail } from './gmail';
 import { todayISO } from './days';
+import { checkNestle, rereadNestle } from './nestle-mail';
 import type { Store } from './store';
 
 // Warehouse booking emails -> Load bookings in the Dock bookings app.
@@ -46,12 +47,13 @@ export type Parsed = {
   driver: string;
   door: string; // bay name as written in the email
   notes: string;
+  dispatch?: string; // yyyy-mm-dd, from the end of a .wms order number
   dest?: string; // from a pack manifest: where the load is going
   picked?: { pallets: number; items: string }; // from a pack manifest: the order has been picked
 };
 
 // Labels the warehouse system might use, in order of preference. Matched without case or punctuation.
-const LABELS: Record<Exclude<keyof Parsed, 'notes' | 'dest' | 'picked'>, string[]> = {
+const LABELS: Record<Exclude<keyof Parsed, 'notes' | 'dispatch' | 'dest' | 'picked'>, string[]> = {
   ref: ['booking reference', 'customer order', 'customer order no', 'order no', 'order number', 'pack job no', 'pack job number', 'pack job', 'job no', 'booking ref', 'booking no', 'booking number', 'pick no', 'pick number', 'pick ref', 'order no', 'order number', 'sales order', 'so number', 'so no', 'po number', 'po no', 'customer po', 'consignment', 'connote', 'reference', 'ref', 'order', 'po', 'booking id', 'job no', 'job number'],
   customer: ['customer name', 'customer', 'consignee', 'deliver to', 'ship to', 'client', 'account', 'supplier'],
   carrier: ['carrier name', 'carrier', 'transport company', 'transporter', 'haulier', 'trucking company', 'transport'],
@@ -285,7 +287,7 @@ export const sheetsToOrders = (bufs: Buffer[], today = todayISO()) =>
   bufs.flatMap((b) => {
     try {
       const m = wmsManifest(b);
-      return m.length ? m : wmsOrders(b, today);
+      return (m.length ? m : wmsOrders(b, today)).map((p) => ({ ...p, dispatch: dispatchOf(p.ref, p.date || today) }));
     } catch {
       return [];
     }
@@ -297,12 +299,128 @@ const idFor = (messageId: string) => 'm' + crypto.createHash('sha256').update(me
 const DONE = ['Completed', 'Cancelled', 'No-show'];
 const matchName = (list: unknown, v: string) => (Array.isArray(list) ? (list as string[]).find((x) => norm(String(x)) === norm(v)) : undefined) ?? v;
 
+// .wms order numbers end with the dispatch date, the day the load is delivered ("13791773 30-12", "return 1 21-12-26").
+// The office often types just the PO.
+// -> the numbers in it (5+ characters, "PO" in front ignored) and that day as MM-DD ('' if there isn't one), with its year if given.
+export function refParts(v: unknown) {
+  let s = String(v ?? '').toUpperCase().trim();
+  let day = '';
+  let year = '';
+  const m = s.match(/^(.*?)[\s_-]+(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{4}|\d{2}))?$/);
+  if (m && +m[2] >= 1 && +m[2] <= 31 && +m[3] >= 1 && +m[3] <= 12) {
+    s = m[1];
+    day = `${pad(+m[3])}-${pad(+m[2])}`;
+    if (m[4]) year = m[4].length === 2 ? '20' + m[4] : m[4];
+  }
+  const nums = [...new Set(s.split(/[^A-Z0-9]+/).map((t) => t.replace(/^PO(?=\d)/, '')).filter((t) => t.length >= 5 && /\d/.test(t)))].sort();
+  return { nums, day, year };
+}
+
+// The dispatch date on the end of an order number. No year given: the one that puts it closest to `near`.
+export function dispatchOf(ref: string, near: string): string {
+  const { day, year } = refParts(ref);
+  if (!day) return '';
+  const real = (d: string) => { const t = Date.parse(d + 'T00:00:00Z'); return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d; };
+  const y = +near.slice(0, 4);
+  const away = (d: string) => Math.abs(Date.parse(d) - Date.parse(near));
+  return (year ? [year] : [y - 1, y, y + 1]).map((n) => `${n}-${day}`).filter(real).sort((a, b) => away(a) - away(b))[0] ?? '';
+}
+
+// The booking a warehouse order belongs to. The .wms order number it came from (or was matched to) wins, even if the
+// office has since shortened the PO, then the same reference. Otherwise a Load with the same PO that isn't another order's.
+// One PO can be several loads, so when it isn't clear which (another dispatch date, two that fit equally, only some of
+// the numbers) nothing is merged: they come back in `maybe`.
+// Every .wms order number a booking has: its own, and those of bookings joined into it (lib/dock-merge.ts).
+export const wmsRefs = (a: Doc) => [a.wmsref, ...(Array.isArray(a.wmsalso) ? a.wmsalso : [])].filter(Boolean).map(String);
+export function findBooking(appts: Doc[], ref: string, dispatch = ''): { same?: Doc; maybe: Doc[] } {
+  const n = norm(ref);
+  if (!n) return { maybe: [] };
+  // .wms orders are for goods going out, so never the unload that brought cross-dock goods in, even with the same PO.
+  const open = appts.filter((a) => !DONE.includes(String(a.status)) && a.task !== XD_UNLOAD);
+  const exact = open.find((a) => wmsRefs(a).some((v) => norm(v) === n)) ?? open.find((a) => norm(String(a.ref ?? '')) === n);
+  if (exact) return { same: exact, maybe: [] };
+  const w = refParts(ref);
+  // The truck can be loaded and gone before the warehouse's last email for it comes, so a Completed booking counts too, but
+  // only by the whole order number, for the same dispatch date and year. An order number with no date on it has to be one
+  // .wms gave that booking, and more than a name like "Return 2", which is used again.
+  const gone = appts
+    .filter((a) => a.status === 'Completed' && a.task === 'Load')
+    .filter((a) => {
+      const byWms = wmsRefs(a).some((v) => norm(v) === n);
+      if (!w.day) return byWms && w.nums.length > 0;
+      return (byWms || norm(String(a.ref ?? '')) === n) && (!dispatch || dispatchOf(ref, String(a.date || a.dispatch || dispatch)) === dispatch);
+    })
+    .sort((a, b) => Number(a.no) - Number(b.no))[0];
+  if (gone) return { same: gone, maybe: [] };
+  const maybe = open.filter((a) => a.task === 'Load' && refParts(a.ref).nums.some((x) => w.nums.includes(x)));
+  const day = (a: Doc) => refParts(a.wmsref).day || String(a.dispatch ?? '').slice(5) || refParts(a.ref).day;
+  const free = maybe.filter((a) => {
+    // Already another order's booking. The same order can come with its date in one email and without it in the other.
+    if (a.wmsref && (refParts(a.wmsref).nums.join() !== w.nums.join() || (!w.day && !refParts(a.wmsref).day))) return false;
+    if (refParts(a.ref).nums.join() !== w.nums.join()) return false;
+    if (w.day && day(a) && day(a) !== w.day) return false;
+    return !dispatch || !!day(a) || String(a.date ?? '') <= dispatch; // can't be loaded after it's delivered
+  });
+  // Several fit: the one with this dispatch date, else the one loading that day.
+  for (const fits of [free.filter((a) => !!w.day && day(a) === w.day), free.filter((a) => !!dispatch && a.date === dispatch), free]) {
+    if (fits.length === 1) return { same: fits[0], maybe: [] };
+    if (fits.length) break;
+  }
+  // Still nothing, but one booking has just this PO, no dispatch date, and a loading date after this order's dispatch date:
+  // it was put in for the wrong day. Not when another booking, finished ones too, could be the one meant.
+  if (!free.length && w.nums.length && dispatch) {
+    const po = appts.filter((a) => a.task === 'Load' && !['Cancelled', 'No-show'].includes(String(a.status)) && refParts(a.ref).nums.join() === w.nums.join());
+    const [a] = po;
+    const days = a ? (Date.parse(String(a.date)) - Date.parse(dispatch)) / 864e5 : NaN;
+    if (po.length === 1 && maybe.includes(a) && !day(a) && days > 0 && days <= 7 && (!a.wmsref || refParts(a.wmsref).nums.join() === w.nums.join())) return { same: a, maybe: [] };
+  }
+  return { maybe };
+}
+const dmy = (v: unknown) => String(v ?? '').split('-').reverse().join('/');
+const fromEmail = (a: Doc) => (a.source as { kind?: string } | undefined)?.kind === 'email';
+
 export type Mail = { id: string; internetMessageId?: string; subject?: string; receivedDateTime: string; hasAttachments?: boolean; from?: { emailAddress?: { address?: string; name?: string } }; body?: { contentType?: string; content?: string }; sheetText?: string; orders?: Parsed[] };
 export type Booked = { result: string; booking?: number; ref?: string };
+
+// ---------------- Pick started ----------------
+
+// The .wms "Pick Started" email has no attachment, just a line of text:
+//   Subject: ".wms Pick Started 13793846 29-12"
+//   Body:    "13793846 29-12 this packjob has started picking by Sam Picker"
+// The order number is the same one the Pack Job and Pack Manifest emails use.
+export type PickStarted = { ref: string; by: string };
+export function parsePickStarted(subject: string, body: string): PickStarted | null {
+  const text = htmlToText(body).replace(/\s+/g, ' ').trim();
+  if (!/pick(ing)? started/i.test(subject) && !/packjob has started picking/i.test(text)) return null;
+  const ref = subject.match(/pick(?:ing)? started\W+(.+)$/i)?.[1] ?? text.match(/(?:^|\s)([A-Z0-9/-]+(?: \d{1,2}[-/.]\d{1,2}(?:[-/.]\d{2,4})?)?) this packjob has started picking/i)?.[1] ?? '';
+  const by = text.match(/started picking by (.{2,60}?)\s*(?:This message\b|[.\n]|$)/i)?.[1] ?? '';
+  return { ref: ref.trim().slice(0, 60), by: by.trim() };
+}
+
+// Marks "Pick started" on the booking for that order. Never makes a booking, and never takes one back from picked or loading.
+async function markPickStarted(m: Mail, ps: PickStarted, today: string): Promise<Booked> {
+  const ref = ps.ref;
+  if (!ref) return { result: 'pick started, but the email has no order number' };
+  const store = dockStore();
+  const { same, maybe } = findBooking((await store.all()).appts, ref, dispatchOf(ref, today));
+  if (!same) return { result: maybe.length ? `pick started, but it isn't clear which booking it's for: ${maybe.map((a) => a.no).join(', ')}` : 'pick started, but no open booking has this order', ref };
+  const booking = Number(same.no);
+  if (same.status === 'Completed') return { result: `no change to booking ${same.no}, already completed`, booking, ref };
+  if (same.picked) return { result: `no change to booking ${same.no}, already picked`, booking, ref };
+  if (same.status === 'In Progress') return { result: `no change to booking ${same.no}, already loading`, booking, ref };
+  if (same.pickStarted) return { result: `no change to booking ${same.no}, pick already started`, booking, ref };
+  // The history gets the time it was read, like Pick Released and Picked, so emails read together stay in order.
+  const t = Date.parse(m.receivedDateTime) || Date.now();
+  const by = ps.by ? ` by ${ps.by}` : '';
+  await store.put('appts', same.id, { ...same, pickStarted: { t, by: ps.by }, history: [...((same.history as unknown[]) ?? []), { t: Date.now(), what: `Pick started${by} (.wms)`, by: WHO }] });
+  return { result: `booking ${same.no} marked pick started${by}`, booking, ref };
+}
 
 // One email can carry several orders (the .wms attachment has a row per item, maybe across orders).
 export async function bookFromEmail(m: Mail, today = todayISO()): Promise<Booked[]> {
   const subject = m.subject ?? '';
+  const ps = m.orders?.length ? null : parsePickStarted(subject, m.body?.content ?? '');
+  if (ps) return [await markPickStarted(m, ps, today)];
   let orders = m.orders ?? [];
   if (!orders.length) {
     const html = m.body?.contentType === 'html';
@@ -325,11 +443,17 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
   const now = Date.now();
   const from = m.from?.emailAddress?.address ?? '';
 
-  // Same reference already booked (the warehouse sent a change): update that booking instead.
-  const same = p.ref ? appts.find((a) => norm(String(a.ref ?? '')) === norm(p.ref) && !DONE.includes(String(a.status))) : undefined;
+  // Already booked (by the office, or the warehouse sent a change): update that booking instead.
+  const { same, maybe } = findBooking(appts, p.ref, p.dispatch);
+  const finished = same?.status === 'Completed'; // stays Completed, and what was recorded when it was loaded stays too
   const bay = p.door ? docks.find((d) => norm(String(d.name)) === norm(p.door) || norm(String(d.name)).replace(/^(bay|dock|door) /, '') === norm(p.door).replace(/^(bay|dock|door) /, '')) : undefined;
   const fill: Record<string, unknown> = {};
-  if (p.date) fill.date = p.date;
+  // The .wms Order Date is only the day the order was raised. When the order number gives the dispatch date, a new booking
+  // starts with that as its loading date too, and a booking that's already there keeps the loading date it has.
+  if (p.dispatch) {
+    if (!same?.dispatch) fill.dispatch = p.dispatch;
+    if (!same?.date) fill.date = p.dispatch;
+  } else if (p.date) fill.date = p.date;
   if (p.start) fill.start = p.start;
   if (p.pallets) fill.pallets = p.pallets;
   if (p.carrier) fill.carrier = matchName(lists?.carriers, p.carrier);
@@ -337,32 +461,65 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
   if (p.rego) fill.rego = p.rego.toUpperCase();
   if (p.driver) fill.driver = p.driver;
   if (bay) fill.door = bay.id;
+  // Booked for a day after the order goes out: it moves to the day it goes out, unless the truck is already here.
+  const move: Record<string, unknown> = {};
+  let moved = '';
+  if (same && !finished && p.dispatch && !same.dispatch && String(same.date ?? '') > p.dispatch && !(same.steps as { arrived?: unknown } | undefined)?.arrived) {
+    move.date = p.dispatch;
+    moved = `; loading date changed from ${dmy(same.date)} to ${dmy(p.dispatch)}, the day the order goes out`;
+    const at = (a: Doc) => { const [h, m] = String(a.start).split(':').map(Number); return h * 60 + m; };
+    const len = (a: Doc) => Number(a.duration) || 60;
+    // The operator already has a truck at that time on the new day: the office picks again.
+    if (same.door && same.start && appts.some((a) => a.id !== same.id && a.door === same.door && a.date === p.dispatch && a.start && !['Cancelled', 'No-show'].includes(String(a.status)) && at(a) < at(same) + len(same) && at(a) + len(a) > at(same))) {
+      move.door = '';
+      moved += ', and taken off its operator, who is busy then';
+    }
+  }
 
   if (p.picked) {
     const t = Date.parse(m.receivedDateTime) || now;
-    const what = `Picked: ${p.picked.pallets} pallet${p.picked.pallets === 1 ? '' : 's'} ready to load (pack manifest)`;
+    const what = `Picked: ${p.picked.pallets} pallet${p.picked.pallets === 1 ? '' : 's'} ${finished ? 'on the pack manifest, which came after the job was completed' : 'ready to load (pack manifest)'}${moved}`;
     if (same) {
       if (same.picked) return { result: `booking ${same.no} was already marked picked`, booking: Number(same.no) };
-      await store.put('appts', same.id, { ...same, dest: same.dest || p.dest || '', pallets: String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
+      await store.put('appts', same.id, { ...same, ...move, wmsref: same.wmsref || p.ref, dispatch: same.dispatch || p.dispatch || '', dest: same.dest || p.dest || '', pallets: finished && Number(same.pallets) ? same.pallets : String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
       return { result: `booking ${same.no} marked picked, ${p.picked.pallets} pallets`, booking: Number(same.no) };
     }
+  }
+
+  // A booking the office made, or a finished one: what's on it stays, the email only fills in what's blank.
+  if (same && (finished || !fromEmail(same))) {
+    const blank = (k: string) => !String(same[k] ?? '').trim() || (k === 'pallets' && !Number(same[k]));
+    const add = Object.fromEntries(Object.entries(fill).filter(([k]) => blank(k)));
+    const kept = Object.entries(fill).filter(([k, v]) => !blank(k) && String(same[k]) !== String(v));
+    const first = !same.wmsref;
+    const oldNotes = String(same.notes ?? '');
+    if (first && p.notes && !oldNotes.includes(p.notes)) add.notes = [oldNotes, p.notes].filter(Boolean).join('\n');
+    const said = kept.map(([k, v]) => `${k} (email says ${k === 'door' ? p.door : v})`).join(', ');
+    const what = [`${first ? 'Matched to' : 'Updated from'} warehouse email "${subject.slice(0, 80)}" (order ${p.ref})`, Object.keys(add).length ? `added ${Object.keys(add).join(', ')}` : '', said ? `kept ${said}` : ''].filter(Boolean).join('; ') + moved;
+    const history = (same.history as { what?: string }[]) ?? [];
+    // Reading the same email again adds nothing.
+    if (!first && !Object.keys(add).length && (!said || history.some((h) => String(h.what ?? '').endsWith(`kept ${said}`)))) return { result: `no change to booking ${same.no}`, booking: Number(same.no) };
+    await store.put('appts', same.id, { ...same, ...add, ...move, wmsref: same.wmsref || p.ref, history: [...history, { t: now, what, by: WHO }] });
+    return { result: `${first ? 'matched to' : 'updated'} booking ${same.no}${said ? `, kept ${said}` : ''}`, booking: Number(same.no) };
   }
 
   if (same) {
     const changed = Object.entries(fill).filter(([k, v]) => String(same[k] ?? '') !== String(v)).map(([k]) => k);
     if (!changed.length) return { result: `no change to booking ${same.no}`, booking: Number(same.no) };
-    const next: Doc = { ...same, ...fill, history: [...((same.history as unknown[]) ?? []), { t: now, what: `Updated from warehouse email: ${changed.join(', ')} ("${subject.slice(0, 80)}")`, by: WHO }] };
+    const next: Doc = { ...same, ...fill, ...move, history: [...((same.history as unknown[]) ?? []), { t: now, what: `Updated from warehouse email: ${changed.join(', ')} ("${subject.slice(0, 80)}")${moved}`, by: WHO }] };
     await store.put('appts', same.id, next);
     return { result: `updated booking ${same.no} (${changed.join(', ')})`, booking: Number(same.no) };
   }
 
   const no = Math.max(300, ...appts.map((a) => Number(a.no) || 0)) + 1;
-  const missing = [!p.ref && 'reference', !p.date && 'date', !p.start && 'time'].filter(Boolean);
-  const notes = [p.notes, missing.length ? `Check this booking: the warehouse email didn't give the ${missing.join(', ')}.` : '', p.picked ? 'Made from the pack manifest (no Pack Job email was found for this order).' : ''].filter(Boolean).join('\n');
+  const missing = [!p.ref && 'reference', p.dispatch ? 'loading date' : !p.date && 'date', !p.start && 'time'].filter(Boolean);
+  const twin = maybe.length ? `Same PO as booking ${maybe.map((a) => a.no).join(', ')}: check it isn't the same load.` : '';
+  const notes = [p.notes, twin, missing.length ? `Check this booking: the warehouse email didn't give the ${missing.join(', ')}.` : '', p.picked ? 'Made from the pack manifest (no Pack Job email was found for this order).' : ''].filter(Boolean).join('\n');
   const appt: Doc = {
     id,
     no,
     ref: p.ref,
+    wmsref: p.ref, // stays when the office edits the PO, so the next email for this order still finds it
     created: now,
     task: 'Load',
     carrier: '',
@@ -394,7 +551,7 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
     (appt.history as unknown[]).push({ t: now, what: `Picked: ${p.picked.pallets} pallets ready to load (pack manifest)`, by: WHO });
   }
   await store.put('appts', id, appt);
-  return { result: (p.picked ? 'booked and marked picked' : 'booked') + (missing.length ? `, needs checking (no ${missing.join(', ')})` : ''), booking: no };
+  return { result: (p.picked ? 'sent for supervisor approval, marked picked' : 'sent for supervisor approval') + (missing.length ? `, needs checking (no ${missing.join(', ')})` : '') + (twin ? `. ${twin}` : ''), booking: no };
 }
 
 // ---------------- Reading the mailbox ----------------
@@ -403,7 +560,8 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
 function skipReason(m: Mail, s: MailSettings) {
   const f = (m.from?.emailAddress?.address ?? '').toLowerCase();
   if (s.from && !s.from.toLowerCase().split(/[,;\s]+/).filter(Boolean).some((x) => f === x || f.endsWith(x.startsWith('@') ? x : '@' + x))) return `skipped: sent by ${f || 'unknown'}, not ${s.from} (clear "Only emails from" to read it)`;
-  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject))) return `skipped: subject doesn't contain "${s.subject}"`;
+  // "Pick Started" emails from the warehouse are always read, whatever the subject setting says.
+  if (s.subject && !norm(m.subject ?? '').includes(norm(s.subject)) && !(s.from && /pick(ing)? started/i.test(m.subject ?? ''))) return `skipped: subject doesn't contain "${s.subject}"`;
   return '';
 }
 
@@ -443,7 +601,9 @@ async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?:
 export async function rereadMailbox(store: Store, days = 3) {
   const status = await getMailStatus(store);
   // Forget which emails were read, so each one is listed again: an email already booked shows its booking and isn't booked twice.
-  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: new Date(Date.now() - days * 864e5).toISOString(), done: [], recent: [] });
+  const from = new Date(Date.now() - days * 864e5).toISOString();
+  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: from, done: [], recent: [] });
+  await rereadNestle(store, from);
   return checkMailbox(store, true);
 }
 
@@ -459,11 +619,18 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
   const recent = [...(status.recent ?? [])];
   const done = new Set(status.done ?? []);
   let seenUpTo = since;
+  // Nestle's paperwork first, whoever it's from. If that goes wrong the booking emails still go ahead.
+  const nestle = await checkNestle(store, s.mailbox).catch((e) => (console.error('[nestle email]', e), []));
+  const isNestle = new Set(nestle.map((n) => n.k));
   try {
     for (const m of await inbox(s.mailbox, since)) {
       if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
       const key = m.internetMessageId || m.id;
       if (done.has(key)) continue;
+      if (isNestle.has(key)) {
+        done.add(key); // listed below, and never a booking of its own
+        continue;
+      }
       const skip = skipReason(m, s);
       if (skip) {
         // Shown once, so the office can see why an email in the inbox didn't become a booking.
@@ -482,7 +649,9 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
         recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
       }
     }
-    const next: MailStatus = { lastTry: now, lastOk: now, ok: true, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300) };
+    // In place of any "skipped" line the same email got before.
+    const list = [...nestle.map((n) => ({ ...n })).reverse(), ...recent.filter((r) => !(r.k && isNestle.has(r.k) && /^skipped/.test(r.result)))];
+    const next: MailStatus = { lastTry: now, lastOk: now, ok: true, seenUpTo, recent: list.slice(0, 15), done: [...done].slice(-300) };
     await store.setSetting(STATUS_KEY, next);
     return next;
   } catch (e) {

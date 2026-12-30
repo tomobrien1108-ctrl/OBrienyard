@@ -1,9 +1,16 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { getSession } from '@/lib/session';
+import { getSession, onTablets } from '@/lib/session';
 import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, opNumbers, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
+import { isNestleLoad } from '@/lib/nestle';
+import { keepEmailed } from '@/lib/nestle-mail';
+import { beforeReset, keepReset } from '@/lib/dock-reset';
+import { markAlloc } from '@/lib/dock-alert';
+import { keepMovedIn } from '@/lib/dock-checkin-move';
+import { crossDockLoad, keepXdLink } from '@/lib/cross-dock';
+import { keepDeleted, remember } from '@/lib/dock-undo';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
 import { track } from '@/lib/security';
@@ -23,7 +30,13 @@ async function accessOf(s: Session) {
 
 // Requesters and forklift tablets don't need carriers' and customers' emails and phone numbers.
 // Neither can save the lists, so what's left out here is never written back.
-const withoutContacts = (l: Record<string, unknown> | null) => (l ? { ...l, contacts: undefined } : l);
+// Nor do they need drivers' licence numbers from Settings › Drivers, trucks & trailers.
+const withoutContacts = (l: Record<string, unknown> | null) => {
+  if (!l) return l;
+  const f = l.fleet as { drivers?: Record<string, unknown>[] } | undefined;
+  const fleet = f && Array.isArray(f.drivers) ? { ...f, drivers: f.drivers.map(({ lic: _lic, ...d }) => d) } : f;
+  return { ...l, contacts: undefined, fleet };
+};
 
 export const dynamic = 'force-dynamic';
 
@@ -66,11 +79,13 @@ export async function GET(req: Request) {
       const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
       return NextResponse.json({ ...data, lists: withoutContacts(data.lists), docks, appts, at: now, me, staff }, { headers });
     }
+    // Who is signed in on the yard tablets now, for the Operator column on the bookings list.
+    const on = await onTablets();
     if (since && !Number.isNaN(Date.parse(since))) {
-      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me, archive }, { headers });
+      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me, archive, on }, { headers });
     }
     const data = await dockStore().all();
-    return NextResponse.json({ ...data, at: now, me, staff, archive }, { headers });
+    return NextResponse.json({ ...data, at: now, me, staff, archive, on }, { headers });
   } catch (e) {
     return serverError('dock load', e);
   }
@@ -129,6 +144,7 @@ export async function POST(req: Request) {
       const old = await dockStore().get('appts', body.id);
       const timed = !old || old.date !== d.date || old.start !== d.start || Number(old.duration) !== Number(d.duration);
       d.door = old ? (old.door ?? '') : '';
+      d.dk = old ? (old.dk ?? '') : '';
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
     }
@@ -136,11 +152,29 @@ export async function POST(req: Request) {
     if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return refuse('Only a Super user can remove an operator.');
     if (body.op === 'del') {
       const old = body.col === 'appts' ? await dockStore().get('appts', body.id) : null;
+      // Kept for a day, so the delete can be undone.
+      if (old) await keepDeleted(old, s.name);
       await dockStore().del(body.col, body.id);
       const label = body.col === 'appts' ? `booking ${old?.no ?? body.id}${old?.date ? ` (${old.date})` : ''}` : body.col === 'docks' ? `operator ${body.id}` : `${body.col} ${body.id}`;
       await track({ kind: 'delete', staffId: s.sub, name: s.name, role, detail: `Deleted ${label}` });
     } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
-      await dockStore().put(body.col, body.id, { ...(body.data as Doc), id: body.id });
+      let data = { ...(body.data as Doc), id: body.id };
+      // Nestle paperwork from an email may have gone on while this screen had the booking open: saving mustn't take it off.
+      const old = body.col === 'appts' ? await dockStore().get('appts', body.id) : null;
+      // The office reset this job while the screen still had it as it was.
+      if (beforeReset(old, data)) {
+        if (role === 'forklift') return NextResponse.json({ error: `The office reset job #${old!.no}. Check it and start again.` }, { status: 409 });
+        data = keepReset(old!, data) as typeof data;
+      }
+      if (body.col === 'appts') data = keepXdLink(old, keepMovedIn(old, data) as Doc) as typeof data;
+      if (body.col === 'appts' && isNestleLoad(data)) data = keepEmailed(old, data);
+      // A booking that has gone to a different operator pops up on their tablet as a new job.
+      if (body.col === 'appts') data = markAlloc(old, data, s.name) as typeof data;
+      await dockStore().put(body.col, body.id, data);
+      // Remember what the office changed, for the Undo button. The save has gone in, so a problem here mustn't look like a failed save.
+      if (old && role !== 'forklift') await remember(old, data, { sub: s.sub, name: s.name }).catch((e) => console.error('[dock undo]', e));
+      // A cross-dock unload that's now done gets its load. If this fails the screen sends the save again, which is safe.
+      if (body.col === 'appts') await crossDockLoad(body.id, s.name);
       // Counted so a burst of changes by one person stands out.
       if (body.col === 'appts') await track({ kind: 'edit', staffId: s.sub, name: s.name, role, detail: `Changed booking ${(body.data as Doc).no ?? body.id}` });
     } else {

@@ -25,6 +25,8 @@ export type Kind =
   | 'staff-removed'
   | 'tablet-registered'
   | 'tablet-removed'
+  | 'tv-added' // a bookings TV connected or cut off
+  | 'tv-removed'
   | 'driver-login-failed';
 export type Level = 'info' | 'watch' | 'alert';
 
@@ -261,6 +263,8 @@ export async function judge(log: Log, e: In, c: Ctx, now = new Date()): Promise<
     case 'staff-removed':
     case 'tablet-registered':
     case 'tablet-removed':
+    case 'tv-added':
+    case 'tv-removed':
       add('watch', e.detail || e.kind);
       break;
     case 'staff-changed':
