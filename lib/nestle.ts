@@ -8,8 +8,9 @@ export const isNestleLoad = (a: Record<string, unknown>) => a.task === 'Load' &&
 
 export type NestleKind = 'cor' | 'header' | 'chep' | 'note';
 // map: a point on the sample (points from the top left, page the right way up) sits at x*map[0]+map[1], y*map[2]+map[3] here.
+// sy (load header): how far the Sign boxes are up or down from there, as a crooked scan lifts one side of the page.
 // dy (consignment note): how far down the truck and driver lines have moved from the sample, null if they couldn't be found.
-export type NestlePage = { kind: NestleKind | ''; map?: [number, number, number, number]; blank?: true; dy?: number | null };
+export type NestlePage = { kind: NestleKind | ''; map?: [number, number, number, number]; blank?: true; dy?: number | null; sy?: number };
 export type NestleRead = { pages: NestlePage[]; ship: string; nos?: string[] }; // nos: every shipment number seen on it, trusted or not
 type Word = { s: string; x: number; y: number };
 
@@ -24,6 +25,8 @@ const FORMS: Record<NestleKind, [string, number, number][]> = {
 // The consignment note's truck and driver lines sit under text that wraps (carrier, truck type), so they move up and down
 // from load to load while the rest of the page stays put. Their labels, and where they start on the sample.
 const NOTE_LINES: [string, number, number][] = [['TRUCKREG', 36, 185], ['REGISTRATION', 67, 185], ['DRIVERNAME', 37, 197], ['DRIVERSIG', 37, 220]];
+
+const SIGN_AT = [354, 385.4, 416.6]; // the word SIGN beside each box on the load header, at x 326
 
 const letters = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
 // The same word at the start of the text, allowing one misread letter in the longer ones ("FORKTIFT").
@@ -59,6 +62,14 @@ export function readPage(words: Word[]): NestlePage {
   if (!best) return { kind: '', ...(words.length ? {} : { blank: true as const }) };
   const [ax, bx] = fit(best.hits.map((h) => [h[0], h[2]])), [ay, by] = fit(best.hits.map((h) => [h[1], h[3]]));
   const map = [ax, bx, ay, by].map((v) => Math.round(v * 1e4) / 1e4) as [number, number, number, number];
+  if (best.kind === 'header') {
+    const off = SIGN_AT.flatMap((y) => {
+      const X = 326.5 * ax + bx, Y = y * ay + by;
+      const c = words.filter((t) => /^S[I1L]GN$/.test(t.s) && Math.abs(t.x - X) < 20 && Math.abs(t.y - Y) < 12);
+      return c.length === 1 ? [c[0].y - Y] : [];
+    });
+    return { kind: best.kind, map, sy: off.length ? Math.round(median(off) * 10) / 10 : 0 };
+  }
   if (best.kind !== 'note') return { kind: best.kind, map };
   const moved = NOTE_LINES.flatMap(([w, x, y]) => {
     const X = x * ax + bx, Y = y * ay + by;

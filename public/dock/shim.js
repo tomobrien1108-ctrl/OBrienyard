@@ -181,6 +181,7 @@
       } else {
         cache.appts = j.appts || []; cache.docks = j.docks || []; cache.lists = j.lists || null;
       }
+      if (j.moved && window.obMoved) window.obMoved(j.moved);
       if (j.at) since = j.at;
       if (j.archive && j.archive.before) archBefore = window.obArchiveBefore = j.archive.before;
       emit();
@@ -266,6 +267,20 @@
   window.obReset = DRIVER ? null : function (id) {
     return settled(20).then(function () { return api('POST', BASE + '/reset', { id: id }); }).then(function (j) {
       applyLocal({ op: 'put', col: 'appts', id: j.booking.id, data: j.booking }); writeGen++; emit();
+      return j;
+    });
+  };
+  // Join two bookings made for the same job. check: only say what would be brought across.
+  window.obMerge = DRIVER ? null : function (keep, drop, check) {
+    return settled(20).then(function () { return api('POST', BASE + '/merge', { keep: keep, drop: drop, check: !!check }); }).then(function (j) {
+      if (j.booking) { applyLocal({ op: 'put', col: 'appts', id: keep, data: j.booking }); applyLocal({ op: 'del', col: 'appts', id: drop }); writeGen++; emit(); }
+      return j;
+    });
+  };
+  // Move a driver's check-in from the request they made at the tablet onto a booking. check: only say what would change.
+  window.obMoveIn = DRIVER ? null : function (from, to, check, redo) {
+    return settled(20).then(function () { return api('POST', BASE + '/checkin-move', { from: from, to: to, check: !!check, redo: !!redo }); }).then(function (j) {
+      if (j.booking) { applyLocal({ op: 'put', col: 'appts', id: to, data: j.booking }); applyLocal({ op: 'del', col: 'appts', id: from }); writeGen++; emit(); }
       return j;
     });
   };
