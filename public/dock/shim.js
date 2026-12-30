@@ -170,6 +170,8 @@
       if (state !== 'ok' && !queue.length) status('ok'); // the server answered, so there is signal again
       if (j.me) setMe(j.me);
       if (j.staff) window.obStaff = j.staff;
+      // Who is signed in on the yard tablets now: [{ name, at }]
+      if (j.on && JSON.stringify(j.on) !== JSON.stringify(window.obOn)) { window.obOn = j.on; setTimeout(function () { dispatchEvent(new Event('obon')); }, 0); }
       // Ignore an answer that started before our own latest save, or while saves are waiting.
       if (gen !== writeGen || queue.length) return;
       if (j.delta) {
@@ -179,6 +181,7 @@
       } else {
         cache.appts = j.appts || []; cache.docks = j.docks || []; cache.lists = j.lists || null;
       }
+      if (j.moved && window.obMoved) window.obMoved(j.moved);
       if (j.at) since = j.at;
       if (j.archive && j.archive.before) archBefore = window.obArchiveBefore = j.archive.before;
       emit();
@@ -245,6 +248,47 @@
       return j.driver;
     }, function () { return null; });
   } : null;
+
+  // Undo (office page): everything waiting goes to the server first, then the server works out what can be put back.
+  function settled(n) {
+    return flush().then(function () {
+      if (!queue.length) return null;
+      if (n > 0 && state === 'ok') return new Promise(function (ok) { setTimeout(ok, 250); }).then(function () { return settled(n - 1); });
+      throw new Error('No signal. Try again when it comes back.');
+    });
+  }
+  function undoCall(body) {
+    return settled(20).then(function () { return api('POST', BASE + '/undo', body); }).then(function (j) {
+      applyLocal({ op: 'put', col: 'appts', id: j.booking.id, data: j.booking }); writeGen++; emit();
+      return j;
+    });
+  }
+  // Reset a job started by mistake: the server clears it and keeps a copy for Undo.
+  window.obReset = DRIVER ? null : function (id) {
+    return settled(20).then(function () { return api('POST', BASE + '/reset', { id: id }); }).then(function (j) {
+      applyLocal({ op: 'put', col: 'appts', id: j.booking.id, data: j.booking }); writeGen++; emit();
+      return j;
+    });
+  };
+  // Join two bookings made for the same job. check: only say what would be brought across.
+  window.obMerge = DRIVER ? null : function (keep, drop, check) {
+    return settled(20).then(function () { return api('POST', BASE + '/merge', { keep: keep, drop: drop, check: !!check }); }).then(function (j) {
+      if (j.booking) { applyLocal({ op: 'put', col: 'appts', id: keep, data: j.booking }); applyLocal({ op: 'del', col: 'appts', id: drop }); writeGen++; emit(); }
+      return j;
+    });
+  };
+  // Move a driver's check-in from the request they made at the tablet onto a booking. check: only say what would change.
+  window.obMoveIn = DRIVER ? null : function (from, to, check, redo) {
+    return settled(20).then(function () { return api('POST', BASE + '/checkin-move', { from: from, to: to, check: !!check, redo: !!redo }); }).then(function (j) {
+      if (j.booking) { applyLocal({ op: 'put', col: 'appts', id: to, data: j.booking }); applyLocal({ op: 'del', col: 'appts', id: from }); writeGen++; emit(); }
+      return j;
+    });
+  };
+  window.obUndo = DRIVER ? null : {
+    last: function (id) { return settled(20).then(function () { return api('GET', BASE + '/undo?id=' + encodeURIComponent(id)); }); },
+    change: function (id, k) { return undoCall({ id: id, k: k }); },
+    del: function (id) { return undoCall({ id: id, deleted: true }); },
+  };
 
   function start() {
     if (firstLoad) return firstLoad;

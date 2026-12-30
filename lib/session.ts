@@ -58,7 +58,7 @@ const DEVICE = 'yard_device';
 const DEVICE_DAYS = 395;
 const TABLETS = 'yard-tablets';
 // code: set up with a one-time code. waiting: a Super user typed the code in, but the tablet hasn't picked it up yet.
-export type Tablet = { id: string; name: string; by: string; at: string; seen?: string; seenBy?: string; code?: string; waiting?: boolean };
+export type Tablet = { id: string; name: string; by: string; at: string; seen?: string; seenBy?: string; out?: string; code?: string; waiting?: boolean };
 type Tablets = { list: Tablet[]; legacyOff?: boolean };
 
 // Read at most every 10 seconds per server, since every request from a tablet checks it.
@@ -196,7 +196,35 @@ export async function tabletUsed(id: string, who: string) {
   if (!t) return;
   t.seen = new Date().toISOString();
   t.seenBy = who;
+  delete t.out;
   await saveTablets(v);
+}
+
+// The person on this tablet signed out, or an office login replaced them.
+export async function tabletFree() {
+  const id = await currentDevice();
+  const v = id ? await tablets(true) : null;
+  const t = v?.list.find((x) => x.id === id);
+  if (!v || !t?.seenBy || t.out) return;
+  t.out = new Date().toISOString();
+  await saveTablets(v);
+}
+
+// Someone's name changed: keep them signed in under the new one.
+export async function renameOnTablets(from: string, to: string) {
+  const v = await tablets(true);
+  const mine = v.list.filter((t) => t.seenBy === from);
+  if (!mine.length) return;
+  for (const t of mine) t.seenBy = to;
+  await saveTablets(v);
+}
+
+// Who is signed in on the yard tablets now, and since when (ms), newest first. A sign in ends after HOURS by itself.
+export async function onTablets(): Promise<{ name: string; at: number }[]> {
+  return (await tablets()).list
+    .filter((t) => t.seenBy && t.seen && !t.out && Date.now() - Date.parse(t.seen) < HOURS * 3600e3)
+    .map((t) => ({ name: t.seenBy!, at: Date.parse(t.seen!) }))
+    .sort((a, b) => b.at - a.at);
 }
 
 // Unregister one tablet by id, or every tablet ('all'), including any set up before the list existed.
