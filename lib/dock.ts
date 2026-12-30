@@ -30,6 +30,8 @@ export const opNumbers = (docks: Doc[]): Map<string, number> =>
       .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
       .map((d, i) => [d.id, i + 1]),
   );
+// An Unload whose goods go straight out again: see lib/cross-dock.ts.
+export const XD_UNLOAD = 'Cross-dock unload';
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';

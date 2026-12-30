@@ -1,8 +1,7 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
-import { dockStore, type Doc } from './dock';
-import { XD_UNLOAD } from './cross-dock';
+import { dockStore, XD_UNLOAD, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
 import { gmailMessages, gmailSender, hasGmail, isGmail } from './gmail';
 import { todayISO } from './days';
@@ -303,7 +302,7 @@ const matchName = (list: unknown, v: string) => (Array.isArray(list) ? (list as 
 // .wms order numbers end with the dispatch date, the day the load is delivered ("13791773 30-12", "return 1 21-12-26").
 // The office often types just the PO.
 // -> the numbers in it (5+ characters, "PO" in front ignored) and that day as MM-DD ('' if there isn't one), with its year if given.
-function refParts(v: unknown) {
+export function refParts(v: unknown) {
   let s = String(v ?? '').toUpperCase().trim();
   let day = '';
   let year = '';
