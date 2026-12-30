@@ -350,10 +350,14 @@ export async function autoArchive(settings: Settings, force = false) {
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
   // No licence numbers, and no signature images: a phone only ever needs to know it was signed.
-  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'dk', 'driver', 'rego', 'trailer', 'container', 'status', 'steps', 'delayed'];
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'dk', 'driver', 'rego', 'trailer', 'ttype', 'container', 'status', 'steps', 'delayed'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
   if (isNestleLoad(a)) out.form = 'nestle'; // which declaration to show; the customer's name itself isn't sent
+  // Trailer regos on the declaration: Asahi loads need them, Nestle and Mars loads don't, anything else does (Tom, Dec 2026).
+  const sup = String(a.supplier ?? '');
+  const asahi = a.task === 'Load' && /\basahi\b/i.test(sup);
+  out.trl = asahi || !(isNestleLoad(a) || (a.task === 'Load' && /\bmars\b/i.test(sup))) ? 1 : 0;
   if (a.pod && typeof a.pod === 'object') {
     const { sig: _sig, ...pod } = a.pod as Record<string, unknown>;
     out.pod = pod;

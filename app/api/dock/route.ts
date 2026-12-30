@@ -8,6 +8,7 @@ import { isNestleLoad } from '@/lib/nestle';
 import { keepEmailed } from '@/lib/nestle-mail';
 import { beforeReset, keepReset } from '@/lib/dock-reset';
 import { markAlloc } from '@/lib/dock-alert';
+import { keepMovedIn } from '@/lib/dock-checkin-move';
 import { keepDeleted, remember } from '@/lib/dock-undo';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
@@ -164,6 +165,7 @@ export async function POST(req: Request) {
         if (role === 'forklift') return NextResponse.json({ error: `The office reset job #${old!.no}. Check it and start again.` }, { status: 409 });
         data = keepReset(old!, data) as typeof data;
       }
+      if (body.col === 'appts') data = keepMovedIn(old, data) as typeof data;
       if (body.col === 'appts' && isNestleLoad(data)) data = keepEmailed(old, data);
       // A booking that has gone to a different operator pops up on their tablet as a new job.
       if (body.col === 'appts') data = markAlloc(old, data, s.name) as typeof data;
