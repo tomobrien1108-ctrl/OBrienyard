@@ -15,7 +15,7 @@ const FIELDS: Record<string, string> = {
   carrier: 'Carrier', supplier: 'Supplier / customer', dest: 'Destination', dispatch: 'Dispatch date', ref: 'PO / reference', jobref: 'Transport job reference',
   pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', container: 'Container number', seal: 'Seal number', line: 'Shipping line', ttype: 'Truck type',
   driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
-  forklift: '', 'fk.chep': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '',
+  forklift: '', 'fk.chep': '', 'fk.seal': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '',
 };
 // Saved alongside an office change without making it anything else.
 const BESIDE = new Set(['id', 'history', 'docs', 'alloc', 'ack']);
@@ -38,7 +38,9 @@ function norm(v: unknown): string {
   return parts.length ? JSON.stringify(parts) : '';
 }
 const same = (a: unknown, b: unknown) => norm(a) === norm(b);
-const fkRest = (a: Doc) => { const { chep: _c, end: _e, ...rest } = obj(a.fk); return rest; };
+const fkRest = (a: Doc) => { const { chep: _c, seal: _s, end: _e, ...rest } = obj(a.fk); return rest; };
+// Changing a load's seal numbers drops the saved PDF of a signed sheet, so it's made again with the new ones. The sheet itself is the same.
+const sheetOf = (a: Doc, k: string) => { if ((k !== 'tcd' && k !== 'ild') || !a[k]) return a[k]; const { pdf: _p, ...rest } = obj(a[k]); return rest; };
 // How far the truck has got, and whether a sheet or the paperwork is signed.
 const jobAt = (a: Doc) => norm({ steps: a.steps, start: obj(a.fk).start });
 const signedOff = (a: Doc) => !!(obj(a.fk).sheetAt || obj(a.steps).signed || obj(a.pod).name);
@@ -50,7 +52,7 @@ export function stepOf(old: Doc, next: Doc, who: { sub: string; name: string }):
   // A save that also worked the job (a sheet signed, pallets counted, a photo) is a record of what happened, not an edit.
   if (!same(fkRest(old), fkRest(next))) return null;
   for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) {
-    if (k !== 'fk' && !(k in FIELDS) && !BESIDE.has(k) && !same(old[k], next[k])) return null;
+    if (k !== 'fk' && !(k in FIELDS) && !BESIDE.has(k) && !same(sheetOf(old, k), sheetOf(next, k))) return null;
   }
   // The recurring pattern updating its own bookings: undoing that would only be redone by the pattern.
   const last = (Array.isArray(next.history) ? (next.history as Hist[]) : []).at(-1);
@@ -121,6 +123,8 @@ function put(cur: Doc, step: Step): Doc {
     else on[k] = v.was;
     if (inFk) next.fk = on;
   }
+  // The saved copies print the seal numbers, so they're made again with the old ones.
+  if ('seal' in step.set || 'fk.seal' in step.set) for (const k of ['tcd', 'ild']) if (obj(next[k]).pdf) next[k] = { ...obj(next[k]), pdf: null };
   return next;
 }
 
