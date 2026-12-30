@@ -223,6 +223,11 @@ html.light .jb.gh{box-shadow:0 10px 28px #10182840}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .plate{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:13px;background:#fffbe6;color:#16191d;border:1.5px solid #16191d;border-radius:4px;padding:1px 6px;letter-spacing:.04em;white-space:nowrap}
 tr[data-row]{cursor:pointer}
+.bkt .tick{position:sticky;left:0;z-index:1;background:var(--pan);width:44px;padding:0}.bkt .tick label{display:grid;place-items:center;min-width:44px;min-height:44px;cursor:pointer}.bkt .tick input{width:20px;height:20px;min-height:0;min-width:0;margin:0;padding:0;accent-color:var(--or2,#1f6fa8);cursor:pointer}.bkt tr.sel>td{background:color-mix(in srgb,var(--or) 16%,var(--pan))}
+#selbar{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:47;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;width:max-content;max-width:calc(100vw - 24px);padding:10px 12px;border-radius:12px;background:var(--pan);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.28)}#selbar .n{padding:0 6px}#selbar .del{color:#c0352d}body.selon main{padding-bottom:130px}
+@media(max-width:1100px){body.selon #reqb,body.selon #ncb{display:none!important}}@media(max-width:640px){#selbar .n{flex-basis:100%;text-align:center}#selbar .btn{padding:0 11px}body.ch-on #selbar{margin-bottom:52px}body.selon main{padding-bottom:210px}}
+.pick{display:grid;gap:8px;border:0;margin:0;padding:0}.pick label{display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:15px;cursor:pointer}.pick label:has(:checked){border-color:var(--or2);box-shadow:0 0 0 1px var(--or2) inset}.pick label:has(:disabled){opacity:.55;cursor:default}.pick input{width:18px;height:18px;min-height:0;margin:0;padding:0}.pick small{grid-column:2;color:var(--mute)}
+.dellist{max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:8px;margin:10px 0;padding:0;list-style:none}.dellist li{display:flex;flex-wrap:wrap;gap:2px 10px;padding:8px 12px;border-bottom:1px solid var(--line)}.dellist li:last-child{border-bottom:0}
 .bkt .clip{position:sticky;right:0;background:var(--pan);text-align:right;padding-left:6px}#clipmsg:empty{display:none}
 .btn.chev{font-size:22px;line-height:1;color:var(--mute);min-width:36px}
 .hrs span:first-child{transform:none;padding-left:6px}
@@ -581,7 +586,8 @@ document.addEventListener('dragover',e=>{if(!bcDrag)return;const th=e.target.clo
 document.addEventListener('dragend',()=>{bcDrag=null;document.querySelectorAll('th.bcdrag,th.bcover').forEach(x=>x.classList.remove('bcdrag','bcover'))});
 document.addEventListener('drop',e=>{const th=e.target.closest&&e.target.closest('th[data-bcol]');if(!bcDrag||!th)return;e.preventDefault();const to=th.dataset.bcol,from=bcDrag;bcDrag=null;if(to===from)return render();
  const o=bcOrder(BCDEF).filter(k=>k!==from);const r=th.getBoundingClientRect();const after=e.clientX>r.left+r.width/2;o.splice(o.indexOf(to)+(after?1:0),0,from);try{localStorage.setItem(BCK,JSON.stringify(o))}catch(x){}render()});
-let BKL=[];/* the bookings the list is showing, on every page of it */
+let BKL=[],BKP=[];/* the bookings the list is showing: on every page of it, and on this page */
+const SEL=new Set();/* the ids of the ticked bookings (see selBar) */
 function vBookings(){
  const q=S.q.toLowerCase();const day=S.appts.filter(j=>S.fut?!['Completed','Cancelled','No-show'].includes(j.status):S.all||j.date===S.date);const F=S.cf,has=(v,f)=>String(v||'').toLowerCase().includes(String(f).toLowerCase());
  const uniq=a=>[...new Set(a.filter(Boolean).map(String))].sort((x,y)=>x.localeCompare(y,undefined,{numeric:true}));
@@ -591,7 +597,7 @@ function vBookings(){
  /* Completed bookings go under everything else, then by date and time. */
  let L=day.filter(j=>!S.fs||nowSt(j)===S.fs).filter(j=>(!F.no||has(j.no,F.no))&&(!F.po||has((j.ref||'')+' '+(j.jobref||'')+' '+conOf(j),F.po))&&(!F.arr||has((j.start?dmy(j.date)+' '+j.start+' - '+endT(j):j.date?dmy(j.date):'')+(dispOf(j)?' dispatch '+dmy(j.dispatch):''),F.arr))&&(!F.bay||opsN(j).includes(F.bay))&&(!F.dk||j.dk===F.dk)&&(!F.carrier||j.carrier===F.carrier)&&(!F.task||j.task===F.task||taskNm(j)===F.task)&&(!F.supplier||j.supplier===F.supplier)&&(!F.trailer||has((j.trailer||'')+' '+(j.trailer2||''),F.trailer))&&(!F.pt||j.ptype===F.pt)).filter(j=>!q||[j.no,j.ref,j.jobref,chepOf(j),j.carrier,j.supplier,j.title,j.dest,j.rego,j.trailer,j.trailer2,j.container,j.seal,lineOf(j),j.driver,dkNm(j.dk),dock(j.door)?.name,...opsN(j)].join(' ').toLowerCase().includes(q)).sort((a,b)=>(a.status==='Completed')-(b.status==='Completed')||(a.date||'9').localeCompare(b.date||'9')||(a.start||'99').localeCompare(b.start||'99')||a.no-b.no);
  BKL=L;const nClip=L.filter(hasPaper).length;
- const per=25,pages=Math.max(1,Math.ceil(L.length/per));if(S.page>=pages)S.page=0;const P=L.slice(S.page*per,S.page*per+per);
+ const per=25,pages=Math.max(1,Math.ceil(L.length/per));if(S.page>=pages)S.page=0;const P=BKP=L.slice(S.page*per,S.page*per+per);
  const BCD=[
   ['no','Booking',()=>txt('no','booking number','No.'),j=>`<td class="num"><b>${esc(j.no)}</b>${j.rec?` <span title="Recurring: ${esc(rec(j.rec)?.name||'deleted')}" aria-label="Recurring booking" style="color:var(--or)">↻</span>`:''}</td>`],
   ['po','PO / reference',()=>txt('po','PO or reference','PO / ref'),j=>`<td class="po">${conOf(j)?esc(conOf(j))+(lineOf(j)?`<br><small class="note">${esc(lineOf(j))}</small>`:'')+(j.ref?`<br><small class="note">${esc(j.ref)}</small>`:''):j.ref?esc(j.ref):'<span class="note">-</span>'}</td>`],
@@ -612,8 +618,8 @@ function vBookings(){
  return`<div class="bar"><h2>Bookings<span class="count">${L.length}</span></h2>${bst}<button class="btn" data-a="recur">↻ Recurring bookings${recs().length?' <span class="note">('+recs().length+')</span>':''}</button><button class="btn o" data-a="new">+ New booking</button></div>
  <div class="bar"><button class="btn sm" data-a="prev" aria-label="Previous day">‹</button><input type="date" id="bdate" aria-label="Date" value="${S.date}" style="width:auto;min-height:46px;font-size:24px;font-weight:700" ${S.all||S.fut?'disabled':''}><button class="btn sm" data-a="next" aria-label="Next day">›</button><button class="btn sm" data-a="today">Today</button><button class="btn sm" data-a="all" aria-pressed="${S.all}">All dates</button>
  <input id="q" placeholder="Search booking, carrier, rego, PO, task…" value="${esc(S.q)}" style="max-width:300px;min-height:34px"><button class="btn sm" data-a="fut" aria-pressed="${S.fut}" title="Every job that isn't completed yet: overdue ones first, then today's, then later days">All future jobs</button><button class="btn" data-a="clipall" style="margin-left:auto;display:inline-flex;align-items:center;gap:8px" title="One PDF with the paperwork for every booking in this list" ${nClip?'':'disabled'}>${CLIP}<span>Download all paperwork (${nClip})</span></button></div><p class="warn" id="clipmsg" role="status" style="margin:0"></p>${dupPanel()}${nwPanel()}${window.obArchiveBefore&&((!S.all&&!S.fut&&S.date<window.obArchiveBefore)||(S.all&&S.q.trim().length>=2))?`<p class="note" style="margin:-4px 0 10px">🗄 Includes archived bookings. Bookings dated before ${dmy(window.obArchiveBefore)} are archived to keep the app quick. You can still open and change them.</p>`:S.all&&window.obArchiveBefore?`<p class="note" style="margin:-4px 0 10px">Bookings dated before ${dmy(window.obArchiveBefore)} are archived. Search, or pick their date, to see them.</p>`:''}
- <div class="panel" style="padding:4px 6px"><div class="scroll"><table class="bkt"><thead><tr>${cols.map(c=>`<th draggable="true" data-bcol="${c[0]}" title="Drag to move this column">${c[1]}</th>`).join('')}<th><span class="sr">Actions</span>${bcMoved()?'<button class="btn sm ghost" data-a="bcreset" title="Put the columns back in their usual order">Reset columns</button>':''}</th><th><span class="sr">Paperwork</span></th></tr>
- <tr class="cfr">${cols.map(c=>`<th>${c[2]()}</th>`).join('')}<th>${(S.fs||Object.values(F).some(Boolean))?'<button class="btn sm" data-a="cfclear">Clear filters</button>':''}</th><th></th></tr></thead><tbody>${P.map(j=>{const d=dock(j.door);return`<tr data-row="${esc(j.id)}">${cols.map(c=>c[3](j,d)).join('')}<td>${next(j)}<button class="btn sm ghost chev" data-open="${esc(j.id)}" aria-label="Open booking ${esc(j.no)}">›</button></td><td class="clip">${hasPaper(j)?`<button class="btn sm ghost" data-clip="${esc(j.id)}" data-busy="…" style="min-width:36px;color:var(--mute)" title="Download the paperwork. ${esc(paperNote(j))}" aria-label="Download the paperwork for booking ${esc(j.no)}">${CLIP}</button>`:''}</td></tr>`}).join('')}</tbody></table></div>${P.length?'':`<div class="empty" style="margin:10px">${day.length?'No bookings match these filters. <button class="btn sm" data-a="cfclear">Clear filters</button>':S.fut?'No unfinished jobs.':'No bookings for this day. Pick another date, All dates, or make a new booking.'}</div>`}
+ <div class="panel" style="padding:4px 6px"><div class="scroll"><table class="bkt"><thead><tr><th class="tick"><label title="Tick every booking on this page"><input type="checkbox" id="selall" aria-label="Tick every booking on this page" ${P.length&&P.every(j=>SEL.has(j.id))?'checked':''}></label></th>${cols.map(c=>`<th draggable="true" data-bcol="${c[0]}" title="Drag to move this column">${c[1]}</th>`).join('')}<th><span class="sr">Actions</span>${bcMoved()?'<button class="btn sm ghost" data-a="bcreset" title="Put the columns back in their usual order">Reset columns</button>':''}</th><th><span class="sr">Paperwork</span></th></tr>
+ <tr class="cfr"><th class="tick"></th>${cols.map(c=>`<th>${c[2]()}</th>`).join('')}<th>${(S.fs||Object.values(F).some(Boolean))?'<button class="btn sm" data-a="cfclear">Clear filters</button>':''}</th><th></th></tr></thead><tbody>${P.map(j=>{const d=dock(j.door);return`<tr data-row="${esc(j.id)}" class="${SEL.has(j.id)?'sel':''}"><td class="tick"><label><input type="checkbox" id="sel-${esc(j.id)}" data-sel="${esc(j.id)}" aria-label="Tick booking ${esc(j.no)}" ${SEL.has(j.id)?'checked':''}></label></td>${cols.map(c=>c[3](j,d)).join('')}<td>${next(j)}<button class="btn sm ghost chev" data-open="${esc(j.id)}" aria-label="Open booking ${esc(j.no)}">›</button></td><td class="clip">${hasPaper(j)?`<button class="btn sm ghost" data-clip="${esc(j.id)}" data-busy="…" style="min-width:36px;color:var(--mute)" title="Download the paperwork. ${esc(paperNote(j))}" aria-label="Download the paperwork for booking ${esc(j.no)}">${CLIP}</button>`:''}</td></tr>`}).join('')}</tbody></table></div>${P.length?'':`<div class="empty" style="margin:10px">${day.length?'No bookings match these filters. <button class="btn sm" data-a="cfclear">Clear filters</button>':S.fut?'No unfinished jobs.':'No bookings for this day. Pick another date, All dates, or make a new booking.'}</div>`}
  <div class="pager"><span>Showing ${L.length?S.page*per+1:0} to ${S.page*per+P.length} of ${L.length} bookings</span><span>${pages>1?Array.from({length:pages},(_,i)=>`<button class="btn sm" data-pg="${i}" aria-pressed="${i===S.page}">${i+1}</button>`).join(' '):''}</span></div></div>`}
 
 /* ---------- booking form ---------- */
@@ -938,8 +944,10 @@ async function saveRec(){const r=readRec();const w=$('#rw');
   const n=await recSync(t.id);S.rmsg=`${t.name} saved. ${n?n+' new booking'+(n>1?'s':'')+' made':'No new bookings needed'}${t.enabled===false?' (disabled).':'.'}`;render()}
  catch(e){S.rmsg='';if($('#rw'))$('#rw').textContent='Could not save: '+(e.message||e);else{S.rmsg='Could not save: '+(e.message||e);render()}}}
 // Delete one booking. A day deleted from a recurring booking is skipped, so the series doesn't make it again.
-async function delJob(j){if(!j||!canApprove())return;try{const r=j.rec&&rec(j.rec);const d=j.recDate||j.date;
- if(r&&d&&!(r.skip||[]).includes(d))await putLists({...S.lists,recurring:recs().map(x=>x.id===r.id?{...x,skip:[...(x.skip||[]).filter(k=>k>=today()),d]}:x)});
+// The days these bookings were made for by a recurring booking are skipped, so it doesn't make them again.
+async function recSkip(L){const m={};L.forEach(j=>{const r=j.rec&&rec(j.rec),d=j.recDate||j.date;if(r&&d&&!(r.skip||[]).includes(d))(m[r.id]=m[r.id]||[]).push(d)});
+ if(Object.keys(m).length)await putLists({...S.lists,recurring:recs().map(x=>m[x.id]?{...x,skip:[...(x.skip||[]).filter(k=>k>=today()),...new Set(m[x.id])]}:x)})}
+async function delJob(j){if(!j||!canApprove())return;try{await recSkip([j]);
  await del('appts',j.id);S.edit=null;location.hash='bookings';render();if(window.obUndo)unBar(j.id,j.no)}catch(e){const w=$('#fw');if(w)w.textContent='Could not delete: '+(e.message||e)}}
 async function delRec(id){const r=rec(id);if(!r)return;const gone=S.appts.filter(j=>j.rec===id&&recFree(j));
  await putLists({...S.lists,recurring:recs().filter(x=>x.id!==id)});for(const j of gone)await del('appts',j.id);
@@ -1431,12 +1439,13 @@ async function vciPage(j){const t=j.tcd;const PW=1241,PH=1754,M=80;const c=docum
  return c}
 // ---- Trailer condition declaration as a PDF ----
 function ldImg(src){return new Promise(ok=>{if(!src)return ok(null);const im=new Image();im.onload=()=>ok(im);im.onerror=()=>ok(null);im.src=src})}
+const a4=p=>p.w>p.h?[841.89,595.28]:[595.28,841.89];/* A4, on its side for a wide page */
 function pdfFromJpegs(pages){const enc=new TextEncoder(),parts=[],offs=[];let len=0;const add=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length};
  const n=pages.length,objs=[];objs[1]='<< /Type /Catalog /Pages 2 0 R >>';objs[2]=`<< /Type /Pages /Kids [${pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')}] /Count ${n} >>`;
- add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');const W=595.28,H=841.89;
+ add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
  const write=(id,body,stream)=>{offs[id]=len;add(id+' 0 obj\n');if(stream){add(body+'\nstream\n');add(stream);add('\nendstream\nendobj\n')}else add(body+'\nendobj\n')};
  write(1,objs[1]);write(2,objs[2]);
- pages.forEach((p,i)=>{const pid=3+i*3,iid=pid+1,cid=pid+2;const cs=`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+ pages.forEach((p,i)=>{const pid=3+i*3,iid=pid+1,cid=pid+2;const[W,H]=a4(p);const cs=`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
   write(pid,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${iid} 0 R >> >> /Contents ${cid} 0 R >>`);
   write(iid,`<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.bytes.length} >>`,p.bytes);
   write(cid,`<< /Length ${cs.length} >>`,enc.encode(cs))});
@@ -1538,7 +1547,7 @@ async function ildPages(j){const t=j.tcd,W=ildW(t),out=isIldOut(t);/* an outboun
 const tcdName=j=>`${isVci(j.tcd)?'Vehicle and container inspection':j.tcd&&j.tcd.v===2?ildW(j.tcd).name:'Trailer condition declaration'} - booking ${j.no} - ${String((j.tcd&&j.tcd.dt)||j.date||'').slice(0,10)}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
 async function tcdKeep(j,blob,key='tcd'){if(!assets||S.mode!=='db')return null;try{const r=await assets.upload(blob);const cur=appt(j.id)||j;await put('appts',{...cur,[key]:{...cur[key],pdf:{url:r.url,t:tnow()}}});return r.url}catch(e){return null}}
 /* ---------- one booking as a PDF (Export as PDF on the booking form) ---------- */
-async function bookingPdf(j){const PW=1241,PH=1754,M=80,pages=[];let c,x,y;
+async function bookingPages(j){const PW=1241,PH=1754,M=80,pages=[];let c,x,y;
  const font=(sz,b)=>x.font=`${b?'bold ':''}${sz}px Arial, "Liberation Sans", Helvetica, sans-serif`;
  const lines=(txt,w,sz)=>{font(sz);const out=[];String(txt??'').split('\n').forEach(p=>{let cur='';String(p).split(' ').forEach(wd=>{const t=cur?cur+' '+wd:wd;if(x.measureText(t).width>w&&cur){out.push(cur);cur=wd}else cur=t});out.push(cur)});return out};
  const logo=await new Promise(ok=>{const im=new Image();im.onload=()=>ok(im);im.onerror=()=>ok(null);im.src=TCDLOGO});
@@ -1579,7 +1588,8 @@ async function bookingPdf(j){const PW=1241,PH=1754,M=80,pages=[];let c,x,y;
   H.forEach(h=>{const L=lines(h.what,PW-2*M-420,22);room(L.length*30+12);font(20);x.fillStyle='#555';x.fillText(dhm(h.t),M,y);x.fillStyle='#000';L.forEach((l,i)=>{font(22,i===0);x.fillText(l,M+190,y+i*30)});font(18);x.fillStyle='#666';x.textAlign='right';x.fillText(String(h.by||''),PW-M,y+2);x.textAlign='left';x.fillStyle='#000';y+=L.length*30+12})}
  foot();
  if(j.tcd&&j.tcd.v===2&&!isVci(j.tcd))pages.push(...await ildPages(j));if(j.ild)pages.push(...await ildPages(ildJ(j)));
- const jp=[];for(const p of pages)jp.push(await canvasJpeg(p));return pdfFromJpegs(jp)}
+ return pages}
+const bookingPdf=async j=>pagesPdf(await bookingPages(j));
 const bookingName=j=>`Dock booking ${j.no}${j.date?' - '+j.date:''}.pdf`.replace(/[\\/:*?"<>|]/g,'-');
 async function bookingDownload(j,btn,make=bookingPdf,named=bookingName,msg='#fw'){const old=btn?btn.innerHTML:'';if(btn){btn.disabled=true;btn.textContent=btn.dataset.busy||'Making PDF…'}const w=$(msg);if(w)w.textContent='';
  try{const blob=await make(j);let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){}
@@ -1855,9 +1865,9 @@ const andList=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a[0]|
 const paperNote=j=>{const P=paperParts(j),on=P.filter(p=>p[1]).map(p=>p[0]),off=P.filter(p=>!p[1]).map(p=>p[0]);return(on.length?'Has the '+andList(on)+'.':'')+(off.length?(on.length?' ':'')+'Not done yet: '+andList(off)+'.':'')};
 // One PDF for one booking or many, one booking after another. Pages turn into JPEGs as they are drawn, so a long list doesn't fill the memory.
 // A part's pages are canvases, or {pdf, keep: page numbers} for a customer's own PDF pages (Nestle), which go in as they are.
-async function paperPdf(list,step){const jp=[];let n=0;for(const j of list){if(step)step(++n,list.length);for(const [,on,make] of paperParts(j))if(on)for(const c of await make())jp.push(c.pdf?c:await canvasJpeg(c,.85))}if(!jp.length)throw new Error('there is no paperwork yet');
- if(!jp.some(p=>p.pdf))return pdfFromJpegs(jp);
- const L=await pdfLib(),out=await L.PDFDocument.create();for(const p of jp){if(p.pdf)(await out.copyPages(p.pdf,p.keep)).forEach(g=>out.addPage(g));else out.addPage([595.28,841.89]).drawImage(await out.embedJpg(p.bytes),{x:0,y:0,width:595.28,height:841.89})}
+async function paperPdf(list,step){const jp=[];let n=0;for(const j of list){if(step)step(++n,list.length);for(const [,on,make] of paperParts(j))if(on)for(const c of await make())jp.push(c.pdf?c:await canvasJpeg(c,.85))}if(!jp.length)throw new Error('there is no paperwork yet');return packPdf(jp)}
+async function packPdf(jp){if(!jp.some(p=>p.pdf))return pdfFromJpegs(jp);
+ const L=await pdfLib(),out=await L.PDFDocument.create();for(const p of jp){if(p.pdf)(await out.copyPages(p.pdf,p.keep)).forEach(g=>out.addPage(g));else{const[W,H]=a4(p);out.addPage([W,H]).drawImage(await out.embedJpg(p.bytes),{x:0,y:0,width:W,height:H})}}
  return new Blob([await out.save()],{type:'application/pdf'})}
 const paperName=j=>{const off=paperParts(j).filter(p=>!p[1]).map(p=>p[0]);return`${isAsahiLoad(j)?'Asahi paperwork':isNestle(j)?'Nestle paperwork':'Paperwork'} - booking ${j.no}${j.date?' - '+j.date:''}${off.length?' (no '+off.join(', no ')+')':''}.pdf`.replace(/[\\/:*?"<>|]/g,'-')};
 const PAPERMAX=100;
@@ -1876,6 +1886,101 @@ async function openMailPdf(id,car){const j=appt(id);if(!j)return;const dl=$('#dl
    if(d.entry&&S.edit&&S.edit.id===id)S.edit.history=[...(S.edit.history||[]),d.entry];/* so saving the open form keeps it */
    dl.close();const w=$(car?'#carmsg':'#fw');if(w)w.textContent='Emailed to '+(d.to||[]).join(', ')+'.'}
   catch(x){err.textContent=x.message||String(x);go.disabled=false;go.textContent='Send'}}}
+/* ---------- ticked bookings: print, email or delete several at once ---------- */
+const SELMAX=100;let selLast='';
+const nBk=n=>n+' booking'+(n===1?'':'s');
+// The ticked bookings, in the order of the list. Ones a filter or another day has hidden stay ticked, and come last.
+const selList=()=>{const at=new Map(BKL.map((j,i)=>[j.id,i]));return S.appts.filter(j=>SEL.has(j.id)).sort((a,b)=>(at.get(a.id)??1e9)-(at.get(b.id)??1e9)||a.no-b.no)};
+function selBar(){const ids=new Set(S.appts.map(j=>j.id));SEL.forEach(id=>{if(!ids.has(id))SEL.delete(id)});
+ const n=SEL.size,on=n>0&&route()==='bookings';let b=$('#selbar');document.body.classList.toggle('selon',on);
+ const all=$('#selall');if(all)all.indeterminate=!all.checked&&BKP.some(j=>SEL.has(j.id));
+ if(!on){if(b)b.remove();return}
+ if(!b){b=document.createElement('div');b.id='selbar';b.setAttribute('role','region');b.setAttribute('aria-label','Ticked bookings');document.body.appendChild(b)}
+ const inL=BKL.filter(j=>SEL.has(j.id)).length,off=n-inL,more=inL<BKL.length&&BKP.every(j=>SEL.has(j.id));
+ const h=`<span class="n" role="status"><b>${n} selected</b>${off?` <span class="note">(${off} not in this list)</span>`:''}</span>${more?`<button class="btn" data-bulk="all">Select all ${BKL.length}</button>`:''}<button class="btn" data-bulk="print">Print</button>${canApprove()?'<button class="btn" data-bulk="mail">Email</button><button class="btn del" data-bulk="del">Delete</button>':''}<button class="btn ghost" data-bulk="clear">Clear</button>`;
+ if(b.dataset.h!==h){const k=b.contains(document.activeElement)&&document.activeElement.dataset.bulk;b.innerHTML=h;b.dataset.h=h;const f=k&&b.querySelector(`[data-bulk="${k}"]`);if(f)f.focus()}}
+document.addEventListener('click',e=>{const t=e.target;if(!t.matches||!t.matches('#selall,[data-sel]'))return;
+ if(t.id==='selall')BKP.forEach(j=>t.checked?SEL.add(j.id):SEL.delete(j.id));
+ else{const id=t.dataset.sel,a=BKP.findIndex(j=>j.id===selLast),b=BKP.findIndex(j=>j.id===id);
+  /* Shift and click ticks everything from the last one to here */
+  (e.shiftKey&&a>=0&&b>=0?BKP.slice(Math.min(a,b),Math.max(a,b)+1).map(j=>j.id):[id]).forEach(x=>t.checked?SEL.add(x):SEL.delete(x));selLast=id}
+ setTimeout(render,0)});
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-bulk]');if(!t)return;const op=t.dataset.bulk;
+ if(op==='all'){BKL.forEach(j=>SEL.add(j.id));render();return}if(op==='clear'){SEL.clear();render();return}
+ const L=selList();if(!L.length)return;
+ if(L.length>SELMAX){const dl=$('#dlg');dl.innerHTML=`<h3>That is ${L.length} bookings</h3><p class="note">You can print, email or delete up to ${SELMAX} at a time.</p><div class="bar" style="margin:0"><button class="btn" data-a="dclose">OK</button></div>`;dl.showModal();return}
+ if(op==='del')bulkDel(L);else bulkPdf(L,op==='mail')});
+
+// The ticked bookings as a table, one line each, on A4 pages turned sideways.
+function listPages(L){const PW=1754,PH=1241,M=60,pages=[];let c,x,y;
+ const C=[['Booking',90,j=>j.no],['PO / reference',200,j=>[conOf(j),j.ref].filter(Boolean).join('\n')],['Supplier / customer',200,j=>isTask(j)?j.title:j.supplier],['Status',130,j=>lbl(nowSt(j))],['Arrival',150,j=>j.date?dmy(j.date)+(j.start?'\n'+j.start+' - '+endT(j):''):'No date yet'],['Operator',150,j=>fkNames(j).join(', ')||opNm(dock(j.door))],['Bay / dock',110,j=>dkNm(j.dk)],['Carrier',210,j=>[j.carrier,j.driver].filter(Boolean).join('\n')],['Task',130,j=>taskNm(j)],['Trailer',140,j=>[j.trailer,j.trailer2].filter(Boolean).join(' to ')],['Pallets',124,j=>isTask(j)?'':(j.pallets||0)+(j.ptype?' '+j.ptype:'')]];
+ const font=b=>x.font=(b?'bold ':'')+'19px Arial, "Liberation Sans", Helvetica, sans-serif';
+ const wrap=(v,w)=>{const out=[];const fits=t=>x.measureText(t).width<=w;String(v??'').split('\n').forEach(p=>{let cur='';p.split(' ').forEach(wd=>{const t=cur?cur+' '+wd:wd;if(fits(t)){cur=t;return}if(cur)out.push(cur);cur=wd;while(!fits(cur)&&cur.length>1){let k=cur.length-1;while(k>1&&!fits(cur.slice(0,k)))k--;out.push(cur.slice(0,k));cur=cur.slice(k)}});out.push(cur)});return out};
+ const page=()=>{c=document.createElement('canvas');c.width=PW;c.height=PH;x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle='#000';x.textBaseline='top';pages.push(c);y=M;
+  x.font='bold 34px Arial, "Liberation Sans", Helvetica, sans-serif';x.fillText('Dock bookings',M,y);font();x.fillStyle='#555';x.textAlign='right';x.fillText(`${nBk(L.length)} · ${SITE()} · printed ${dmy(today())} ${hm(Date.now())} by ${me()}`,PW-M,y+12);x.textAlign='left';y+=58;
+  x.fillStyle='#e9edf1';x.fillRect(M,y,PW-2*M,38);x.fillStyle='#000';font(1);let cx=M;C.forEach(([t,w])=>{x.fillText(t,cx+8,y+10);cx+=w});y+=38};
+ page();
+ L.forEach(j=>{font();const T=C.map(([,w,f])=>wrap(f(j)||'-',w-14)),h=Math.max(...T.map(t=>t.length))*24+18;if(y+h>PH-80)page();
+  let cx=M;C.forEach(([,w],i)=>{font(i===0);T[i].forEach((l,k)=>x.fillText(l,cx+8,y+10+k*24));cx+=w});y+=h;x.fillStyle='#c3cad1';x.fillRect(M,y-1,PW-2*M,1);x.fillStyle='#000'});
+ pages.forEach((p,i)=>{const t=p.getContext('2d');t.font='16px Arial, "Liberation Sans", Helvetica, sans-serif';t.fillStyle='#777';t.textAlign='right';t.fillText(`Page ${i+1} of ${pages.length}`,PW-M,PH-46)});
+ return pages}
+const BULK={what:'full'};
+// Each booking's pages on their own, so an email that would be too big can be split between bookings.
+async function bulkPages(L,what,step){if(what==='list'){const jp=[];for(const p of listPages(L))jp.push(await canvasJpeg(p));return[{L,jp}]}
+ const out=[];for(let i=0;i<L.length;i++){const j=L[i],jp=[];step(i+1,L.length);
+  if(what==='full')for(const c of await bookingPages(j))jp.push(await canvasJpeg(c,.85));
+  else for(const[,on,make]of paperParts(j))if(on)for(const c of await make())jp.push(c.pdf?c:await canvasJpeg(c,.85));
+  if(jp.length)out.push({L:[j],jp})}
+ return out}
+// The server takes about 4.5 MB in one go, and a PDF grows by a third on the way there.
+const MAILMAX=3.2e6;
+async function mailParts(G){const blob=await packPdf(G.flatMap(g=>g.jp));if(blob.size<=MAILMAX)return[{L:G.flatMap(g=>g.L),blob}];
+ if(G.length<2)throw new Error((G[0].L.length===1?'Booking #'+G[0].L[0].no+' is':'This is')+' too big to email. Print it and save it as a PDF instead, or untick it.');
+ const h=Math.ceil(G.length/2);return[...await mailParts(G.slice(0,h)),...await mailParts(G.slice(h))]}
+const bulkName=(what,L)=>{const D=[...new Set(L.map(j=>j.date).filter(Boolean))].sort();return`${what==='list'?'Booking list':what==='paper'?'Paperwork':'Dock bookings'} - ${L.length<6?L.map(j=>j.no).join(', '):nBk(L.length)}${D.length?' - '+D[0]+(D.length>1?' to '+D[D.length-1]:''):''}.pdf`.replace(/[\\/:*?"<>|]/g,'-')};
+function savePdf(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),6e4)}
+// Opens the browser's print box on a PDF. Phones and tablets can't do that from a page, so they get the file: resolves false.
+function printPdf(blob,name){const old=$('#prtf');if(old){URL.revokeObjectURL(old.src);old.remove()}
+ if(navigator.pdfViewerEnabled===false||matchMedia('(pointer:coarse)').matches&&!matchMedia('(any-pointer:fine)').matches){savePdf(blob,name);return Promise.resolve(false)}
+ return new Promise(ok=>{const f=document.createElement('iframe');f.id='prtf';f.title='Printing';f.tabIndex=-1;f.setAttribute('aria-hidden','true');f.style.cssText='position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+  f.onload=()=>setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print();ok(true)}catch(e){savePdf(blob,name);ok(false)}},300);f.src=URL.createObjectURL(blob);document.body.appendChild(f)})}
+async function bulkPdf(L,mail){const dl=$('#dlg'),nP=L.filter(hasPaper).length;let cfg={},parts=null,sent=0,made='';
+ const title=(mail?'Email ':'Print ')+nBk(L.length),say=t=>{const n=dl.querySelector('.note');if(n)n.textContent=t};
+ if(mail){dl.innerHTML=`<h3>${title}</h3><p class="note">Loading…</p><div class="bar" style="margin:0"><button type="button" class="btn" data-a="dclose">Cancel</button></div>`;dl.showModal();
+  try{const r=await fetch('/api/dock/mail/send',{credentials:'same-origin',cache:'no-store'});cfg=await r.json().catch(()=>({}));if(!r.ok)throw new Error(cfg.error||'Server problem ('+r.status+')')}catch(e){say(e.message||String(e));return}
+  if(!cfg.from){say("Emailing isn't set up yet. A Super user adds the dock app's Gmail address and app password under Operators, carriers & users > Warehouse booking emails.");return}
+  if(!dl.open)return}
+ if(BULK.what==='paper'&&!nP)BULK.what='full';
+ const opt=(v,t,n,off)=>`<label><input type="radio" name="bkw" value="${v}" ${BULK.what===v?'checked':''} ${off?'disabled':''}><b>${t}</b><small>${n}</small></label>`;
+ dl.innerHTML=`<h3>${title}</h3><form id="bkf" style="display:grid;gap:10px;margin-top:12px"><fieldset class="pick" aria-label="What to ${mail?'email':'print'}">${opt('full','Booking details','Each booking on its own page, the same as Export as PDF')}${opt('list','List','One line for each booking')}${opt('paper','Paperwork',nP?`Declarations and check sheets. ${nP} of ${L.length} ${L.length===1?'has':'have'} some.`:'None of these have any yet.',!nP)}</fieldset>
+ ${mail?`<label>To (commas between addresses)<input id="bkto" value="${esc(cfg.sendTo||'')}" placeholder="office@obrientransport.com.au" autocomplete="off" style="text-transform:none"></label><label>Subject<input id="bksub"></label><label>Message (optional)<textarea id="bknote" rows="3"></textarea></label><p class="note" style="margin:0">Sends as a PDF from ${esc(cfg.from)}.</p>`:''}
+ <p class="err" id="bkerr" role="alert" style="margin:0"></p><div class="bar" style="margin:0"><button class="btn o" id="bkgo">${mail?'Send':'Print'}</button><button type="button" class="btn" data-a="dclose">Cancel</button></div></form>`;if(!dl.open)dl.showModal();
+ const f=$('#bkf'),go=$('#bkgo'),err=$('#bkerr'),sub=$('#bksub'),what=()=>f.elements.bkw.value;let typed=false;
+ const inW=()=>what()==='paper'?L.filter(hasPaper):L,name=()=>bulkName(what(),inW()),setSub=()=>{if(sub&&!typed)sub.value=name().replace(/\.pdf$/,'')};setSub();if(sub)sub.oninput=()=>{typed=true};
+ f.onchange=e=>{if(e.target.name!=='bkw')return;BULK.what=what();parts=null;err.textContent='';go.textContent=mail?'Send':'Print';setSub()};
+ const done=t=>{if(!f.isConnected)return;dl.innerHTML=`<h3>${mail?'Sent':'Ready to print'}</h3><p class="note" role="status">${esc(t)}</p><div class="bar" style="margin:0"><button class="btn o" data-a="dclose">Done</button></div>`};
+ f.onsubmit=async e=>{e.preventDefault();if(go.disabled)return;err.textContent='';const to=mail?$('#bkto').value.trim():'';if(mail&&!to){err.textContent='Add at least one email address.';return}
+  const w=what(),nm=name(),subj=mail?sub.value:'',note=mail?$('#bknote').value:'',lock=x=>[...f.querySelectorAll('input,textarea')].forEach(i=>{i.disabled=x||i.value==='paper'&&!nP});go.disabled=true;lock(true);go.textContent='Making PDF…';
+  const bad=x=>{err.textContent=(sent?`${sent} of ${parts.length} emails went. `:'')+(x.message||String(x));go.disabled=false;go.textContent=sent?'Send the rest':mail?'Send':'Print';lock(sent>0)};
+  try{
+   if(!parts){const G=await bulkPages(inW().map(j=>appt(j.id)||j),w,(n,of)=>{go.textContent=`Making PDF… ${n} of ${of}`});if(!f.isConnected||!dl.open)return;if(!G.length)throw new Error('There is no paperwork yet.');
+    if(!mail){const ok=await printPdf(await packPdf(G.flatMap(g=>g.jp)),nm);if(ok)dl.close();else done(`Saved "${nm}" on this device. Open it and print from there.`);return}
+    parts=await mailParts(G);if(!dl.open)return;
+    if(parts.length>1){lock(false);err.textContent=`This is too big for one email, so it will go as ${parts.length}.`;go.disabled=false;go.textContent=`Send ${parts.length} emails`;return}}
+   while(sent<parts.length){if(!f.isConnected||!dl.open)return;const p=parts[sent],k=parts.length>1?` (${sent+1} of ${parts.length})`:'';go.textContent=parts.length>1?`Sending ${sent+1} of ${parts.length}…`:'Sending…';
+    const b=new Uint8Array(await p.blob.arrayBuffer());let bin='';for(let i=0;i<b.length;i+=8192)bin+=String.fromCharCode.apply(null,b.subarray(i,i+8192));
+    const r=await fetch('/api/dock/mail/send',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:p.L.map(j=>j.id),to,subject:subj+k,note,filename:nm.replace(/\.pdf$/,k+'.pdf'),pdf:btoa(bin)})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Server problem ('+r.status+')');sent++}
+   done(`${nBk(inW().length)} emailed to ${to}${parts.length>1?' in '+parts.length+' emails':''}.`)}
+  catch(x){bad(x)}}}
+function bulkDel(L){if(!canApprove())return;const dl=$('#dlg'),n=L.length,busy=L.filter(j=>{const s=j.steps||{};return s.arrived||s.loading||s.loaded||hasPaper(j)}).length;
+ dl.innerHTML=`<h3>Delete ${nBk(n)}?</h3><ul class="dellist" tabindex="0" aria-label="Bookings to delete">${L.map(j=>`<li><b class="num">#${esc(j.no)}</b><span>${esc(j.ref||conOf(j)||(isTask(j)?j.title:'')||'No PO')}</span><span class="note">${esc([j.supplier,j.date?dmy(j.date):'',lbl(nowSt(j))].filter(Boolean).join(' · '))}</span></li>`).join('')}</ul>
+ ${busy?`<p class="err" style="margin:0 0 10px">${busy===n?(n===1?'It has':'All of them have'):busy+' of them '+(busy===1?'has':'have')} already arrived, been started or been signed for.</p>`:''}${window.obUndo?'<p class="note" style="margin:0 0 12px">You can undo this for 30 seconds afterwards.</p>':''}<p class="err" id="bderr" role="alert" style="margin:0"></p><div class="bar" style="margin:0"><button class="btn" id="bdgo" style="background:#c0352d;border-color:#c0352d;color:#fff">Delete ${nBk(n)}</button><button class="btn" data-a="dclose">Cancel</button></div>`;dl.showModal();
+ const go=$('#bdgo');go.onclick=async()=>{if(go.disabled)return;go.disabled=true;const gone=[];
+  try{await recSkip(L);for(const j of L){if(go.isConnected)go.textContent=`Deleting ${gone.length+1} of ${n}…`;await del('appts',j.id);gone.push(j);SEL.delete(j.id)}if(go.isConnected)dl.close()}
+  catch(e){const w=$('#bderr');if(w)w.textContent='Could not delete them all: '+(e.message||e);go.disabled=false;go.textContent='Try again';L=L.filter(j=>!gone.includes(j))}
+  render();if(window.obUndo&&gone.length)unBar('','',nBk(gone.length)+' deleted.',async()=>{let back=0;const moved=[];
+   for(const j of [...gone]){try{const r=await window.obUndo.del(j.id);if(r.booking.no!==j.no)moved.push(`#${j.no} is now #${r.booking.no}`)}catch(e){if(!/already back/.test(e.message||''))throw new Error(`${back} of ${gone.length+back} are back. ${e.message||e}`)}back++;gone.splice(gone.indexOf(j),1)}
+   return nBk(back)+(back===1?' is':' are')+' back.'+(moved.length?' '+moved.join(', ')+'.':'')})}}
 async function tcdDownload(id,btn){const j0=appt(id),il=!!(btn&&btn.dataset.ild),was=!!(btn&&btn.dataset.was),j=j0&&was?wasJ(j0):j0&&il?ildJ(j0):j0;if(!j||!j.tcd)return;const old=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='Making PDF…'}
  try{const blob=await tcdPdf(j);let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){}
   if(dl){try{await dl.save({filename:tcdName(j),data:blob})}catch(e){if(e&&e.code!=='declined')tcdMsg('Could not save the PDF: '+(e.message||e.code))}}
@@ -2143,7 +2248,7 @@ function roLock(){const r=srvRole();if(r!=='view'&&r!=='booker')return;const m=$
  if(r==='booker'){m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(['alloc','clone','delay','complete','arrive'].includes(d.a)||d.call||d.arr||d.tkgo)b.style.display='none'});m.querySelectorAll('#jf select[name=door],#jf select[name=dk],#jf select[name=status],#jf input[name=finT]').forEach(x=>{x.disabled=true});const sv=m.querySelector('[data-a=save]');if(sv)sv.textContent=S.edit&&!S.edit.isNew&&S.edit.status!=='Requested'?'Save (time changes go to a supervisor)':'Send request';return}
  m.querySelectorAll('button').forEach(b=>{const d=b.dataset;if(RO_A.includes(d.a)||d.call||d.arr||d.tkgo||d.iss||d.qi)b.style.display='none'});
  m.querySelectorAll('[data-skipph]').forEach(b=>{b.style.display='none'});
- m.querySelectorAll('input,select,textarea').forEach(x=>{if(!RO_KEEP.includes(x.id)&&!x.dataset.opq)x.disabled=true})}
+ m.querySelectorAll('input,select,textarea').forEach(x=>{if(!RO_KEEP.includes(x.id)&&!x.dataset.opq&&!x.closest('.tick'))x.disabled=true})}
 /* ---------- booking requests: Bookers ask for a time, Supervisors approve or adjust ---------- */
 const canApprove=()=>{if(document.documentElement.classList.contains('ob-driver'))return false;/* never on the driver pages */const r=srvRole();return r?r==='supervisor'||r==='super':!usersOn()||can('timeline')};
 const reqs=()=>S.appts.filter(j=>j.status==='Requested').sort((a,b)=>String(a.date+a.start).localeCompare(String(b.date+b.start)));
@@ -2473,7 +2578,7 @@ function render0(){if(S.mode==='loading')return;const r0=route();
  if(lock){const a0=document.activeElement;if(a0&&(a0.id==='pinin'))return;$('#main').innerHTML=vSignin();const pi=$('#pinin');if(pi)pi.focus();return}
  if(r==='request'&&$('#rqf')&&!S.rqForce)return;if(ctHold&&r==='docks')return;const a=document.activeElement;if(a&&a.closest&&a.closest('#jf,#isf')&&r==='booking')return;if(a&&a.closest&&a.closest('#rf')&&r==='recur'&&a.tagName!=='BUTTON')return;if(a&&(['podname','fkme','lsite','ldks','lstg','lcinfo','lcaddr','pinin','dvlic','lind','fkpin','decen','nckn'].includes(a.id)||(a.dataset&&(a.dataset.f||a.dataset.flf||a.dataset.ctf||a.dataset.uf||a.dataset.dvf||a.dataset.dcf||a.dataset.wf||(a.dataset.sf&&a.tagName!=='SELECT')))||(a.dataset&&(a.dataset.tc||a.dataset.tcc)&&a.tagName!=='SELECT')||(a.dataset&&a.dataset.fd&&a.type!=='checkbox'&&a.tagName!=='SELECT'&&!(a.dataset.fd==='counted'&&S.fk.forceR))))return;
  const fid=a&&a.id;const pos=a&&a.selectionStart;
- $('#main').innerHTML=views[r]();if(r==='docks')lfAll();fleetDL();roLock();reqCheck();ncCheck();document.querySelectorAll('aside a,#setmenu a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)+(r==='docks'&&curSec()?'/'+curSec()[0]:'')));{const sb=$('#setbtn');if(sb)sb.classList.toggle('on',bk(r)==='docks'||bk(r)==='dash')}
+ $('#main').innerHTML=views[r]();if(r==='docks')lfAll();fleetDL();roLock();selBar();reqCheck();ncCheck();document.querySelectorAll('aside a,#setmenu a').forEach(x=>x.toggleAttribute('aria-current',x.getAttribute('href')==='#'+bk(r)+(r==='docks'&&curSec()?'/'+curSec()[0]:'')));{const sb=$('#setbtn');if(sb)sb.classList.toggle('on',bk(r)==='docks'||bk(r)==='dash')}
  if(r==='booking'){const f=$('#jf');if(f)f.oninput=f.onchange=e=>{if(e.target.name==='task'&&e.type==='change')xdDate(f);if(['status','finT','date','start'].includes(e.target.name)&&!S.edit.isNew)finUI(e.target.name==='status');if(['door','dk','start','date','duration'].includes(e.target.name)){const jj=readForm();$('#fw').textContent=clashMsg(jj);const dw=$('#dkw');if(dw)dw.textContent=dkMsg(jj);const hb=$('#jhbay');if(hb)hb.textContent=opNm(dock(jj.door))||'Not set'}};if(f)unForm(f)}
  if(r==='recur'){const f=$('#rf');if(f){f.onsubmit=e=>e.preventDefault();f.oninput=f.onchange=()=>readRec();if(!canApprove())f.querySelectorAll('input,select,textarea,[data-rday]').forEach(x=>x.disabled=true)}}
  if(r==='driver'&&S.dv.screen==='pod')sigPad();if(r==='driver'&&(S.dv.screen==='dec2'||S.dv.screen==='dec1')){sigSetup('dvsig','dv'+S.dv.id);const c=$('#dvsig');if(c)c.addEventListener('pointerup',()=>c.classList.remove('need'))}if(r==='booking'&&S.edit&&$('#decsig'))sigSetup('decsig','dec'+S.edit.id);if(r==='booking'&&S.edit&&$('#ncksig'))sigSetup('ncksig','nck'+S.edit.id);
