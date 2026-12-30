@@ -15,7 +15,7 @@ const FIELDS: Record<string, string> = {
   carrier: 'Carrier', supplier: 'Supplier / customer', dest: 'Destination', dispatch: 'Dispatch date', ref: 'PO / reference', jobref: 'Transport job reference',
   pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', container: 'Container number', seal: 'Seal number', line: 'Shipping line', ttype: 'Truck type',
   driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
-  forklift: '', 'fk.chep': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '',
+  forklift: '', 'fk.chep': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '', xd: '',
 };
 // Saved alongside an office change without making it anything else.
 const BESIDE = new Set(['id', 'history', 'docs', 'alloc', 'ack']);

@@ -56,6 +56,7 @@ export function joined(keep: Doc, drop: Doc, by: string, ops: Map<string, number
   }
   // A load made from a cross-dock unload stays linked to it.
   if (drop.xdFrom && !keep.xdFrom) next.xdFrom = drop.xdFrom;
+  if (drop.xd && !keep.xd) next.xd = true;
   // Later warehouse emails for either order number find this booking.
   const refs = [...new Set([...wmsRefs(keep), ...wmsRefs(drop)])];
   if (refs.length) next.wmsref = refs[0];
