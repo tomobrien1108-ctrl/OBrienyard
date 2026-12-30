@@ -137,15 +137,16 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
 function forkliftNames(j: Doc, bay: Doc | undefined, on: OnTablet[], appts: Doc[]): string[] {
   const started = (j.fk as { by?: unknown } | undefined)?.by;
   const ops = bayOps(bay);
+  const only = ops.length === 1 ? ops : [];
   const over = jobDone(j);
   const latest = String(j.forklift || '');
   const by = !over && (ops.includes(latest) || on.some((x) => x.name === latest)) ? latest : String(started || latest);
   const hand = j.fkHand as { from?: unknown } | undefined;
   const owner = !hand && by && by !== 'Forklift' && (started || ops.includes(by)) ? by : '';
-  if (over) return owner ? [owner] : ops;
-  const here = on.filter((x) => ops.includes(x.name) && x.name !== hand?.from);
+  if (over) return owner ? [owner] : only;
+  const here = on.filter((x) => ops.includes(x.name) && x.name !== hand?.from).sort((a, b) => Math.max(b.at, b.jobAt ?? 0) - Math.max(a.at, a.jobAt ?? 0));
   const open = here.filter((x) => x.job === j.id).sort((a, b) => b.jobAt! - a.jobAt!);
-  if (!owner) return open.length ? [open[0].name] : here.length ? [...new Set(here.map((x) => x.name))] : ops;
+  if (!owner) return open.length ? [open[0].name] : here.length ? [here[0].name] : only;
   const own = on.filter((x) => x.name === owner);
   const last = Math.max(
     0,

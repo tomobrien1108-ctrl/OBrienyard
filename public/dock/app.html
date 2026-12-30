@@ -898,16 +898,17 @@ const bOps=d=>!d?[]:Array.isArray(d.ops)?d.ops.filter(n=>typeof n==='string'&&n)
 // Finished jobs keep whoever did them. On today's unfinished jobs it's whoever was on it last: used a yard tablet with the job open, did a step of it,
 // or signed in under the same operator (unless they're busy with another job). So nobody has to sign out or tap Take over first.
 // The job's own record and History don't change.
-// Before a job starts it's whoever is signed in under its operator, or everyone picked there on the Dock timeline if nobody is.
+// Before a job starts it's whoever was active last of those signed in under its operator, or the person picked there on the Dock timeline if only one is.
+// Never more than one name: with nobody active and several picked it's empty, and the column shows "Operator 4".
 // The timeline keeps today's names only, so an earlier booking nobody signed for shows no name rather than today's.
-const fkNames=j=>{const d=dock(j.door),ops=bOps(d),st=j.fk&&j.fk.by,hand=j.fkHand,on=window.obOn||[];
+const fkNames=j=>{const d=dock(j.door),ops=bOps(d),only=ops.length===1?ops:[],st=j.fk&&j.fk.by,hand=j.fkHand,on=window.obOn||[];
  const over=fkDone(j)||(j.steps||{}).signed||['Completed','Cancelled','No-show'].includes(j.status);
  // someone else can carry on from the first step without tapping Take over: then only forklift has their name, not fk.by
  const by=!over&&(ops.includes(j.forklift)||on.some(x=>x.name===j.forklift))?j.forklift:st||j.forklift;
  const owner=!hand&&by&&by!=='Forklift'&&(st||ops.includes(by))?by:''; // the office can start a task too, and that name isn't the driver
- if(over||j.date!==today())return owner?[owner]:j.date&&j.date<today()?[]:ops;
- const here=on.filter(x=>ops.includes(x.name)&&!(hand&&hand.from===x.name)),open=here.filter(x=>x.job===j.id).sort((a,b)=>b.jobAt-a.jobAt);
- if(!owner)return open.length?[open[0].name]:here.length?[...new Set(here.map(x=>x.name))]:ops;
+ if(over||j.date!==today())return owner?[owner]:j.date&&j.date<today()?[]:only;
+ const here=on.filter(x=>ops.includes(x.name)&&!(hand&&hand.from===x.name)).sort((a,b)=>Math.max(b.at,b.jobAt||0)-Math.max(a.at,a.jobAt||0)),open=here.filter(x=>x.job===j.id).sort((a,b)=>b.jobAt-a.jobAt);
+ if(!owner)return open.length?[open[0].name]:here.length?[here[0].name]:only;
  const own=on.filter(x=>x.name===owner),last=Math.max(0,...(j.history||[]).filter(h=>h.by===owner).map(h=>Number(h.t)||0),...own.map(x=>x.job===j.id?x.jobAt:x.at));
  const busy=n=>on.some(x=>x.name===n&&x.job&&x.job!==j.id)||S.appts.some(a=>a.id!==j.id&&a.date===j.date&&a.forklift===n&&!a.fkHand&&!fkDone(a)&&!['Completed','Cancelled','No-show'].includes(a.status));
  if(open.length&&open[0].jobAt>last)return[open[0].name];
