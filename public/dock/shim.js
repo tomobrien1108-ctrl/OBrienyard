@@ -278,8 +278,8 @@
     });
   };
   // Move a driver's check-in from the request they made at the tablet onto a booking. check: only say what would change.
-  window.obMoveIn = DRIVER ? null : function (from, to, check) {
-    return settled(20).then(function () { return api('POST', BASE + '/checkin-move', { from: from, to: to, check: !!check }); }).then(function (j) {
+  window.obMoveIn = DRIVER ? null : function (from, to, check, redo) {
+    return settled(20).then(function () { return api('POST', BASE + '/checkin-move', { from: from, to: to, check: !!check, redo: !!redo }); }).then(function (j) {
       if (j.booking) { applyLocal({ op: 'put', col: 'appts', id: to, data: j.booking }); applyLocal({ op: 'del', col: 'appts', id: from }); writeGen++; emit(); }
       return j;
     });
