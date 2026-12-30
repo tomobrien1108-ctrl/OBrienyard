@@ -895,8 +895,9 @@ const fkOps=()=>(window.obStaff&&window.obStaff.length?[...window.obStaff]:users
 // A bay can have several forklift operators. Stored as ops: [names]; op keeps the first name for anything older that reads it.
 const bOps=d=>!d?[]:Array.isArray(d.ops)?d.ops.filter(n=>typeof n==='string'&&n):d.op?[d.op]:[];
 // Who is on a booking now (the Operator column). lib/tv.ts works it out the same way for the TV: change both together.
-// Finished jobs keep whoever did them. On today's unfinished jobs it's whoever has the job, as long as they're still signed in on a yard tablet.
-// If they aren't, it's whoever signed in last under the same operator, even before they tap Take over. The job's own record and History don't change.
+// Finished jobs keep whoever did them. On today's unfinished jobs it's whoever was on it last: used a yard tablet with the job open, did a step of it,
+// or signed in under the same operator (unless they're busy with another job). So nobody has to sign out or tap Take over first.
+// The job's own record and History don't change.
 // Before a job starts it's whoever is signed in under its operator, or everyone picked there on the Dock timeline if nobody is.
 // The timeline keeps today's names only, so an earlier booking nobody signed for shows no name rather than today's.
 const fkNames=j=>{const d=dock(j.door),ops=bOps(d),st=j.fk&&j.fk.by,hand=j.fkHand,on=window.obOn||[];
@@ -905,11 +906,20 @@ const fkNames=j=>{const d=dock(j.door),ops=bOps(d),st=j.fk&&j.fk.by,hand=j.fkHan
  const by=!over&&(ops.includes(j.forklift)||on.some(x=>x.name===j.forklift))?j.forklift:st||j.forklift;
  const owner=!hand&&by&&by!=='Forklift'&&(st||ops.includes(by))?by:''; // the office can start a task too, and that name isn't the driver
  if(over||j.date!==today())return owner?[owner]:j.date&&j.date<today()?[]:ops;
- const here=on.filter(x=>ops.includes(x.name)&&!(hand&&hand.from===x.name));
- if(!owner)return here.length?[...new Set(here.map(x=>x.name))]:ops;
- if(on.some(x=>x.name===owner))return[owner];
- const last=Math.max(0,...(j.history||[]).filter(h=>h.by===owner).map(h=>Number(h.t)||0));
- const now=here.find(x=>ops.includes(owner)||x.at>last);return[now?now.name:owner]};
+ const here=on.filter(x=>ops.includes(x.name)&&!(hand&&hand.from===x.name)),open=here.filter(x=>x.job===j.id).sort((a,b)=>b.jobAt-a.jobAt);
+ if(!owner)return open.length?[open[0].name]:here.length?[...new Set(here.map(x=>x.name))]:ops;
+ const own=on.filter(x=>x.name===owner),last=Math.max(0,...(j.history||[]).filter(h=>h.by===owner).map(h=>Number(h.t)||0),...own.map(x=>x.job===j.id?x.jobAt:x.at));
+ const busy=n=>on.some(x=>x.name===n&&x.job&&x.job!==j.id)||S.appts.some(a=>a.id!==j.id&&a.date===j.date&&a.forklift===n&&!a.fkHand&&!fkDone(a)&&!['Completed','Cancelled','No-show'].includes(a.status));
+ if(open.length&&open[0].jobAt>last)return[open[0].name];
+ const next=here.find(x=>x.name!==owner&&x.at>last&&!busy(x.name));if(next)return[next.name];
+ return[!own.length&&ops.includes(owner)&&here.length?here[0].name:owner]};
+// Tell the server which job is open on this yard tablet: when it's opened, at most every 20 seconds while it's being used, and when it's left.
+const OJ={id:null,t:0};
+const onJob=()=>{if(!window.obMe||document.documentElement.classList.contains('ob-driver'))return;
+ const id=route()==='forklift'&&S.fk.job&&!fd(S.fk.job).office?S.fk.job:null;
+ if(id===OJ.id&&(!id||Date.now()-OJ.t<20000))return;OJ.id=id;OJ.t=Date.now();
+ fetch('/api/dock/on-job',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}).then(r=>{if(!r.ok&&r.status!==401)OJ.t=0},()=>{OJ.t=0;if(!id)OJ.id=undefined})};
+['click','input','pointerdown'].forEach(k=>document.addEventListener(k,()=>setTimeout(onJob,400),true));
 const onBay=(d,n)=>!!n&&bOps(d).includes(n);
 const setOps=(d,ops)=>({...d,ops,op:ops[0]||''});
 // One compact dropdown per bay: shows the operator (or "Name +1"), and opens to a tick list.
