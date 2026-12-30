@@ -425,6 +425,8 @@ const WALKIN=false;
 const sigInk=()=>document.documentElement.classList.contains('light')?'#0b0f14':'#ffffff';
 // A saved signature redrawn in solid black (older ones were drawn in pale ink).
 const inkBlack=im=>{const c=document.createElement('canvas');c.width=im.width;c.height=im.height;const t=c.getContext('2d');t.drawImage(im,0,0);t.globalCompositeOperation='source-in';t.fillStyle='#000';t.fillRect(0,0,c.width,c.height);return c};
+// The part of a signature that has ink on it: [x, y, width, height], null if it's empty.
+const inkBox=c=>{const W=c.width,H=c.height,D=c.getContext('2d').getImageData(0,0,W,H).data;let a=W,b=H,r=-1,s=-1;for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(D[(y*W+x)*4+3]>40){if(x<a)a=x;if(x>r)r=x;if(y<b)b=y;s=y}return r<0?null:[a,b,r-a+1,s-b+1]};
 const STEPS=b=>[['arrived','Arrived at gate'],['called','Called to bay'],['loading',verb(b)+' started'],['loaded',verb(b)+' complete'],['signed','Paperwork signed, departed']];
 const S={appts:[],docks:[],lists:{carriers:[],suppliers:[]},mode:'loading',date:today(),all:false,fut:false,fs:'',q:'',cf:{},page:0,edit:null,tq:'',dv:{id:null,screen:'find',q:''},fk:{door:'',job:null,stage:''},fd:{},sigs:{},me:''};
 try{const v=JSON.parse(localStorage.getItem('ob-dk'))||{};if(v.dv){S.dv.id=v.dv;S.dv.screen='prog'}if(v.door)S.fk.door=v.door;S.me=v.me||'';S.uid=v.uid||'';if(v.dvl)S.dv.lic=v.dvl;S.fkop=v.fko||''}catch(e){}
@@ -1669,18 +1671,23 @@ const nesNo=v=>(/(?:^|[^A-Z0-9])(A\d{9})(?![A-Z0-9])/.exec(String(v||'').toUpper
 const nesWrong=(j,D)=>{const b=nesNo(j.ref);return D.find(d=>d.nes.ship&&b&&d.nes.ship!==b)};
 const nesForms=D=>['header','chep','note'].filter(k=>D.some(d=>d.nes.pages.some(p=>p.kind===k)));
 const NESNAME={header:'load header',chep:'CHEP docket',note:'consignment note'};
-const nesFill=j=>{const D=nesDocs(j);return!!(D.length&&!nesWrong(j,D)&&nesForms(D).length&&j.fk&&j.fk.sheetAt&&nesDecl(j.decl)&&j.decl.d)};
+const nesFill=j=>{const D=nesDocs(j);return!!(D.length&&!nesWrong(j,D)&&nesForms(D).length)};
+/* What goes in the boxes. Each part prints as soon as it's known. The driver's name comes from Nestle's declaration, or the booking until
+   that's signed. Their signature only ever comes from Nestle's declaration: one given on the standard declaration was for different wording. */
+const nesVals=j=>{const dc=nesDecl(j.decl)&&j.decl.d?j.decl:null,A=dc&&dc.a||{},f=j.fk&&j.fk.sheetAt?j.fk:null,no=dc?declNo(dc).filter(n=>n>7):[],at=dc&&(dc.pre||dc.d.dep)||(j.steps||{}).arrived;
+ return{no,v:{rego:j.rego||A.rego||'',drvName:dc&&(dc.d.name||A.name)||j.driver||'',drvDate:at?dmy(ymd(new Date(at))):'',...(f?{fkName:f.by,start:f.start,end:f.end}:{})},sigs:{...(f&&f.sig?{fkSig:f.sig}:{}),...(dc&&dc.d.sig&&!no.length?{drvSig:dc.d.sig}:{})}}};
+const nesBlank=j=>{const{no,v,sigs}=nesVals(j);return[!v.drvName&&'the driver’s name',!v.rego&&'the truck’s rego',!sigs.drvSig&&(no.length?'the driver’s signature (they answered No to question '+no.join(', ')+')':'the driver’s signature (they sign Nestle’s declaration on the check-in tablet)'),!sigs.fkSig&&'the forklift operator’s part and loading times (from the signed check sheet)'].filter(Boolean)};
 const nesParts=j=>{const dc=j.decl,on=!!(dc&&(dc.at||dc.d));
  return[on&&!nesDecl(dc)?['driver declaration',true,async()=>[await abPage(j)]]/* checked in before the booking was a Nestle load */:['driver CoR sheet',on,async()=>[await corPage(j)]],['shipment paperwork from Nestle',!!nesDocs(j).length,()=>nesPages(j)],['forklift check sheet',!!(j.fk&&j.fk.sheetAt),async()=>[await sheetPage(j)]],
   /* signed on Asahi's checklist before 29/12/2026: that one stays on the booking but isn't Nestle paperwork */['load declaration',!!j.tcd&&!isVci(j.tcd),()=>tcdPages(j)]]};
-function nesPanel(j){if(j.isNew||!isNestle(j))return'';const on=hasPaper(j),D=nesDocs(j),bad=nesWrong(j,D),ship=(D.find(d=>d.nes.ship)||{nes:{}}).nes.ship,ro=srvRole()==='view',F=nesForms(D),no=declNo(j.decl).filter(n=>n>7);let m='';
+function nesPanel(j){if(j.isNew||!isNestle(j))return'';const on=hasPaper(j),D=nesDocs(j),bad=nesWrong(j,D),ship=(D.find(d=>d.nes.ship)||{nes:{}}).nes.ship,ro=srvRole()==='view',F=nesForms(D);let m='';
  if(!D.length)m='<p class="note" style="margin:6px 0 0">It goes on by itself when Nestle’s email reaches the dock bookings mailbox with this PO’s shipment number on it. You can also attach the PDF here.</p>';
  else if(bad)m=`<p class="err" style="margin:6px 0 0">${D.length>1?esc(bad.name):'This paperwork'} is for shipment ${esc(bad.nes.ship)}, but the booking's PO is ${esc(nesNo(j.ref))}. Nothing will be filled in. Replace it with the right PDF, or fix the PO.</p>`;
  else{m=ship&&nesNo(j.ref)?`<p class="note" style="margin:6px 0 0">✓ Shipment ${esc(ship)} matches the PO.</p>`:`<p class="warn" style="margin:6px 0 0">Check this is the right shipment: ${ship?'the paperwork says '+esc(ship)+', and the PO has no shipment number to match':'the app couldn’t read a shipment number on it'}.</p>`;
   const miss=Object.keys(NESNAME).filter(k=>!F.includes(k)).map(k=>NESNAME[k]);
   if(miss.length)m+=`<p class="warn" style="margin:6px 0 0">Couldn't find the ${esc(andList(miss))} in ${D.length>1?'these PDFs':'this PDF'}, so ${miss.length>1?'they need':'it needs'} filling in by hand.</p>`;
   if(D.some(d=>d.nes.pages.some(p=>p.dy===null)))m+='<p class="warn" style="margin:6px 0 0">Couldn’t find the truck and driver lines on the consignment note, so they need filling in by hand.</p>';
-  if(F.length)m+=`<p class="note" style="margin:6px 0 0">${nesFill(j)?`Names, the truck’s rego, times and signatures are filled in on the ${esc(andList(F.map(k=>NESNAME[k])))}${no.length?', except the driver’s signature: they answered No to question '+no.join(', '):''}.`:`The ${esc(andList(F.map(k=>NESNAME[k])))} fill${F.length>1?'':'s'} in once the driver has declared and the forklift check sheet is signed.`}</p>`}
+  if(F.length){const w=nesBlank(j);m+=`<p class="${w.length?'warn':'note'}" style="margin:6px 0 0">${w.length?`Still blank on the ${esc(andList(F.map(k=>NESNAME[k])))}: ${esc(andList(w))}.`:`Names, the truck’s rego, times and signatures are filled in on the ${esc(andList(F.map(k=>NESNAME[k])))}.`}</p>`}}
  return`<div class="panel"><h3 style="margin-bottom:6px">Nestle paperwork</h3>${D.map(d=>`<div class="doc">📄<a href="${esc(d.url)}" target="_blank" rel="noopener">${esc(d.name)}</a>${d.mail?'<small class="note" style="margin-left:auto">from email</small>':''}</div>`).join('')}${m}${nesCheck(j,D,ro)}
  ${assets&&!ro?`${D.length?`<label class="drop" style="margin-top:10px">+ Add another PDF<input type="file" id="nesadd" accept="application/pdf,.pdf" onchange="nesAttach(this.files[0],'${esc(j.id)}',true)" hidden></label>`:''}<label class="drop" style="margin-top:10px">${D.length?'Replace the paperwork':'+ Attach Nestle paperwork (PDF)'}<input type="file" id="nesf" accept="application/pdf,.pdf" onchange="nesAttach(this.files[0],'${esc(j.id)}')" hidden></label>`:''}<p class="warn" id="nesmsg" role="status" style="margin:6px 0 0"></p>
  <button type="button" class="btn ${on?'o':''} sm" data-a="asdl" style="margin-top:8px${on?'':';opacity:.5'}" ${on?'':'disabled'}>Download Nestle paperwork (PDF)</button><p class="note" style="margin:6px 0 0">${esc(paperNote(j))}</p><p class="warn" id="asmsg" role="status" style="margin:6px 0 0"></p></div>`}
@@ -1745,24 +1752,22 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
 let PDFL=null;const pdfLib=()=>PDFL||(PDFL=new Promise((ok,no)=>{const e=document.createElement('script');e.src='/dock/pdf-lib.min.js';e.onload=()=>ok(window.PDFLib);e.onerror=()=>{PDFL=null;no(new Error('part of the page did not load. Check the signal and try again'))};document.head.appendChild(e)}));
 // Boxes on the sample, in points from the top left with the page the right way up: [left, top, right, bottom].
 // The checker (someone in the office) signs on the booking: j.nesck={name,sig,t}. Only ever drawn by the person signing.
-const NESBOX={header:{ckName:[126,342,300,360],ckSig:[375,341,562,361],fkName:[126,373,300,391],fkSig:[375,372,562,392],drvName:[126,405,300,422],drvSig:[375,404,562,423],start:[144,425,299,447],end:[388,425,562,447]},
- chep:{rego:[415,431,545,447],drvName:[152,460,283,477],drvSig:[152,480,283,505]},note:{rego:[127,176,205,187],drvSig:[127,199,204,218]}};
+const NESBOX={header:{ckName:[126,342,300,360],ckSig:[380,341.5,558,357.5],fkName:[126,373,300,391],fkSig:[380,373,558,389],drvName:[126,405,300,422],drvSig:[380,404.5,558,420.5],start:[144,425,299,447],end:[388,425,562,447]},
+ chep:{rego:[415,431,545,447],drvName:[152,460,283,477],drvSig:[154,484,283,502]},note:{rego:[127,176,205,187],drvName:[127,188,205,199],drvDate:[164,204,205,214]}};
 async function nesPages(j){const out=[];for(const d of nesDocs(j))out.push(...await nesPage1(j,d));return out}
 async function nesPage1(j,d){const L=await pdfLib();let pdf;
  try{const r=await fetch(d.url,{credentials:'same-origin'});if(!r.ok)throw 0;pdf=await L.PDFDocument.load(await r.arrayBuffer())}catch(e){throw new Error(`the Nestle paperwork on booking ${j.no} did not open`)}
- let P=d.nes.pages;/* read before the app looked for where the note's truck and driver lines are: read it again */
- if(nesFill(j)&&P.some(p=>p.kind==='note'&&p.dy===undefined)){const r=await fetch(d.url+'/nestle',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw new Error(`the Nestle paperwork on booking ${j.no} did not open`);P=(await r.json()).pages}
+ let P=d.nes.pages;/* read before the app looked for where the note's lines and the header's Sign boxes are: read it again */
+ if(nesFill(j)&&P.some(p=>p.kind==='note'&&p.dy===undefined||p.kind==='header'&&p.sy===undefined)){const r=await fetch(d.url+'/nestle',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw new Error(`the Nestle paperwork on booking ${j.no} did not open`);P=(await r.json()).pages}
  const cor=P.findIndex(p=>p.kind==='cor');
- const ck=j.nesck&&j.nesck.sig&&!nesWrong(j,nesDocs(j))?j.nesck:null;
- if(nesFill(j)||ck){const v={},sigs={};if(ck){v.ckName=ck.name;sigs.ckSig=[ck.sig]}
-  if(nesFill(j)){const f=j.fk,dc=j.decl,A=dc.a||{};Object.assign(v,{rego:j.rego||A.rego,drvName:dc.d.name||A.name,fkName:f.by,start:f.start,end:f.end});sigs.fkSig=[f.sig];if(!declNo(dc).some(n=>n>7))sigs.drvSig=[dc.d.sig,dmy(ymd(new Date(dc.pre||dc.d.dep)))]}
-  const pages=pdf.getPages();for(let i=0;i<pages.length&&i<P.length;i++){const B=NESBOX[P[i].kind];if(!B||P[i].dy===null)continue;/* the lines weren't found: better blank than over Nestle's own print */const m=P[i].map&&[...P[i].map];if(m)m[3]+=P[i].dy||0;for(const k of Object.keys(B)){const c=sigs[k]?await nesInk(B[k],null,P[i].kind==='note'?sigs[k]:sigs[k].slice(0,1)/* only the consignment note gets the date */):v[k]?await nesInk(B[k],v[k]):null;if(c)await nesStamp(pdf,pages[i],m,B[k],c)}}}
+ if(nesFill(j)){const{v,sigs}=nesVals(j),ck=j.nesck;if(ck&&ck.sig){v.ckName=ck.name;sigs.ckSig=ck.sig}
+  const pages=pdf.getPages();for(let i=0;i<pages.length&&i<P.length;i++){const B=NESBOX[P[i].kind];if(!B||P[i].dy===null)continue;/* the lines weren't found: better blank than over Nestle's own print */const m=P[i].map&&[...P[i].map];if(m)m[3]+=P[i].dy||0;for(const k of Object.keys(B)){const c=sigs[k]?await nesInk(B[k],null,sigs[k]):v[k]?await nesInk(B[k],v[k]):null;if(c){const mk=m&&[...m];if(mk&&sigs[k])mk[3]+=P[i].sy||0;await nesStamp(pdf,pages[i],mk,B[k],c)}}}}
  /* our own filled-in CoR sheet takes the place of a blank one in Nestle's PDF, and the empty back of it */
  const keep=pdf.getPageIndices().filter(i=>!(cor>=0&&nesDecl(j.decl)&&(i===cor||i===cor+1&&P[i]&&P[i].blank)));
  return keep.length?[{pdf,keep}]:[]}
-// One box's words, or a signature (with the date beside it if given), drawn see-through at 5 times size.
+// One box's words, or a signature, drawn see-through at 5 times size.
 async function nesInk(b,txt,sg){const K=5,w=(b[2]-b[0])*K,h=(b[3]-b[1])*K,c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.textBaseline='middle';x.fillStyle='#000';const font=s=>x.font=`${s}px Arial, "Liberation Sans", Helvetica, sans-serif`;
- if(sg){const im=await ldImg(sg[0]);if(!im)return null;font(8*K);const tw=sg[1]?x.measureText(sg[1]).width:0,g=inkBlack(im),k=Math.min((w-(tw?tw+2*K:0))/g.width,h/g.height);x.drawImage(g,0,(h-g.height*k)/2,g.width*k,g.height*k);if(tw)x.fillText(sg[1],w-tw,h/2);return c}
+ if(sg){const im=await ldImg(sg);if(!im)return null;const g=inkBlack(im),q=inkBox(g);if(!q)return null;/* only the ink, not the empty pad around it, as big as fits and in the middle */const k=Math.min(w/q[2],h/q[3]);x.drawImage(g,...q,(w-q[2]*k)/2,(h-q[3]*k)/2,q[2]*k,q[3]*k);return c}
  let s=Math.min(10*K,h*.8);font(s);while(x.measureText(txt).width>w-2*K&&s>8)font(--s);x.fillText(txt,K,h/2);return c}
 // Puts it on the page. Pages can be stored sideways with a turn (the consignment note is), so work out the corner and turn to match.
 async function nesStamp(pdf,page,m,b,c){const X0=b[0]*m[0]+m[1],X1=b[2]*m[0]+m[1],Y0=b[1]*m[2]+m[3],Y1=b[3]*m[2]+m[3],im=await pdf.embedPng(c.toDataURL('image/png')),q=page.getCropBox(),a=((page.getRotation().angle%360)+360)%360;
