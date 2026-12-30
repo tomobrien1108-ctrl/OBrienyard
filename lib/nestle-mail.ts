@@ -14,12 +14,15 @@ import type { Store } from './store';
 export type PdfMail = { key: string; subject: string; from: string; t: string; pdfs: { name: string; bytes: Uint8Array }[] };
 // name: '' of url means the PDF was too big to keep.
 export type Waiting = { k: string; name: string; url: string; subject: string; from: string; t: string; why: string; nos: string[]; nes?: NestleRead; sure?: boolean; suggest?: string };
-type State = { seenUpTo?: string; done?: string[]; waiting?: Waiting[]; gone?: string[] };
+type State = { seenUpTo?: string; done?: string[]; waiting?: Waiting[]; gone?: string[]; failed?: Record<string, number>; v?: number };
 export type NestleOut = { k: string; t: string; subject: string; result: string; booking?: number };
 
 const KEY = 'dock_nestle_mail';
 const WHO = 'Nestle email';
 const FIRST_DAYS = 7; // the first time, look this far back for paperwork that has already arrived
+const RULES = 2; // goes up when emails that were passed over should be looked at again
+const AGAIN_DAYS = 3; // how far back for that
+const TRIES = 5; // for an email that went wrong
 const KEEP_DAYS = 21; // waiting paperwork nobody placed drops off after this
 const BUDGET_MS = 25e3; // the rest waits for the next check, so booking emails are never held up
 
@@ -109,9 +112,11 @@ async function takeMail(store: Store, m: PdfMail): Promise<NestleOut[]> {
     const nes = big ? null : await readNestle(f.bytes).catch(() => null);
     const inName = shipmentNos([name]);
     const inPdf = nes?.nos ?? [];
+    // A plain picture of the page, with no words the app can read: it could be anything, so the office looks at it.
+    const picture = !!nes?.pages.length && nes.pages.every((p) => p.blank);
     const isForm = !!nes && kindsOf(nes).length > 0;
     // Nestle's own forms, or something else that points to a Nestle shipment. Any other PDF isn't ours to touch.
-    if (!isForm && !nes?.ship && !inName.length && !(nestle || fromSubject.length)) continue;
+    if (!isForm && !picture && !nes?.ship && !inName.length && !(nestle || fromSubject.length)) continue;
     // The number printed on it, else the one in the file name, else the only one in the subject.
     const typed = inName.length ? inName : fromSubject;
     const no = nes?.ship || (typed.length === 1 ? typed[0] : '');
@@ -119,6 +124,7 @@ async function takeMail(store: Store, m: PdfMail): Promise<NestleOut[]> {
     const { appts } = await dockStore().all();
     if (big) w.why = `It's too big for the app (${(f.bytes.length / 1048576).toFixed(1)} MB, the most is 8). Open it from the mailbox.`;
     else if (!nes) w.why = 'The PDF could not be opened. It may be damaged or password protected.';
+    else if (picture) w.why = "It's a scan with no text the app can read, so it can't tell which load it's for. If you attach it, it won't be filled in.";
     else if (!isForm) w.why = "It doesn't look like Nestle's usual forms.";
     else if (!no) w.why = w.nos.length > 1 ? `It has more than one shipment number: ${w.nos.join(', ')}.` : w.nos.length ? `The shipment number wasn't clear. It might be ${w.nos[0]}.` : "The app couldn't read a shipment number on it.";
     else if (nes.ship && inName.length && !inName.includes(nes.ship)) w.why = `The PDF says ${nes.ship}, but its file name says ${inName.join(', ')}.`;
@@ -177,22 +183,33 @@ const finish = (store: Store, k: string) => change(store, (s) => ({ ...s, waitin
 // Called on every mailbox check (lib/dock-mail.ts). `read` is only swapped in tests.
 export type PdfReader = (mailbox: string, since: string, want: (key: string) => boolean, each: (m: PdfMail) => Promise<boolean>) => Promise<{ upTo: string }>;
 export async function checkNestle(store: Store, mailbox: string, read: PdfReader = isGmail(mailbox) ? gmailPdfs : graphPdfs): Promise<NestleOut[]> {
-  const st = (await store.getSetting<State>(KEY)) ?? {};
+  let st = (await store.getSetting<State>(KEY)) ?? {};
+  if (st.seenUpTo && st.v !== RULES) await rereadNestle(store, new Date(Date.now() - AGAIN_DAYS * 864e5).toISOString());
+  if (st.v !== RULES) await change(store, (s) => ({ ...s, v: RULES }));
+  st = (await store.getSetting<State>(KEY)) ?? {};
   const since = st.seenUpTo ?? new Date(Date.now() - FIRST_DAYS * 864e5).toISOString();
   const done = new Set(st.done ?? []);
   const stop = Date.now() + BUDGET_MS;
   const out = await retry(store);
+  let from = ''; // the first email to try again: the next check starts there
   const { upTo } = await read(mailbox, since, (key) => !done.has(key), async (m) => {
     try {
       out.push(...(await takeMail(store, m)));
     } catch (e) {
       console.error('[nestle email]', e);
-      out.push({ k: m.key, t: m.t, subject: m.subject.slice(0, 120), result: 'failed: the Nestle paperwork could not be saved. "Re-read last 3 days" tries it again.' });
+      const n = (((await store.getSetting<State>(KEY)) ?? {}).failed?.[m.key] ?? 0) + 1;
+      if (n < TRIES) {
+        from ||= m.t;
+        await change(store, (s) => ({ ...s, failed: { ...s.failed, [m.key]: n } }));
+        return Date.now() < stop;
+      }
+      out.push({ k: m.key, t: m.t, subject: m.subject.slice(0, 120), result: 'failed: the PDF on it could not be saved. "Re-read last 3 days" tries it again.' });
     }
-    await change(store, (s) => ({ ...s, done: [...(s.done ?? []), m.key].slice(-300) }));
+    await change(store, (s) => ({ ...s, done: [...(s.done ?? []), m.key].slice(-300), failed: Object.fromEntries(Object.entries(s.failed ?? {}).filter(([k]) => k !== m.key)) }));
     return Date.now() < stop;
   });
-  if (upTo > since || !st.seenUpTo) await change(store, (s) => ({ ...s, seenUpTo: upTo > since ? upTo : since }));
+  const next = from && from < upTo ? from : upTo;
+  if (next > since || !st.seenUpTo) await change(store, (s) => ({ ...s, seenUpTo: next > since ? next : since }));
   return out;
 }
 
