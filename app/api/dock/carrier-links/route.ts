@@ -40,8 +40,9 @@ export async function POST(req: Request) {
 // ?id= turns one link off. Bookings already made with it stay.
 export async function DELETE(req: Request) {
   try {
-    if (!(await superUser())) return denied();
-    return answer(await removeCarrierLink(new URL(req.url).searchParams.get('id') ?? ''));
+    const p = await superUser();
+    if (!p) return denied();
+    return answer(await removeCarrierLink(new URL(req.url).searchParams.get('id') ?? '', p.name));
   } catch (e) {
     return serverError('booking links', e);
   }

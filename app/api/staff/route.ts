@@ -123,7 +123,7 @@ export async function POST(req: Request) {
     if (renamed) {
       await store.renameStaff(target.id, name);
       try {
-        await renameInDock(oldName, name);
+        await renameInDock(oldName, name, session!.name);
         await renameOnTablets(oldName, name).catch(() => {});
       } catch (e) {
         // Put the old name back, so pressing Save again does the whole change.

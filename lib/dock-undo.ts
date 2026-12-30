@@ -2,21 +2,13 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { markAlloc } from './dock-alert';
 import { dockStore, nextBookingNo, opNumbers, type Doc } from './dock';
+import { FIELDS, norm, obj, read, same, show, showTimes } from './dock-fields';
 
 // Undo for dock bookings. Each time the office saves a booking, what the save changed is kept (field by field) beside
 // the booking, in dock_docs under col 'undo'. Undoing puts back only those fields, and only while they are still as that
 // save left them, so nothing done since by someone else, a driver or a forklift tablet is ever wiped.
 // A deleted booking is kept whole under col 'deleted' for a day, so a delete can be undone too.
 
-// The office's own fields. Signed sheets, photos, documents and pallet counts aren't here, so undo can't touch them.
-// An empty label means it goes back along with the others but isn't worth listing.
-const FIELDS: Record<string, string> = {
-  status: 'Status', door: 'Operator', dk: 'Bay / dock', date: 'Date', start: 'Time', duration: 'Time needed', task: 'Task', title: 'What needs doing',
-  carrier: 'Carrier', supplier: 'Supplier / customer', dest: 'Destination', dispatch: 'Dispatch date', ref: 'PO / reference', jobref: 'Transport job reference',
-  pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', container: 'Container number', seal: 'Seal number', line: 'Shipping line', ttype: 'Truck type',
-  driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
-  forklift: '', 'fk.chep': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '', xd: '',
-};
 // Saved alongside an office change without making it anything else.
 const BESIDE = new Set(['id', 'history', 'docs', 'alloc', 'ack']);
 const KEEP_STEPS = 20;
@@ -27,17 +19,6 @@ type Step = { k: string; t: number; sub: string; by: string; set: Record<string,
 type Hist = { t?: number; what?: string; by?: string };
 export type UndoView = { k: string; t: number; by: string; changes: { label: string; now: string; was: string }[]; slot: { door: string; date: string; start: string; duration: number } | null; approved: boolean };
 
-const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
-const read = (a: Doc, f: string) => (f.startsWith('fk.') ? obj(a.fk)[f.slice(3)] : a[f]);
-// Blank, missing and "no" all count as the same, the database may reorder keys, and forms turn numbers into text.
-function norm(v: unknown): string {
-  if (v === undefined || v === null || v === '' || v === false) return '';
-  if (Array.isArray(v)) return v.length ? `[${v.map(norm).join(',')}]` : '';
-  if (typeof v !== 'object') return String(v);
-  const parts = Object.entries(v as object).map(([k, x]) => [k, norm(x)]).filter(([, x]) => x !== '').sort(([a], [b]) => (a < b ? -1 : 1));
-  return parts.length ? JSON.stringify(parts) : '';
-}
-const same = (a: unknown, b: unknown) => norm(a) === norm(b);
 const fkRest = (a: Doc) => { const { chep: _c, end: _e, ...rest } = obj(a.fk); return rest; };
 // How far the truck has got, and whether a sheet or the paperwork is signed.
 const jobAt = (a: Doc) => norm({ steps: a.steps, start: obj(a.fk).start });
@@ -86,23 +67,6 @@ export async function rememberMove(old: Doc, next: Doc, who: { sub: string; name
   const store = dockStore();
   await store.put('undo', next.id, { id: next.id, steps: [...stepsOf(await store.get('undo', next.id)), step].slice(-KEEP_STEPS) });
 }
-
-const dmy = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v).split('-').reverse().join('/') : String(v));
-function show(f: string, v: unknown, ops: Map<string, number>): string {
-  if (norm(v) === '') return f === 'door' || f === 'dk' ? 'Not set' : 'blank';
-  if (f === 'door') return ops.has(String(v)) ? `Operator ${ops.get(String(v))}` : 'an operator no longer in use';
-  if (f === 'dk' && /^[A-Z]\d+$/i.test(String(v))) return `Bay ${v}`;
-  if (f === 'date' || f === 'dispatch') return dmy(v);
-  if (f === 'duration') return `${v} mins`;
-  if (f === 'weight') return `${v} kg`;
-  if (f === 'status' && v === 'At Door') return 'With operator';
-  if (f === 'status' && v === 'On Dock') return 'On dock';
-  const s = String(v).replace(/\s+/g, ' ');
-  return s.length > 80 ? s.slice(0, 77) + '...' : s;
-}
-const TIMES: Record<string, string> = { arrived: 'arrived', called: 'called', loading: 'started', loaded: 'finished', signed: 'signed' };
-const showTimes = (v: unknown) =>
-  Object.keys(TIMES).filter((k) => obj(v)[k]).map((k) => `${TIMES[k]} ${new Date(Number(obj(v)[k])).toLocaleTimeString('en-AU', { timeZone: 'Australia/Sydney', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`).join(', ') || 'none';
 
 async function view(step: Step, cur: Doc): Promise<UndoView> {
   const ops = opNumbers((await dockStore().window('9999-12-31', '9999-12-31')).docks);

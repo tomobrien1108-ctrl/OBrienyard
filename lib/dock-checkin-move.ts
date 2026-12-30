@@ -83,7 +83,7 @@ export async function moveCheckin(fromId: string, toId: string, who: { sub: stri
   // In this order, so if anything fails the check-in is never lost: at worst it's on both.
   await keepDeleted(req, who.name, toId);
   await store.put('appts', toId, next);
-  await store.del('appts', fromId);
+  await store.del('appts', fromId, who.name);
   await rememberMove(to, next, who, req).catch((e) => console.error('[dock undo]', e));
   return { booking: next, adds, differs, redo: canRedo, no: req.no };
 }

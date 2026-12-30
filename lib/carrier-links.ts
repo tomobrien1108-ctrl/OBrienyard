@@ -1,5 +1,6 @@
 import 'server-only';
 import crypto from 'node:crypto';
+import { logAdmin } from './dock-log';
 import { getStore } from './store';
 import type { Doc } from './dock';
 import { mapsLink, siteAddress } from './site';
@@ -21,12 +22,16 @@ export async function addCarrierLink(carrier: string, by: string) {
   if (list.some((l) => l.carrier.toLowerCase() === carrier.toLowerCase())) return list;
   const next = [...list, { id: crypto.randomUUID(), token: crypto.randomBytes(16).toString('base64url'), carrier, by, at: new Date().toISOString() }];
   await getStore().setSetting(KEY, next);
+  await logAdmin(by, `Booking link made for ${carrier || 'any carrier'}`);
   return next;
 }
 
-export async function removeCarrierLink(id: string) {
-  const next = (await carrierLinks()).filter((l) => l.id !== id);
+export async function removeCarrierLink(id: string, by: string) {
+  const list = await carrierLinks();
+  const gone = list.find((l) => l.id === id);
+  const next = list.filter((l) => l.id !== id);
   await getStore().setSetting(KEY, next);
+  if (gone) await logAdmin(by, `Booking link for ${gone.carrier || 'any carrier'} turned off`);
   return next;
 }
 
