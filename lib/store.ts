@@ -36,6 +36,9 @@ export interface Store {
   // Wrong sign-in codes have their own count (a right password doesn't reset it): 5 wrong locks sign in for 5 minutes.
   noteFail(id: string): Promise<'locked' | 'wrong'>;
   codeOk(id: string): Promise<void>;
+  // The sign-in code last texted to someone (hashed), when it runs out and when it was sent.
+  getSmsCode(id: string): Promise<{ hash: string | null; expires: number; sent: number }>;
+  setSmsCode(id: string, c: { hash: string; expires: number; sent: number } | null): Promise<void>;
   getState(): Promise<BoardState>;
   apply(op: Op, staffName: string): Promise<OpResult>;
   // Containers gated out on the board (id + ETA of that trip), so the sheet doesn't add them back.
@@ -90,14 +93,14 @@ class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
 
   async listStaff() {
-    const { data, error } = await this.db.from('staff').select('id,name,packer_id,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret').eq('active', true).order('name');
+    const { data, error } = await this.db.from('staff').select('id,name,packer_id,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret,mobile').eq('active', true).order('name');
     if (error) throw error;
     return (data ?? []).map(noHash);
   }
 
   async getStaff(id: string) {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-    const { data, error } = await this.db.from('staff').select('id,name,packer_id,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret').eq('id', id).eq('active', true).maybeSingle();
+    const { data, error } = await this.db.from('staff').select('id,name,packer_id,can_move,is_admin,email,dock_role,yard_access,portal_access,password_hash,totp_secret,mobile').eq('id', id).eq('active', true).maybeSingle();
     if (error) throw error;
     return data ? noHash(data) : null;
   }
@@ -117,6 +120,7 @@ class SupabaseStore implements Store {
     }
     if (login?.password) row.password_hash = await bcrypt.hash(login.password, 10);
     if (login && 'packerId' in login) row.packer_id = login.packerId || null;
+    if (login && 'mobile' in login) row.mobile = login.mobile || null;
     if (login?.dockRole) row.dock_role = login.dockRole;
     if (login?.yardAccess !== undefined) row.yard_access = login.yardAccess;
     if (login?.portalAccess !== undefined) row.portal_access = login.portalAccess;
@@ -175,6 +179,18 @@ class SupabaseStore implements Store {
     await this.db.from('staff').update({ totp_fails: 0 }).eq('id', id);
   }
 
+  async getSmsCode(id: string) {
+    const { data, error } = await this.db.from('staff').select('sms_code_hash,sms_code_expires,sms_code_sent').eq('id', id).maybeSingle();
+    if (error) throw error;
+    return { hash: data?.sms_code_hash ?? null, expires: data?.sms_code_expires ? Date.parse(data.sms_code_expires) : 0, sent: data?.sms_code_sent ? Date.parse(data.sms_code_sent) : 0 };
+  }
+
+  async setSmsCode(id: string, c: { hash: string; expires: number; sent: number } | null) {
+    const row = c ? { sms_code_hash: c.hash, sms_code_expires: new Date(c.expires).toISOString(), sms_code_sent: new Date(c.sent).toISOString() } : { sms_code_hash: null, sms_code_expires: null };
+    const { error } = await this.db.from('staff').update(row).eq('id', id);
+    if (error) throw error;
+  }
+
   async checkPassword(email: string, password: string) {
     const { data: s, error } = await this.db.from('staff').select('*').ilike('email', email).eq('active', true).maybeSingle();
     if (error) throw error;
@@ -190,7 +206,7 @@ class SupabaseStore implements Store {
       return { ok: false as const, error: fails >= MAX_FAILS ? ('locked' as const) : ('wrong' as const) };
     }
     if (s.failed_attempts || s.locked_until) await this.db.from('staff').update({ failed_attempts: 0, locked_until: null }).eq('id', s.id);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, mobile: s.mobile ?? null, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
   }
 
   async checkPin(staffId: string, pin: string) {
@@ -314,7 +330,7 @@ class MemoryStore implements Store {
   }
 
   async listStaff() {
-    return demoStaff.filter((s) => s.active !== false).map(({ id, name, packer_id, can_move, is_admin, email, password, dock_role, yard_access, portal_access }) => ({ id, name, packer_id: packer_id ?? null, can_move, is_admin, email: email ?? null, has_password: !!(email && password), has_totp: !!this.totp.get(id)?.secret, dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
+    return demoStaff.filter((s) => s.active !== false).map(({ id, name, packer_id, can_move, is_admin, email, password, mobile, dock_role, yard_access, portal_access }) => ({ id, name, packer_id: packer_id ?? null, mobile: mobile ?? null, can_move, is_admin, email: email ?? null, has_password: !!(email && password), has_totp: !!this.totp.get(id)?.secret, dock_role: dock_role ?? null, yard_access: yard_access ?? null, portal_access: portal_access ?? null }));
   }
 
   async getStaff(id: string) {
@@ -333,6 +349,7 @@ class MemoryStore implements Store {
     }
     if (login?.password) s.password = login.password;
     if (login && 'packerId' in login) s.packer_id = login.packerId || null;
+    if (login && 'mobile' in login) s.mobile = login.mobile || null;
     if (login?.dockRole) s.dock_role = login.dockRole;
     if (login?.yardAccess !== undefined) s.yard_access = login.yardAccess;
     if (login?.portalAccess !== undefined) s.portal_access = login.portalAccess;
@@ -360,6 +377,14 @@ class MemoryStore implements Store {
   async codeOk(id: string) {
     this.codeFails.delete(id);
   }
+  private sms = new Map<string, { hash: string | null; expires: number; sent: number }>();
+  async getSmsCode(id: string) {
+    return this.sms.get(id) ?? { hash: null, expires: 0, sent: 0 };
+  }
+  async setSmsCode(id: string, c: { hash: string; expires: number; sent: number } | null) {
+    if (c) this.sms.set(id, c);
+    else this.sms.set(id, { hash: null, expires: 0, sent: this.sms.get(id)?.sent ?? 0 });
+  }
 
   async hasEmailLogins() {
     return demoStaff.some((s) => s.active !== false && s.is_admin && s.email && s.password);
@@ -380,7 +405,7 @@ class MemoryStore implements Store {
       return { ok: false as const, error: f.until > Date.now() ? ('locked' as const) : ('wrong' as const) };
     }
     this.fails.delete(s.id);
-    return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
+    return { ok: true as const, staff: { id: s.id, name: s.name, mobile: s.mobile ?? null, can_move: s.can_move, is_admin: s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
   }
 
   async renameStaff(id: string, name: string) {

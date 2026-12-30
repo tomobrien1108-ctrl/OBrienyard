@@ -49,6 +49,9 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
   const [needCode, setNeedCode] = useState(false);
   const [setup, setSetup] = useState<{ qr: string; key: string } | null>(null);
   const [code, setCode] = useState('');
+  // Texted codes: the masked mobile the code went to (demo mode also shows the code itself).
+  const [sms, setSms] = useState('');
+  const [demoCode, setDemoCode] = useState('');
   const [emailAny, setEmailAny] = useState(false);
   // The server offered the names screen here, so the email form can go back to it.
   const [pinBack, setPinBack] = useState(false);
@@ -72,18 +75,20 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
     // (a server error comes back as JSON with an error message, shown above the names)
   }, []);
 
-  async function submitEmail() {
+  async function submitEmail(resend = false) {
     if (busy) return;
     if (!email.trim() || !password) return setErr('Enter your email and password.');
-    if (needCode && !/^\d{6}$/.test(code.replace(/\s/g, ''))) return setErr('Enter the 6-digit code from your authenticator app.');
+    if (needCode && !resend && !/^\d{6}$/.test(code.replace(/\s/g, ''))) return setErr(sms ? 'Enter the 6-digit code from the text message.' : 'Enter the 6-digit code from your authenticator app.');
     setBusy(true);
     setErr('');
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, code: needCode ? code.replace(/\s/g, '') : undefined }) });
+      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, code: needCode && !resend ? code.replace(/\s/g, '') : undefined, resend: resend || undefined }) });
       const d = await r.json().catch(() => ({ error: `Server problem (code ${r.status}). Try again in a minute.` }));
       if (d.needCode) {
         setNeedCode(true);
         if (d.setup) setSetup(d.setup);
+        setSms(d.sms || '');
+        if (d.demoCode) setDemoCode(d.demoCode);
         setCode('');
         if (d.error) setErr(d.error);
       } else if (!r.ok) {
@@ -258,7 +263,9 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
               </>
             ) : (
               <>
-                {setup ? (
+                {sms ? (
+                  <p className="lp">We&apos;ve texted a 6-digit code to {sms}. Type it here.{demoCode && <> (Demo mode: the code is <b>{demoCode}</b>.)</>}</p>
+                ) : setup ? (
                   <div className="wl-setup">
                     <p className="lp">Set up your sign-in code. Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator or similar), add an account and scan this:</p>
                     <img src={setup.qr} alt="QR code for your authenticator app" width={220} height={220} />
@@ -274,8 +281,13 @@ export default function Login({ onIn, logo }: { onIn: (d?: { dockRole?: string; 
             <button className="wl-btn" type="submit" disabled={busy}>{busy ? 'Signing in…' : needCode ? 'Confirm' : 'Sign in'}</button>
             {err && <p className="err" role="alert">{err}</p>}
             {needCode && (
-              <button type="button" className="linkbtn" onClick={() => { setNeedCode(false); setSetup(null); setCode(''); setPassword(''); setErr(''); }}>
+              <button type="button" className="linkbtn" onClick={() => { setNeedCode(false); setSetup(null); setSms(''); setDemoCode(''); setCode(''); setPassword(''); setErr(''); }}>
                 Start again
+              </button>
+            )}
+            {needCode && sms && (
+              <button type="button" className="linkbtn" onClick={() => { setCode(''); submitEmail(true); }} disabled={busy}>
+                Text me a new code
               </button>
             )}
             {(forkliftOnly || pinBack) && !needCode && (
