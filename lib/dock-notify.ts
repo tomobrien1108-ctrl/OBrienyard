@@ -61,6 +61,8 @@ const HOLDS: Record<Exclude<NotifyEvent, 'changed'>, (a: Doc) => boolean> = {
 };
 // These also go out when a booking is changed to fit the rule later, e.g. the carrier is filled in after it was booked.
 const LATE_MATCH: NotifyEvent[] = ['requested', 'booked', 'confirmed', 'picked'];
+// A job started by mistake can be reset (lib/dock-reset.ts). These are then emailed again when they really happen.
+const WORK_EVENTS: NotifyEvent[] = ['arrived', 'started', 'finished'];
 
 export function eventsFor(r: NotifyRule, prev: Doc | null, next: Doc): { event: NotifyEvent; key: string }[] {
   if (!r.on || !ruleMatches(r, next)) return [];
@@ -75,9 +77,11 @@ export function eventsFor(r: NotifyRule, prev: Doc | null, next: Doc): { event: 
     const was = !!prev && HOLDS[event](prev);
     // Going straight from Booked to Arrived isn't a confirmation.
     if (!HOLDS[event](next) || (event === 'confirmed' && next.status !== 'Confirmed')) continue;
+    // Undoing a reset puts the work back as it was: nothing new has happened.
+    if (WORK_EVENTS.includes(event) && prev?.resetAt && prev.resetAt !== next.resetAt) continue;
     // Turning down a request isn't cancelling a booking.
     if (event === 'cancelled' && (!prev || prev.status === 'Requested')) continue;
-    if (!was || (!fitted && LATE_MATCH.includes(event) && !finished(next))) out.push({ event, key: event });
+    if (!was || (!fitted && LATE_MATCH.includes(event) && !finished(next))) out.push({ event, key: WORK_EVENTS.includes(event) && next.resetAt ? `${event}|${next.resetAt}` : event });
   }
   return out;
 }
@@ -215,19 +219,20 @@ function details(a: Doc, operator: string, notes: boolean): [string, string][] {
     ['Time', v(a.start) || 'Not set yet'],
     ['Dispatch date', a.task === 'Load' ? longDate(a.dispatch) : ''],
     ['Operator', operator || 'Not set yet'],
-    ['Dock', v(a.dk)],
+    ['Bay / dock', v(a.dk)],
     ['Pallets', counted ? `${v(f.counted)} counted${v(a.pallets) ? ` of ${v(a.pallets)} booked` : ''}` : [v(a.pallets), v(a.pallets) && v(a.ptype)].filter(Boolean).join(' ')],
     ['Weight', Number(a.weight) ? `${Number(a.weight).toLocaleString('en-AU')} kg` : ''],
     ['CHEP docket', v(a.chep) || v(f.chep)],
     ['Truck', [v(a.rego), v(a.ttype)].filter(Boolean).join(', ')],
     ['Trailer', [v(a.trailer), v(a.trailer2)].filter(Boolean).join(', ')],
     ['Container', a.task === 'Container unload' ? v(a.container) : ''],
+    ['Shipping line', a.task === 'Container unload' ? v(a.line) : ''],
     ['Driver', v(a.driver)],
     ['Arrived', clock(s.arrived)],
     ['Started', v(f.start) || clock(s.loading)],
     ['Finished', v(f.end) || clock(s.loaded)],
     ['Seal', v(f.seal) || (a.task === 'Container unload' ? v(a.seal) : '')],
-    ['Status', v(a.status) === 'At Door' ? 'With operator' : v(a.status)],
+    ['Status', v(a.status) === 'At Door' ? 'With operator' : v(a.status) === 'On Dock' ? 'On dock' : v(a.status)],
     ['Notes', notes ? v(a.notes) : ''],
   ];
   return rows.filter(([, x]) => x);
@@ -305,6 +310,7 @@ export async function sendDue(force = false) {
         if (Date.now() - Date.parse(r.created_at) > GIVE_UP_MS) await skip([r.id], 'Too old to send (more than a day).');
         else if (!a) await skip([r.id], 'The booking was deleted before this was sent.');
         else if (event !== 'cancelled' && OFF.includes(String(a.status))) await skip([r.id], 'The booking was cancelled before this was sent.');
+        else if (WORK_EVENTS.includes(event) && !HOLDS[event as 'arrived'](a)) await skip([r.id], 'The job was reset before this was sent.');
         else if (!ruleMatches(rule, a)) await skip([r.id], 'The booking was changed and no longer fits the rule.');
         else {
           send.push(r);

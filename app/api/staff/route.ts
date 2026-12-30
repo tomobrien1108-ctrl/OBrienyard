@@ -2,7 +2,7 @@ import { serverError } from '@/lib/api-error';
 import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import type { StaffLogin } from '@/lib/types';
-import { createSession, getSession, isRegisteredDevice } from '@/lib/session';
+import { createSession, getSession, isRegisteredDevice, renameOnTablets } from '@/lib/session';
 import { renameInDock } from '@/lib/dock';
 import { packerIdOf, cleanPackerId } from '@/lib/packer';
 import { dockRoleOf, isDockRole, pinAllowed, portalOK, yardOK } from '@/lib/roles';
@@ -124,6 +124,7 @@ export async function POST(req: Request) {
       await store.renameStaff(target.id, name);
       try {
         await renameInDock(oldName, name);
+        await renameOnTablets(oldName, name).catch(() => {});
       } catch (e) {
         // Put the old name back, so pressing Save again does the whole change.
         await store.renameStaff(target.id, oldName);

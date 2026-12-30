@@ -5,7 +5,7 @@ import { cookies } from 'next/headers';
 import { newCode } from './pair-code';
 import { sessionKey } from './session';
 import { getStore } from './store';
-import { opNumbers, type Doc, type DockData } from './dock';
+import { bayOps, jobDone, opNumbers, type Doc, type DockData } from './dock';
 
 // The bookings TV (/tv): shows today's bookings on a wall screen, with nobody signed in.
 // A new TV shows a short code. A Super user types it in under Settings > TV screens, and the TV gets its own cookie.
@@ -133,8 +133,40 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
   return c.length ? c.reduce((a, b) => (b[1] >= a[1] ? b : a))[0] : st;
 }
 
-// Visitors and drivers can see the TV, so this is all it is ever sent: no names, phones, licences, regos or notes.
-export function tvBoard({ appts, docks }: DockData, d = new Date()) {
+// Who is on a booking now, worked out the same way as fkNames() in public/dock/app.html (the rule is explained there). Change both together.
+type On = { name: string; at: number }[];
+function forkliftNames(j: Doc, bay: Doc | undefined, on: On): string[] {
+  const started = (j.fk as { by?: unknown } | undefined)?.by;
+  const ops = bayOps(bay);
+  const over = jobDone(j);
+  const latest = String(j.forklift || '');
+  const by = !over && (ops.includes(latest) || on.some((x) => x.name === latest)) ? latest : String(started || latest);
+  const hand = j.fkHand as { from?: unknown } | undefined;
+  const owner = !hand && by && by !== 'Forklift' && (started || ops.includes(by)) ? by : '';
+  if (over) return owner ? [owner] : ops;
+  const here = on.filter((x) => ops.includes(x.name) && x.name !== hand?.from);
+  if (!owner) return here.length ? [...new Set(here.map((x) => x.name))] : ops;
+  if (on.some((x) => x.name === owner)) return [owner];
+  const last = Math.max(0, ...((Array.isArray(j.history) ? j.history : []) as { t?: unknown; by?: unknown }[]).filter((h) => h.by === owner).map((h) => Number(h.t) || 0));
+  const now = here.find((x) => ops.includes(owner) || x.at > last);
+  return [now ? now.name : owner];
+}
+
+// Every trailer on a booking: both on a B-double, or the from and to trailers on a cross-dock. Saving a booking in the
+// office clears a B-double's rear trailer, so it falls back to the driver's declaration if that is for the same lead trailer.
+// A pair of fleet numbers goes on one line (102/103), and a pair typed in the Trailer box is already both trailers, so the rear rego the driver gave isn't added to it.
+function trailers(j: Doc): string[] {
+  const plate = (v: unknown) => String(v ?? '').trim().toUpperCase();
+  const given = ((j.decl as { a?: Doc } | undefined)?.a ?? {}) as Record<string, unknown>;
+  const lead = plate(j.trailer);
+  if (j.task !== 'Cross-dock' && /\d\s*[/&+,]\s*\d/.test(lead)) return [lead.replace(/\s*([/&+,])\s*/g, '$1')];
+  const rear = plate(j.trailer2) || (j.task !== 'Cross-dock' && lead && plate(given.trailer) === lead ? plate(given.trailer2) : '');
+  if (j.task !== 'Cross-dock' && /^\d{1,4}$/.test(lead) && /^\d{1,4}$/.test(rear)) return [`${lead}/${rear}`];
+  return [lead, rear && j.task === 'Cross-dock' ? `to ${rear}` : rear].filter(Boolean);
+}
+
+// Visitors and drivers can see the TV, so this is all it is ever sent. The only names are the forklift operators', and the only regos are the trailers': no driver names, phones, licences, truck regos or notes.
+export function tvBoard({ appts, docks }: DockData, on: On = [], d = new Date()) {
   const now = yardNow(d);
   const nos = opNumbers(docks);
   const text = (v: unknown) => String(v ?? '').trim();
@@ -142,24 +174,28 @@ export function tvBoard({ appts, docks }: DockData, d = new Date()) {
     .filter((j) => j.date === now.date && j.status !== 'Cancelled')
     .sort((a, b) => (text(a.start) || '99').localeCompare(text(b.start) || '99') || Number(a.no) - Number(b.no))
     .map((j) => ({ j, status: statusNow(j, docks, now) }));
-  const done = (s: string) => s === 'Completed' || s === 'No-show';
+  // Completed jobs go below everything still to do, so they never push an open one down the screen.
+  const open = day.filter((x) => x.status !== 'Completed' && x.status !== 'No-show');
+  const completed = day.filter((x) => x.status === 'Completed');
   return {
     date: now.date,
     total: day.length,
-    onSite: day.filter(({ j }) => j.task !== 'Task' && ['Arrived', 'At Door', 'In Progress'].includes(String(j.status))).length,
-    done: day.filter((x) => x.status === 'Completed').length,
+    onSite: day.filter(({ j }) => j.task !== 'Task' && ['Arrived', 'On Dock', 'At Door', 'In Progress'].includes(String(j.status))).length,
+    done: completed.length,
     late: day.filter((x) => x.status === 'Late').length,
-    hidden: day.filter((x) => done(x.status)).length,
-    rows: day.filter((x) => !done(x.status)).map(({ j, status }) => {
+    noShows: day.length - open.length - completed.length,
+    rows: [...open, ...completed].map(({ j, status }) => {
       const bay = docks.find((x) => x.id === j.door);
       const isTask = j.task === 'Task';
       return {
         time: text(j.start),
         customer: isTask ? text(j.title) || 'Task' : text(j.supplier),
-        po: text(j.ref),
-        status: status === 'At Door' ? 'With operator' : status,
-        operator: bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : '',
-        dock: text(j.dk),
+        line: j.task === 'Container unload' ? text(j.line) : '', // the shipping line, under the container number
+        po: (j.task === 'Container unload' && text(j.container)) || text(j.ref), // a container job goes by its container number
+        status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
+        operator: forkliftNames(j, bay, on).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
+        dock: text(j.dk).replace(/^[A-Z]\d+$/i, 'Bay $&'),
+        trailers: isTask ? [] : trailers(j),
         carrier: text(j.carrier),
         task: text(j.task),
         pallets: isTask ? '' : String(Number(j.pallets) || 0),
