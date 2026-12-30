@@ -614,7 +614,7 @@ export function bookingRequest(id: string, d: Record<string, unknown>, by: strin
 // ---- When someone's name changes ----
 
 // A booking the forklift operator has finished. It keeps the name it was signed with.
-const jobDone = (a: Doc) => {
+export const jobDone = (a: Doc) => {
   const steps = (a.steps ?? {}) as Record<string, unknown>;
   const fk = a.fk as Record<string, unknown> | undefined;
   return ['Completed', 'Cancelled', 'No-show'].includes(String(a.status)) || !!steps.signed || !!(steps.loaded && (!fk || fk.sheetAt));
@@ -627,6 +627,11 @@ export function renameInBooking(a: Doc, from: string, to: string): Doc | null {
   let changed = false;
   if (a.reqBy === from) {
     next.reqBy = to;
+    changed = true;
+  }
+  // Otherwise a job they've acknowledged would pop up again under the new name.
+  if (Array.isArray(a.ack) && a.ack.some((x) => x?.by === from)) {
+    next.ack = a.ack.map((x) => (x?.by === from ? { ...x, by: to } : x));
     changed = true;
   }
   if (!jobDone(a)) {
