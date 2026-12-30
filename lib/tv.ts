@@ -137,11 +137,13 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
 type On = { name: string; at: number }[];
 function forkliftNames(j: Doc, bay: Doc | undefined, on: On): string[] {
   const started = (j.fk as { by?: unknown } | undefined)?.by;
-  const by = String(started || j.forklift || '');
   const ops = bayOps(bay);
+  const over = jobDone(j);
+  const latest = String(j.forklift || '');
+  const by = !over && (ops.includes(latest) || on.some((x) => x.name === latest)) ? latest : String(started || latest);
   const hand = j.fkHand as { from?: unknown } | undefined;
   const owner = !hand && by && by !== 'Forklift' && (started || ops.includes(by)) ? by : '';
-  if (jobDone(j)) return owner ? [owner] : ops;
+  if (over) return owner ? [owner] : ops;
   const here = on.filter((x) => ops.includes(x.name) && x.name !== hand?.from);
   if (!owner) return here.length ? [...new Set(here.map((x) => x.name))] : ops;
   if (on.some((x) => x.name === owner)) return [owner];

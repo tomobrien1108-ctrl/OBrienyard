@@ -899,10 +899,13 @@ const bOps=d=>!d?[]:Array.isArray(d.ops)?d.ops.filter(n=>typeof n==='string'&&n)
 // If they aren't, it's whoever signed in last under the same operator, even before they tap Take over. The job's own record and History don't change.
 // Before a job starts it's whoever is signed in under its operator, or everyone picked there on the Dock timeline if nobody is.
 // The timeline keeps today's names only, so an earlier booking nobody signed for shows no name rather than today's.
-const fkNames=j=>{const d=dock(j.door),ops=bOps(d),st=j.fk&&j.fk.by,by=st||j.forklift,hand=j.fkHand;
+const fkNames=j=>{const d=dock(j.door),ops=bOps(d),st=j.fk&&j.fk.by,hand=j.fkHand,on=window.obOn||[];
+ const over=fkDone(j)||(j.steps||{}).signed||['Completed','Cancelled','No-show'].includes(j.status);
+ // someone else can carry on from the first step without tapping Take over: then only forklift has their name, not fk.by
+ const by=!over&&(ops.includes(j.forklift)||on.some(x=>x.name===j.forklift))?j.forklift:st||j.forklift;
  const owner=!hand&&by&&by!=='Forklift'&&(st||ops.includes(by))?by:''; // the office can start a task too, and that name isn't the driver
- if(fkDone(j)||(j.steps||{}).signed||['Completed','Cancelled','No-show'].includes(j.status)||j.date!==today())return owner?[owner]:j.date&&j.date<today()?[]:ops;
- const on=window.obOn||[],here=on.filter(x=>ops.includes(x.name)&&!(hand&&hand.from===x.name));
+ if(over||j.date!==today())return owner?[owner]:j.date&&j.date<today()?[]:ops;
+ const here=on.filter(x=>ops.includes(x.name)&&!(hand&&hand.from===x.name));
  if(!owner)return here.length?[...new Set(here.map(x=>x.name))]:ops;
  if(on.some(x=>x.name===owner))return[owner];
  const last=Math.max(0,...(j.history||[]).filter(h=>h.by===owner).map(h=>Number(h.t)||0));
