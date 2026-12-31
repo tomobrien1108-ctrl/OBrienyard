@@ -63,7 +63,7 @@ export async function POST(req: Request) {
       if (!cur || !driverVisible(cur) || (!back && ['Cancelled', 'No-show', 'Completed'].includes(String(cur.status)))) {
         return NextResponse.json({ error: 'That booking can’t be changed here. Please call the office.' }, { status: 403 });
       }
-      await store.put('appts', cur.id, mergeDriverChange(cur, back ? { id: cur.id, decl: body.data.decl, history: body.data.history } : body.data, String(cur.driver ?? '')));
+      await store.put('appts', cur.id, mergeDriverChange(cur, back ? { id: cur.id, decl: body.data.decl, history: body.data.history } : body.data, String(cur.driver ?? '')), String(cur.driver || body.data.driver || 'Driver'));
       await crossDockLoad(cur.id, String(cur.driver || 'Driver')); // the driver signing off can be what completes it
       return NextResponse.json({ ok: true });
     }
@@ -75,7 +75,7 @@ export async function POST(req: Request) {
       const cur = await store.get('settings', 'docklists');
       const next = addInductedDriver(cur, rec);
       if (!next) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
-      await store.put('settings', 'docklists', { ...next, id: 'docklists' });
+      await store.put('settings', 'docklists', { ...next, id: 'docklists' }, String(rec.name || 'Driver'));
       return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ error: 'Not allowed' }, { status: 403 });

@@ -1,7 +1,7 @@
 import 'server-only';
 import writeXlsx from 'write-excel-file/node';
 import { dockStore, opNumbers, type Doc } from './dock';
-import { forkliftNames, statusNow, trailers, yardNow } from './tv';
+import { forkliftNames, statusName, statusNow, trailers, yardNow } from './tv';
 
 // Bookings as an Excel file, for the file exports (lib/dock-exports.ts). A day's file has every booking dated that day,
 // plus any job started or finished that day that was booked for another one.
@@ -16,6 +16,9 @@ const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 export const longDay = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const dayBefore = (iso: string) => new Date(Date.parse(iso + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
+
+// What the bookings list calls the job. A cross-dock load is saved as a Load.
+export const taskName = (a: Doc) => (a.task === 'Load' && (a.xd ?? a.xdFrom) ? 'Cross-dock load' : text(a.task));
 
 export type Row = Record<string, string | number | null>;
 // Heading, column width, and whether it's a number.
@@ -40,14 +43,14 @@ export function bookingRows(list: Doc[], docks: Doc[]): Row[] {
       Booking: num(a.no),
       'Booked date': text(a.date),
       'Booked time': text(a.start),
-      Task: a.task === 'Load' && (a.xd ?? a.xdFrom) ? 'Cross-dock load' : text(a.task),
-      Status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
+      Task: taskName(a),
+      Status: statusName(status),
       'Customer / supplier': text(task ? a.title : a.supplier),
       Carrier: text(a.carrier),
       'PO / reference': text(a.ref),
       'Transport job ref': text(a.jobref),
       Container: text(a.container),
-      Seal: text(a.seal),
+      Seal: text(a.seal) || (a.task === 'Load' ? text((a.fk as Doc | undefined)?.seal) : ''), // loads from before seals went on the booking
       Destination: a.task === 'Load' ? text(a.dest) : '',
       'Bay / dock': /^[A-Z]\d+$/i.test(text(a.dk)) ? 'Bay ' + text(a.dk) : text(a.dk),
       Operator: forkliftNames(a, bay, []).join(', ') || (bay && nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : ''),

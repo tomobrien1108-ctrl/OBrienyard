@@ -108,6 +108,17 @@ function toMins(t: unknown) {
 
 // One status per booking, worked out the same way as nowSt() in public/dock/app.html. Change both together.
 const ALLOCATED = /^(Allocated to|Moved to|Confirmed for|Request approved for) .+ at \d\d:\d\d$|^Request adjusted to .*\d\d:\d\d for (?!.*\(no )/;
+// Same as stagedAt() in public/dock/app.html, which explains it.
+function stagedAt(j: Doc): number {
+  if (j.task !== 'Load' || !(j.xd ?? j.xdFrom)) return 0;
+  const s = j.staged as { t?: unknown; off?: boolean } | undefined;
+  if (s) return s.off ? 0 : Number(s.t) || 0;
+  if (!j.xdFrom) return 0;
+  const h = ((Array.isArray(j.history) ? j.history : []) as { t?: unknown; what?: string }[]).find((x) => /^(Booking created from|Linked to) cross-dock unload #/.test(x.what || ''));
+  return Number(h?.t) || Number(j.created) || 0;
+}
+// What a status is called on screen and in files.
+export const statusName = (s: string) => ({ 'At Door': 'With operator', 'On Dock': 'On dock', 'In Staging': 'In staging bay' })[s] ?? s;
 export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: number }): string {
   const st = String(j.status);
   if ((st === 'Booked' || st === 'Confirmed') && j.date === now.date && j.start && now.mins > toMins(j.start) + 15) return 'Late';
@@ -127,6 +138,7 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
   const c: [string, number][] = [];
   if (rel) c.push(['Pick Released', rel]);
   if (j.start && docks.some((d) => d.id === j.door)) c.push(['Allocated', al || born]);
+  if (st !== 'Arrived' && stagedAt(j)) c.push(['In Staging', stagedAt(j)]);
   if (st === 'Arrived') c.push(['Arrived', Number((j.steps as Record<string, unknown> | undefined)?.arrived) || born]);
   if (j.picked) c.push(['Picked', Math.max(time(j.picked), pk) || born]);
   else if (j.pickStarted) c.push(['Pick Started', Math.max(time(j.pickStarted), ps) || born]);
@@ -192,7 +204,7 @@ export function tvBoard({ appts, docks }: DockData, on: On = [], d = new Date())
         customer: isTask ? text(j.title) || 'Task' : text(j.supplier),
         line: j.task === 'Container unload' ? text(j.line) : '', // the shipping line, under the container number
         po: (j.task === 'Container unload' && text(j.container)) || text(j.ref), // a container job goes by its container number
-        status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
+        status: statusName(status),
         operator: forkliftNames(j, bay, on).join(', ') || (bay ? (nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : text(bay.name)) : ''),
         dock: text(j.dk).replace(/^[A-Z]\d+$/i, 'Bay $&'),
         trailers: isTask ? [] : trailers(j),

@@ -18,8 +18,6 @@ export const isGmail = (mailbox: string) => {
 
 export const hasGmail = () => !!(process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '');
 
-export type GmailMail = Mail & { sheets: Buffer[] };
-
 const SHEET = /\.(xls|xlsx|csv)$/i;
 
 // Signed in and ready. Whoever calls it logs out.
@@ -30,8 +28,13 @@ async function connect(mailbox: string) {
     secure: true,
     auth: { user: mailbox.trim(), pass: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '') },
     logger: false,
-    socketTimeout: 30e3,
+    // Short, as a check only has a minute: left alone, imapflow waits 90 seconds to connect.
+    connectionTimeout: 10e3,
+    greetingTimeout: 10e3,
+    socketTimeout: 20e3,
   });
+  // A dropped connection also fails whatever was being read, which is where it's reported. Not listening would stop the server.
+  client.on('error', () => {});
   try {
     await client.connect();
   } catch (e) {
@@ -42,8 +45,11 @@ async function connect(mailbox: string) {
   return client;
 }
 
-// Emails that arrived at or after `since` (oldest first, at most `max`), with their spreadsheet attachments.
-export async function gmailMessages(mailbox: string, since: string, max = 50): Promise<GmailMail[]> {
+// Hands over each email that arrived at or after `since`, oldest first, until `each` says stop. Only who it's from, its
+// subject and time are read to begin with: `open` downloads the rest, so emails nobody wants cost nothing.
+export type Opened = Pick<Mail, 'body' | 'hasAttachments'> & { sheets: Buffer[] };
+export type EachMail = (m: Mail, open: () => Promise<Opened>) => Promise<boolean>;
+export async function gmailMessages(mailbox: string, since: string, each: EachMail) {
   const client = await connect(mailbox);
   try {
     const lock = await client.getMailboxLock('INBOX', { readOnly: true });
@@ -51,26 +57,35 @@ export async function gmailMessages(mailbox: string, since: string, max = 50): P
       const sinceMs = Date.parse(since) || Date.now() - 864e5;
       // IMAP "since" is by day, so search from the day before and filter by the exact time below.
       const uids = ((await client.search({ since: new Date(sinceMs - 864e5) }, { uid: true })) || []) as number[];
-      const pickUids = uids.sort((a, b) => a - b).slice(-max * 2);
-      if (!pickUids.length) return [];
-      const out: GmailMail[] = [];
-      for await (const msg of client.fetch(pickUids, { uid: true, internalDate: true, size: true, source: true }, { uid: true })) {
+      if (!uids.length) return;
+      const list: (Mail & { uid: number })[] = [];
+      for await (const msg of client.fetch(uids, { uid: true, internalDate: true, size: true, envelope: true }, { uid: true })) {
         const got = msg.internalDate ? new Date(msg.internalDate).getTime() : 0;
-        if (got < sinceMs || !msg.source || (msg.size ?? 0) > 15e6) continue;
-        const p = await simpleParser(msg.source);
-        const from = p.from?.value?.[0];
-        out.push({
+        if (got < sinceMs || (msg.size ?? 0) > 15e6) continue;
+        const from = msg.envelope?.from?.[0];
+        list.push({
+          uid: msg.uid,
           id: 'gmail-' + msg.uid,
-          internetMessageId: p.messageId || undefined,
-          subject: p.subject ?? '',
+          internetMessageId: msg.envelope?.messageId || undefined,
+          subject: msg.envelope?.subject ?? '',
           receivedDateTime: new Date(got).toISOString(),
-          hasAttachments: p.attachments.length > 0,
           from: { emailAddress: { address: from?.address ?? '', name: from?.name ?? '' } },
-          body: p.html ? { contentType: 'html', content: p.html } : { contentType: 'text', content: p.text ?? '' },
-          sheets: p.attachments.filter((a) => SHEET.test(a.filename ?? '') && a.size < 5e6).map((a) => a.content),
         });
       }
-      return out.sort((a, b) => a.receivedDateTime.localeCompare(b.receivedDateTime)).slice(0, max);
+      list.sort((a, b) => a.receivedDateTime.localeCompare(b.receivedDateTime));
+      for (const { uid, ...m } of list) {
+        const open = async (): Promise<Opened> => {
+          const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
+          if (!msg || !msg.source) throw new Error("Gmail didn't send the email");
+          const p = await simpleParser(msg.source);
+          return {
+            hasAttachments: p.attachments.length > 0,
+            body: p.html ? { contentType: 'html', content: p.html } : { contentType: 'text', content: p.text ?? '' },
+            sheets: p.attachments.filter((a) => SHEET.test(a.filename ?? '') && a.size < 5e6).map((a) => a.content),
+          };
+        };
+        if (!(await each(m, open))) break;
+      }
     } finally {
       lock.release();
     }
