@@ -212,9 +212,9 @@ export async function logSave(store: { window(from: string, to: string): Promise
 }
 
 // Users, tablets, TVs, booking links and email settings.
-export async function logAdmin(who: string | null | undefined, what: string, key = `c/${crypto.randomUUID()}`, at = new Date()) {
+export async function logAdmin(who: string | null | undefined, what: string, { key = `c/${crypto.randomUUID()}`, at = new Date(), changes = [] }: { key?: string; at?: Date; changes?: Change[] } = {}) {
   try {
-    await dockLog().add([{ key, at: at.toISOString(), kind: 'admin', doc: '', no: '', title: '', who: clip(who, 80), what: clip(what, 1000), changes: [] }]);
+    await dockLog().add([{ key, at: at.toISOString(), kind: 'admin', doc: '', no: '', title: '', who: clip(who, 80), what: clip(what, 1000), changes }]);
   } catch (e) {
     console.error('[dock log]', e);
   }

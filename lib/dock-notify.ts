@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { senders } from './carrier-mail';
 import { carrierEmails, RECEIPT, receiptMail, receiptSample, sameCarrier } from './carrier-receipt';
-import { bookingRows, COLS, dayBefore, longDay, toExcel, type Row } from './day-report';
+import { bookingRows, COLS, dayBefore, longDay, taskName, toExcel, type Row } from './day-report';
 import { dockStore, type Doc } from './dock';
 import { DAILY, dailyMail, eventRules, isDailySlot, onThisDay, queueDaily, type ExportDef } from './dock-exports';
 import { supabaseServiceKey, supabaseUrl } from './env';
@@ -39,8 +39,8 @@ const STUCK_MS = 10 * 60e3;
 // ---------------- Which rules a change sets off ----------------
 
 const key = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-// Blank carrier, customer or task means any. A customer's file must only ever have that customer's bookings.
-export const ruleMatches = (r: Pick<ExportDef, 'carrier' | 'carriers' | 'customer' | 'task'>, a: Doc) => (!r.carriers || (a.task !== 'Task' && r.carriers.some((c) => sameCarrier(c, a.carrier)))) && (!r.carrier || key(r.carrier) === key(a.carrier)) && (!r.customer || key(r.customer) === key(a.supplier)) && (!r.task || r.task === a.task);
+// Blank carrier or customer, or no tasks, means any. A customer's file must only ever have that customer's bookings.
+export const ruleMatches = (r: Pick<ExportDef, 'carrier' | 'carriers' | 'customer' | 'tasks'>, a: Doc) => (!r.carriers || (a.task !== 'Task' && r.carriers.some((c) => sameCarrier(c, a.carrier)))) && (!r.carrier || key(r.carrier) === key(a.carrier)) && (!r.customer || key(r.customer) === key(a.supplier)) && (!r.tasks.length || r.tasks.includes(taskName(a)));
 
 const OFF = ['Cancelled', 'No-show'];
 const live = (a: Doc) => a.status !== 'Requested' && !OFF.includes(String(a.status));
@@ -361,7 +361,7 @@ export async function sendTest(r: ExportDef) {
   if (isEvent(r.type)) {
     const { appts, docks } = await dockStore().all();
     const real = appts.filter((a) => ruleMatches(r, a)).sort((a, b) => Number(b.no) - Number(a.no))[0];
-    const a: Doc = real ?? { id: 'sample', no: 0, carrier: r.carrier || 'Sample carrier', supplier: r.customer || 'Sample customer', task: r.task || 'Load', ref: 'SAMPLE', date: iso().slice(0, 10), start: '10:00', pallets: 24, ptype: 'CHEP', status: 'Booked' };
+    const a: Doc = real ?? { id: 'sample', no: 0, carrier: r.carrier || 'Sample carrier', supplier: r.customer || 'Sample customer', task: r.tasks[0] === 'Cross-dock load' ? 'Load' : r.tasks[0] || 'Load', xd: r.tasks[0] === 'Cross-dock load', ref: 'SAMPLE', date: iso().slice(0, 10), start: '10:00', pallets: 24, ptype: 'CHEP', status: 'Booked' };
     mail = await compose(r, r.type, [a], docks);
     line = real ? `This is a test, using booking ${a.no}. Nothing has happened to it.` : 'This is a test with made-up details.';
   } else mail = await dailyMail(r);

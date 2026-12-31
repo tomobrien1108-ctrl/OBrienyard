@@ -295,7 +295,7 @@ export async function track(e: In) {
         staff_id: e.staffId ?? null, staff_name: e.name ?? null, detail: e.detail?.slice(0, 300) ?? null,
         ip: c.ip, country: c.country, agent: c.agent, tablet: e.tablet ?? null, reviewed_at: null, reviewed_by: null,
       });
-      if (CHANGES.includes(e.kind) && e.detail) await logAdmin(e.name, e.detail, `s/${now.getTime()}/${e.kind}`, now);
+      if (CHANGES.includes(e.kind) && e.detail) await logAdmin(e.name, e.detail, { key: `s/${now.getTime()}/${e.kind}`, at: now });
       if (level === 'alert') console.warn('[security alert]', flag);
       // Now and then, clear out old rows.
       if (Math.random() < 0.01) await log.prune(new Date(Date.now() - KEEP_DAYS * 86400e3).toISOString());

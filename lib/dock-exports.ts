@@ -16,7 +16,7 @@ export type ExportDef = {
   customer: string; // blank: all
   carrier: string;
   carriers?: string[]; // carrier receipts only (lib/carrier-receipt.ts): any of these
-  task: string;
+  tasks: string[]; // none: all. The names in TASKS
   type: typeof DAILY | NotifyEvent;
   time: string; // daily only, on the half hour
   to: string[];
@@ -28,7 +28,14 @@ export type ExportDef = {
 
 const KEY = 'dock_exports';
 export const allColumns = () => COLS.map(([k]) => k);
-export const getExports = async () => (await getStore().getSetting<ExportDef[]>(KEY)) ?? [];
+export const TASKS = ['Load', 'Unload', 'Container unload', 'Cross-dock unload', 'Cross-dock load', 'Cross-dock', 'Task'];
+// Exports used to have one task, and Load on its own took in cross-dock loads too. Ticking every one is the same as none.
+export function taskList(r: { tasks?: unknown; task?: unknown }): string[] {
+  const had = Array.isArray(r.tasks) ? r.tasks : r.task === 'Load' ? ['Load', 'Cross-dock load'] : [r.task];
+  const list = TASKS.filter((t) => had.includes(t));
+  return list.length === TASKS.length ? [] : list;
+}
+export const getExports = async () => ((await getStore().getSetting<(ExportDef & { task?: string })[]>(KEY)) ?? []).map(({ task, ...r }): ExportDef => ({ ...r, tasks: taskList({ tasks: r.tasks, task }) }));
 export const setExports = (l: ExportDef[]) => getStore().setSetting(KEY, l);
 // Everything a booking save can set off: the exports, and the receipts emailed to carriers.
 export const eventRules = async () => (await Promise.all([getExports(), receiptRule()])).flat();
