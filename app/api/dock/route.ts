@@ -40,6 +40,7 @@ const withoutContacts = (l: Record<string, unknown> | null) => {
 };
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60; // it can be sending file exports after it answers
 
 // Dock bookings for signed-in staff: everything, plus who is signed in.
 // ?since=<time from the last answer> sends only what changed, so phones and tablets poll cheaply.
@@ -132,7 +133,7 @@ export async function POST(req: Request) {
       if ('error' in r) return NextResponse.json({ error: r.error }, { status: 400 });
       const no = await nextBookingNo();
       const clean: Doc = { ...r.booking, no };
-      await dockStore().put('appts', body.id, clean);
+      await dockStore().put('appts', body.id, clean, s.name);
       return NextResponse.json({ ok: true, no });
     }
     // View only can't change anything. Bookers work on bookings (and the lists a booking adds to), not bays.
@@ -150,6 +151,8 @@ export async function POST(req: Request) {
       d.dk = old ? (old.dk ?? '') : '';
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
+      if (old?.staged) d.staged = old.staged;
+      else delete d.staged;
     }
     // Bays and the carrier/supplier lists are changed on Operators, carriers & users, which is for Super users.
     if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return refuse('Only a Super user can remove an operator.');
@@ -157,7 +160,7 @@ export async function POST(req: Request) {
       const old = body.col === 'appts' ? await dockStore().get('appts', body.id) : null;
       // Kept for a day, so the delete can be undone.
       if (old) await keepDeleted(old, s.name);
-      await dockStore().del(body.col, body.id);
+      await dockStore().del(body.col, body.id, s.name);
       const label = body.col === 'appts' ? `booking ${old?.no ?? body.id}${old?.date ? ` (${old.date})` : ''}` : body.col === 'docks' ? `operator ${body.id}` : `${body.col} ${body.id}`;
       await track({ kind: 'delete', staffId: s.sub, name: s.name, role, detail: `Deleted ${label}` });
     } else if (body.op === 'put' && body.data && typeof body.data === 'object' && !Array.isArray(body.data)) {
@@ -173,7 +176,7 @@ export async function POST(req: Request) {
       if (body.col === 'appts' && isNestleLoad(data)) data = keepEmailed(old, data);
       // A booking that has gone to a different operator pops up on their tablet as a new job.
       if (body.col === 'appts') data = markAlloc(old, data, s.name) as typeof data;
-      await dockStore().put(body.col, body.id, data);
+      await dockStore().put(body.col, body.id, data, s.name);
       // Remember what the office changed, for the Undo button. The save has gone in, so a problem here mustn't look like a failed save.
       if (old && role !== 'forklift') await remember(old, data, { sub: s.sub, name: s.name }).catch((e) => console.error('[dock undo]', e));
       // A cross-dock unload that's now done gets its load. If this fails the screen sends the save again, which is safe.

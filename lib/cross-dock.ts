@@ -26,9 +26,15 @@ const counted = (a: Doc) => {
 export const keepXdLink = (old: Doc | null, next: Doc): Doc => ({
   ...next,
   ...(old?.xdLoad && !next.xdLoad ? { xdLoad: old.xdLoad } : {}),
-  ...(old?.xdFrom && !next.xdFrom ? { xdFrom: old.xdFrom } : {}),
+  ...(old?.xdFrom && !next.xdFrom ? { xdFrom: old.xdFrom, ...(old.staged ? { staged: old.staged } : {}) } : {}),
 });
 
+// The unload is done, so the pallets are on the floor: the load shows as In staging bay (stagedAt in lib/tv.ts) until something
+// later happens to it. The history line is the milestone.
+const inStaging = (a: Doc, pallets: unknown) => {
+  const bay = String(obj(a.fk).staging ?? '').trim();
+  return `In staging bay${bay ? ` ${bay}` : ''}: ${pallets || 0} pallets`;
+};
 const plain = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 // The same PO, whatever is written around the number. Same rule as xdSame in public/dock/app.html.
 function sameGoods(a: Doc, b: Doc) {
@@ -55,6 +61,10 @@ function linked(load: Doc, a: Doc, pallets: unknown, notes: string, weight: unkn
     next.notes = [String(load.notes ?? '').trim(), notes].filter(Boolean).join('\n');
   }
   next.history = [...hist(load), { t, what, by }];
+  if (!['Completed', 'In Progress'].includes(String(load.status))) {
+    next.staged = { t, by };
+    next.history = [...(next.history as Hist[]), { t, what: inStaging(a, pallets), by }];
+  }
   return next;
 }
 
@@ -98,7 +108,8 @@ export async function crossDockLoad(id: string, by: string): Promise<void> {
       carrier: '', dest: '', dispatch: '', jobref: '', chep: '', rego: '', ttype: '', trailer: '', driver: '', phone: '',
       date: '', start: '', duration: 60, door: '', dk: '', status: 'Booked', steps: {}, docs: [], pod: null,
       xdFrom: { id, no: a.no, pallets } satisfies From,
-      history: [{ t, what: `Booking created from cross-dock unload #${a.no}, no date yet`, by }],
+      history: [{ t, what: `Booking created from cross-dock unload #${a.no}, no date yet`, by }, { t, what: inStaging(a, pallets), by }],
+      staged: { t, by },
     };
     await store.put('appts', load.id, load);
   }
