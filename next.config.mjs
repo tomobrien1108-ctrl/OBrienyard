@@ -2,7 +2,9 @@
 const nextConfig = {
   reactStrictMode: true,
   // The Gmail inbox reader (IMAP) and sender (SMTP) run as plain Node packages, not bundled.
-  serverExternalPackages: ['imapflow', 'mailparser', 'nodemailer'],
+  serverExternalPackages: ['imapflow', 'mailparser', 'nodemailer', '@napi-rs/canvas'],
+  // Emailed PDFs are drawn on the server with the dock app's own code (lib/papers.ts).
+  outputFileTracingIncludes: { '/api/**': ['./public/dock/app.html', './public/dock/asahi-logo.png', './lib/fonts/*'] },
   // The Dock bookings app is one static page (public/dock/app.html). /checkin is the drivers' phone page.
   async rewrites() {
     return [
