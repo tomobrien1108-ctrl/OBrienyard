@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
+import { logAdmin } from '@/lib/dock-log';
 import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
 import { sheetToText, sheetsToOrders, bookFromEmail, addresses, canSend, checkMailbox, rereadMailbox, getMailSettings, mailReader, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
@@ -46,7 +47,13 @@ export async function POST(req: Request) {
       if (mailbox && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mailbox)) return NextResponse.json({ error: 'That mailbox address doesn\'t look right.' }, { status: 400 });
       const sendTo = addresses(str(b.sendTo, 500));
       if (sendTo === null) return NextResponse.json({ error: 'One of the "Send PDFs to" addresses doesn\'t look right.' }, { status: 400 });
-      await setMailSettings(store, { mailbox, subject: str(b.subject, 80), from: str(b.from, 200), on: !!b.on && !!mailbox, sendTo: sendTo.join(', ') });
+      const was = await getMailSettings(store);
+      const next = { mailbox, subject: str(b.subject, 80), from: str(b.from, 200), on: !!b.on && !!mailbox, sendTo: sendTo.join(', ') };
+      await setMailSettings(store, next);
+      const words = { mailbox: 'mailbox', subject: 'subject', from: 'sender', on: 'reading emails', sendTo: 'send PDFs to' };
+      const say = (v: unknown) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : v || 'blank');
+      const diff = (Object.keys(words) as (keyof typeof words)[]).filter((k) => (was[k] || '') !== (next[k] || '')).map((k) => `${words[k]} ${say(was[k] ?? '')} → ${say(next[k])}`);
+      if (diff.length) await logAdmin(s.name, `Warehouse email settings changed: ${diff.join(', ')}`);
       return NextResponse.json({ ok: true });
     }
     if (b.op === 'check') {

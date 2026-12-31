@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { after } from 'next/server';
 import { cookies, headers } from 'next/headers';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { logAdmin } from './dock-log';
 import { supabaseServiceKey, supabaseUrl } from './env';
 
 // Security log: who signed in (or tried to), from where, what they were refused, and what they deleted.
@@ -46,6 +47,9 @@ export type SecEvent = {
   reviewed_at: string | null;
   reviewed_by: string | null;
 };
+
+// These are changes too, so they also go in the dock app's change log.
+const CHANGES: Kind[] = ['staff-changed', 'staff-removed', 'tablet-registered', 'tablet-removed', 'tv-added', 'tv-removed'];
 
 type In = { kind: Kind; staffId?: string | null; name?: string | null; detail?: string | null; role?: string | null; admin?: boolean; tablet?: boolean };
 type Ctx = { ip: string | null; country: string | null; agent: string | null; newBrowser: boolean };
@@ -291,6 +295,7 @@ export async function track(e: In) {
         staff_id: e.staffId ?? null, staff_name: e.name ?? null, detail: e.detail?.slice(0, 300) ?? null,
         ip: c.ip, country: c.country, agent: c.agent, tablet: e.tablet ?? null, reviewed_at: null, reviewed_by: null,
       });
+      if (CHANGES.includes(e.kind) && e.detail) await logAdmin(e.name, e.detail, { key: `s/${now.getTime()}/${e.kind}`, at: now });
       if (level === 'alert') console.warn('[security alert]', flag);
       // Now and then, clear out old rows.
       if (Math.random() < 0.01) await log.prune(new Date(Date.now() - KEEP_DAYS * 86400e3).toISOString());

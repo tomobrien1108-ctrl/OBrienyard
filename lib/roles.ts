@@ -24,6 +24,9 @@ export function dockRoleOf(s: { is_admin?: boolean; dock_role?: string | null })
   return isDockRole(s.dock_role) && s.dock_role !== 'super' ? s.dock_role : 'supervisor';
 }
 
+// The change log (#log in the dock app).
+export const canSeeLog = (role: DockRole) => role === 'super' || role === 'supervisor';
+
 // Tablet name + PIN sign in is only for Forklift view users. Everyone else signs in with email and password
 // (Super users also with a code from their authenticator app). Until the first Super user has an email and
 // password (emailLogins false), everyone can still use their PIN, so nobody is locked out while setting up.
