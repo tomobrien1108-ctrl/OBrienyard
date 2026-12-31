@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { dockStore, XD_UNLOAD, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
-import { gmailMessages, gmailSender, hasGmail, isGmail, type EachMail } from './gmail';
+import { gmailMessages, gmailSender, hasGmail, isGmail, type EachMail, type Watch } from './gmail';
 import { todayISO } from './days';
 import { checkNestle, rereadNestle } from './nestle-mail';
 import type { Store } from './store';
@@ -23,19 +23,24 @@ export type MailStatus = {
   seenUpTo?: string; // received time of the newest email already read
   recent?: { t: string; subject: string; result: string; booking?: number; k?: string }[];
   done?: string[]; // emails already read (so the one at the boundary isn't read twice)
+  warn?: string; // the booking emails were read, but the paperwork wasn't
   more?: boolean; // ran out of time: the next check carries on from seenUpTo
   opening?: { k: string; n: number }; // the email being read now, and how many checks have tried it
 };
 
 const SETTINGS_KEY = 'dock_mail';
 const STATUS_KEY = 'dock_mail_status';
+const STEP_KEY = 'dock_mail_step';
 const EVERY_MS = 2 * 60e3;
 const BUDGET_MS = 30e3; // no email is started after this, as the server stops a check at 60 seconds
+const HARD_MS = 45e3; // whatever is still going then is cut off, so there's time to say where it was stuck
 const TRIES = 10; // for an email that can't be opened. Plenty, so Gmail being down for a while doesn't lose one
 const WHO = 'Warehouse email';
 
 export const getMailSettings = async (store: Store) => (await store.getSetting<MailSettings>(SETTINGS_KEY)) ?? { mailbox: process.env.DOCK_MAILBOX || '', subject: 'Pack', from: 'dotwms.com', on: !!process.env.DOCK_MAILBOX };
 export const setMailSettings = (store: Store, s: MailSettings) => store.setSetting(SETTINGS_KEY, s);
+// What the check running now is doing, or the last one was when the server stopped it ('' = it finished).
+export const getMailStep = async (store: Store) => (await store.getSetting<{ s: string; t: string }>(STEP_KEY))?.s ?? '';
 export const getMailStatus = async (store: Store) => (await store.getSetting<MailStatus>(STATUS_KEY)) ?? {};
 
 // ---------------- Reading the email ----------------
@@ -589,8 +594,9 @@ export const canSend = (mailbox: string) => (hasGmail() ? gmailSender(mailbox) :
 export const mailReader = (mailbox: string) => (isGmail(mailbox) ? { kind: 'gmail' as const, ready: hasGmail() } : { kind: 'microsoft' as const, ready: hasGraph() });
 
 // Hands over the emails in the inbox since `since`, oldest first, until `each` says stop.
-async function inbox(mailbox: string, since: string, each: EachMail) {
-  if (isGmail(mailbox)) return gmailMessages(mailbox, since, each);
+async function inbox(mailbox: string, since: string, each: EachMail, w: Watch) {
+  if (isGmail(mailbox)) return gmailMessages(mailbox, since, each, w);
+  await w.at?.('listing the emails');
   const q = new URLSearchParams({
     $filter: `receivedDateTime ge ${since}`,
     $orderby: 'receivedDateTime asc',
@@ -616,8 +622,9 @@ export async function rereadMailbox(store: Store, days = 3) {
 
 // Reads new emails for up to `budget`. How far it got is saved as it goes, so if there's too much for one check, or the
 // server stops it, the next one carries on from there.
-export async function checkMailbox(store: Store, force = false, budget = BUDGET_MS): Promise<MailStatus | null> {
-  const until = Date.now() + budget;
+export async function checkMailbox(store: Store, force = false, budget = BUDGET_MS, hard = HARD_MS): Promise<MailStatus | null> {
+  const began = Date.now();
+  const until = began + budget;
   const s = await getMailSettings(store);
   if (!s.on || !s.mailbox || !mailReader(s.mailbox).ready) return null;
   const status = await getMailStatus(store);
@@ -630,8 +637,26 @@ export async function checkMailbox(store: Store, force = false, budget = BUDGET_
   const done = new Set(status.done ?? []);
   let opening = status.opening;
   let more = false;
+  let warn: string | undefined;
+  let over = false; // cut off: whatever is still running saves nothing more
+  let booked = false; // the booking emails are all read
+  const cut = new AbortController();
+  let step = 'starting';
+  let stepAt = began;
+  // Saved before each step, so it's known even if the server stops everything.
+  const at = async (s: string) => {
+    if (over) throw new Error('Stopped');
+    step = s;
+    stepAt = Date.now();
+    await store.setSetting(STEP_KEY, { s, t: new Date().toISOString() });
+  };
+  const w: Watch = { at, signal: cut.signal };
   const save = async (x: Partial<MailStatus>) => {
-    const next: MailStatus = { lastTry: now, lastOk: status.lastOk, ok: status.ok, error: status.error, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300), opening, ...x };
+    if (over) throw new Error('Stopped');
+    return write(x);
+  };
+  const write = async (x: Partial<MailStatus>) => {
+    const next: MailStatus = { lastTry: now, lastOk: status.lastOk, ok: status.ok, error: status.error, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300), opening, warn, ...x };
     await store.setSetting(STATUS_KEY, next);
     return next;
   };
@@ -639,12 +664,17 @@ export async function checkMailbox(store: Store, force = false, budget = BUDGET_
   const isNestle = new Set<string>();
   const paperwork = async () => {
     if (Date.now() >= until) return void (more = true);
-    const nestle = await checkNestle(store, s.mailbox, undefined, until).catch((e) => (console.error('[nestle email]', e), []));
+    const nestle = await checkNestle(store, s.mailbox, undefined, until, { ...w, at: (x) => at('Nestle paperwork: ' + x) }).catch((e) => {
+      console.error('[nestle email]', e);
+      warn = `Nestle paperwork couldn't be read (${step.replace('Nestle paperwork: ', '')}): ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`;
+      return [];
+    });
+    if (over) throw new Error('Stopped');
     for (const n of nestle) isNestle.add(n.k);
     // In place of any "skipped" line the same email got before.
     recent = [...nestle.map((n) => ({ ...n })).reverse(), ...recent.filter((r) => !(r.k && isNestle.has(r.k) && /^skipped/.test(r.result)))];
   };
-  try {
+  const run = async () => {
     // Booking emails first, so paperwork can't hold them up. With no "Only emails from" set, any email could be a booking,
     // so the paperwork is picked out before that.
     if (!s.from) await paperwork();
@@ -675,8 +705,11 @@ export async function checkMailbox(store: Store, force = false, budget = BUDGET_
       const line = { t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) };
       if (opening.n > TRIES) recent.unshift({ ...line, result: `failed: this email couldn't be opened after ${TRIES} tries. Save its attachment and add it below.`, k: key });
       else {
+        const name = `"${line.subject.slice(0, 60)}"`;
+        await at(`opening ${name}`);
         const { sheets, ...rest } = await open(); // if this fails the check stops here, and the next one tries it again
         Object.assign(m, rest);
+        await at(`saving the booking from ${name}`);
         try {
           m.sheetText = sheets.map((b) => safeText(b)).join('\n');
           if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
@@ -690,13 +723,36 @@ export async function checkMailbox(store: Store, force = false, budget = BUDGET_
       done.add(key);
       opening = undefined;
       return read();
-    });
+    }, w);
+    booked = true;
     if (s.from) {
       await save({ lastOk: now, ok: true, error: undefined, more });
       await paperwork();
     }
-    return await save({ lastOk: now, ok: true, error: undefined, more });
+    await at('saving how far it got');
+    return save({ lastOk: now, ok: true, error: undefined, more });
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => {
+    timer = setTimeout(() => {
+      over = true;
+      no(new Error(`Stopped after ${Math.round((Date.now() - began) / 1e3)} seconds, stuck at: ${step} (${Math.round((Date.now() - stepAt) / 1e3)} seconds on that).`));
+      cut.abort();
+    }, hard);
+  });
+  const going = run();
+  going.catch(() => {}); // cut off: nobody is waiting for it any more
+  try {
+    return await Promise.race([going, late]);
   } catch (e) {
-    return await save({ ok: false, error: e instanceof Error ? e.message : String(e) });
+    const msg = e instanceof Error ? e.message : String(e);
+    const said = over ? msg : `${msg} (while ${step})`;
+    console.error('[dock mail]', said);
+    over = true;
+    // Only the paperwork was held up: the booking emails did get read.
+    return await write(booked ? { lastOk: now, ok: true, error: undefined, warn: said } : { ok: false, error: said });
+  } finally {
+    clearTimeout(timer);
+    await store.setSetting(STEP_KEY, { s: '', t: new Date().toISOString() });
   }
 }
