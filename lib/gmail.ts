@@ -1,6 +1,6 @@
 import 'server-only';
 import { ImapFlow } from 'imapflow';
-import { simpleParser } from 'mailparser';
+import { simpleParser, type Attachment } from 'mailparser';
 import type { Mail } from './dock-mail';
 import type { PdfMail } from './nestle-mail';
 
@@ -82,8 +82,15 @@ export async function gmailMessages(mailbox: string, since: string, max = 50): P
 // ---------------- PDFs (Nestle's paperwork, lib/nestle-mail.ts) ----------------
 
 type Part = { type?: string; childNodes?: Part[] };
-const maybePdf = (p?: Part): boolean => !!p && (/^application\/(pdf|x-pdf|octet-stream)$/i.test(p.type ?? '') || !!p.childNodes?.some(maybePdf));
+const maybePdf = (p?: Part): boolean => !!p && (/^application\/(pdf|x-pdf|octet-stream)$|^message\/rfc822$/i.test(p.type ?? '') || !!p.childNodes?.some(maybePdf));
 export const isPdf = (name: string, type: string, bytes: Uint8Array) => (/\.pdf$/i.test(name) || /pdf/i.test(type) || /octet-stream/i.test(type)) && Buffer.from(bytes.subarray(0, 1024)).includes('%PDF-');
+
+// An email can be forwarded as an attachment: the PDFs inside it count too.
+async function withForwarded(list: Attachment[], deep = 0): Promise<Attachment[]> {
+  const out: Attachment[] = [];
+  for (const a of list) out.push(...(a.contentType === 'message/rfc822' && deep < 3 ? await withForwarded((await simpleParser(a.content)).attachments, deep + 1) : [a]));
+  return out;
+}
 
 // Hands over each email with a PDF on it, oldest first, until `each` says stop. Only those emails are downloaded in full.
 // `upTo` is how far it got, for the next check to start from.
@@ -115,7 +122,7 @@ export async function inboxPdfs(client: ImapFlow, since: string, want: (key: str
         const msg = await client.fetchOne(String(x.uid), { source: true }, { uid: true });
         if (msg && msg.source) {
           const p = await simpleParser(msg.source);
-          const pdfs = p.attachments.filter((a) => isPdf(a.filename ?? '', a.contentType, a.content)).map((a) => ({ name: a.filename ?? '', bytes: new Uint8Array(a.content) }));
+          const pdfs = (await withForwarded(p.attachments)).filter((a) => isPdf(a.filename ?? '', a.contentType, a.content)).map((a) => ({ name: a.filename ?? '', bytes: new Uint8Array(a.content) }));
           if (pdfs.length) more = await each({ key: x.key, subject: p.subject ?? '', from: p.from?.value?.[0]?.address ?? '', t: x.t, pdfs });
         }
       }
@@ -133,13 +140,13 @@ export async function inboxPdfs(client: ImapFlow, since: string, want: (key: str
 // The Gmail address that sends: GMAIL_USER, or else the inbox set in the dock app if it's a Gmail address.
 export const gmailSender = (mailbox = '') => gmailUser() || (isGmail(mailbox) ? mailbox.trim().toLowerCase() : '');
 
-export type Outgoing = { to: string[]; subject: string; text: string; attachments?: { filename: string; content: Buffer }[] };
+export type Outgoing = { to: string[]; subject: string; text: string; html?: string; attachments?: { filename: string; content: Buffer }[] };
 
 export async function gmailSend(from: string, m: Outgoing) {
   const nodemailer = (await import('nodemailer')).default;
   const t = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: from, pass: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '') }, connectionTimeout: 20e3, socketTimeout: 40e3 });
   try {
-    await t.sendMail({ from: { name: "O'Brien Dock", address: from }, to: m.to, subject: m.subject, text: m.text, attachments: m.attachments });
+    await t.sendMail({ from: { name: "O'Brien Dock", address: from }, to: m.to, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(/auth|535|534|credential|password/i.test(msg) ? 'Gmail said no to signing in. Check the app password (GMAIL_APP_PASSWORD).' : `Gmail couldn't send it: ${msg.slice(0, 140)}`);
