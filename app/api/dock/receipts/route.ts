@@ -20,6 +20,10 @@ async function superUser() {
 const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const str = (v: unknown, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
+// What the change log calls each one.
+const DETAILS = { name: 'Company name', phone: 'Phone', email: 'Email', abn: 'ABN', loaded: 'Disclaimer when loaded', unloaded: 'Disclaimer when unloaded' };
+type Detail = keyof typeof DETAILS;
+
 async function state() {
   const [settings, log, via] = await Promise.all([getReceipts(), notifyLog(true), senders()]);
   return NextResponse.json({ settings, log, sender: via[0]?.from ?? '' }, { headers: { 'Cache-Control': 'no-store' } });
@@ -58,8 +62,11 @@ export async function POST(req: Request) {
       const name = str(d.name);
       if (!name) return refuse('Add the company name.');
       if (str(d.email) && addresses(str(d.email))?.length !== 1) return refuse("That email address doesn't look right.");
-      await setReceipts({ ...(await getReceipts()), name, phone: str(d.phone, 40), email: str(d.email), abn: str(d.abn, 30), loaded: str(d.loaded, 800), unloaded: str(d.unloaded, 800) });
-      await logAdmin(p.name, 'Carrier receipt company details or disclaimers changed');
+      const was = await getReceipts();
+      const next = { ...was, name, phone: str(d.phone, 40), email: str(d.email), abn: str(d.abn, 30), loaded: str(d.loaded, 800), unloaded: str(d.unloaded, 800) };
+      await setReceipts(next);
+      const changes = Object.entries(DETAILS).filter(([k]) => was[k as Detail] !== next[k as Detail]).map(([k, label]) => ({ label, was: was[k as Detail] || 'blank', now: next[k as Detail] || 'blank' }));
+      if (changes.length) await logAdmin(p.name, 'Carrier receipt details changed', { changes });
       return await state();
     }
     if (b?.op === 'test' && carrier) {
