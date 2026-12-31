@@ -69,15 +69,19 @@ type DocType = {
 const safe = (s: string) => s.replace(/[\\/:*?"<>|\p{C}]/gu, '-');
 const named = (what: string, a: Doc) => safe(`${what} - booking ${text(a.no)}${a.date ? ` - ${text(a.date)}` : ''}.pdf`);
 const buffer = async (b: Blob) => Buffer.from(await b.arrayBuffer());
-const pack = async (p: Papers, a: Doc): Promise<File> => {
-  const pages = [];
-  for (const [, on, make] of p.paperParts(a)) if (on) pages.push(...(await make()));
-  return { filename: p.paperName(a), content: await toPdf(p, pages) };
+const pages = async (p: Papers, a: Doc) => {
+  const out = [];
+  for (const [, on, make] of p.paperParts(a)) if (on) out.push(...(await make()));
+  return out;
 };
+const pack = async (p: Papers, a: Doc): Promise<File> => ({ filename: p.paperName(a), content: await toPdf(p, await pages(p, a)) });
 const decl = async (p: Papers, a: Doc): Promise<File> => {
   const b = isChecklist(a.tcd) && a.ild ? p.ildJ(a) : a;
   return { filename: p.tcdName(b), content: await toPdf(p, await p.tcdPages(b)) };
 };
+// The Asahi paperwork leaves out O'Brien's own load declaration, so "All paperwork" adds it.
+const packAll = async (p: Papers, a: Doc): Promise<File> =>
+  isAsahi(a) ? { filename: named('All paperwork', a), content: await toPdf(p, [...(await pages(p, a)), ...(await p.tcdPages(isChecklist(a.tcd) ? p.ildJ(a) : a))]) } : pack(p, a);
 const DRIVER = "the driver's name, signature, induction number and answers about their fitness to drive";
 
 export const DOCS = {
@@ -88,9 +92,9 @@ export const DOCS = {
   'doc-confirm': { label: 'Load confirmation (carrier copy)', tasks: LOADS, fits: isLoad, missing: checkSheet, make: async (p, a) => ({ filename: p.carrierName(a), content: await buffer(await p.carrierPdf(a)) }) },
   'doc-receipt': { label: 'Loaded / unloaded receipt', tasks: [...LOADS, ...UNLOADS], fits: isTruck, missing: () => '', make: async (_p, a) => (await receiptMail(a, (await dockStore().window('9999-12-31', '9999-12-31')).docks)).attachments![0] as File },
   'doc-asahi-check': { label: "Asahi's vehicle and container checklist", tasks: LOADS, only: 'Asahi', fits: isAsahi, missing: checklist, make: async (p, a) => ({ filename: p.tcdName(a), content: await toPdf(p, await p.tcdPages(a)) }) },
-  'doc-asahi': { label: 'Asahi paperwork, all in one', tasks: LOADS, only: 'Asahi', has: `${DRIVER}, and the forklift operator's comments`, fits: isAsahi, missing: all, make: pack },
+  'doc-asahi': { label: 'Asahi paperwork, all in one', tasks: LOADS, only: 'Asahi', has: `${DRIVER}, and the forklift operator's comments`, fits: isAsahi, missing: (a) => first(driver(a), checklist(a)), make: pack },
   'doc-nestle': { label: 'Nestle paperwork, all in one', tasks: LOADS, only: 'Nestle', has: `${DRIVER}, and the forklift operator's comments`, fits: isNestleLoad, missing: nestle, make: pack },
-  'doc-all': { label: 'All paperwork, in one PDF', tasks: [...LOADS, ...UNLOADS], has: `${DRIVER}, and the forklift operator's comments`, fits: isTruck, missing: all, make: pack },
+  'doc-all': { label: 'All paperwork, in one PDF', tasks: [...LOADS, ...UNLOADS], has: `${DRIVER}, and the forklift operator's comments`, fits: isTruck, missing: all, make: packAll },
   'doc-booking': { label: 'Full booking details', tasks: [...LOADS, ...UNLOADS, 'Task'], has: `our notes, the booking's full history (which can show the driver's licence number), the driver's mobile, and ${DRIVER}`, fits: () => true, missing: booking, make: async (p, a) => ({ filename: p.bookingName(a), content: await toPdf(p, await p.bookingPages(a)) }) },
 } satisfies Record<string, DocType>;
 export type DocEvent = keyof typeof DOCS;

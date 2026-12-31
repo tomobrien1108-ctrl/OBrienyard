@@ -1901,7 +1901,8 @@ async function corPage(j){const dc=j.decl,A=dc.a||{},B=dc.b||{},C=dc.c||{},D=dc.
  font(14);x.fillStyle='#666';x.fillText(`Filled in from the driver's check-in and the forklift check sheet · booking #${j.no} · ${SITE()} · printed ${dmy(today())} ${hm(Date.now())}`,M,PH-28);
  return c}
 // A booking's paperwork, in order: [what, is it done, its pages].
-const paperParts=j=>isTask(j)||j.isNew?[]:isNestle(j)?nesParts(j):[['driver declaration',!!(j.decl&&(j.decl.at||j.decl.d)),async()=>[await abPage(j)]],...(kind(j)==='out'?[['forklift check sheet',!!(j.fk&&j.fk.sheetAt),async()=>[await sheetPage(j)]],[isIldOut(j.tcd)||!j.tcd&&!asahiSheet(j)?'load declaration':'vehicle inspection',!!j.tcd,()=>tcdPages(j)],...(j.ild||bothSheets(j)||wrongSheet(j)?[['load declaration',!!j.ild,()=>tcdPages(ildJ(j))]]:[])]:[['trailer inspection',!!j.tcd,()=>tcdPages(j)]])];
+// An Asahi load leaves out O'Brien's own load declaration (v 2): Asahi don't need it. It has its own download on the booking (tcdPanel) and in File exports.
+const paperParts=j=>isTask(j)||j.isNew?[]:isNestle(j)?nesParts(j):[['driver declaration',!!(j.decl&&(j.decl.at||j.decl.d)),async()=>[await abPage(j)]],...(kind(j)==='out'?[['forklift check sheet',!!(j.fk&&j.fk.sheetAt),async()=>[await sheetPage(j)]],...(isAsahiLoad(j)?[['vehicle inspection',!!j.tcd&&j.tcd.v!==2,()=>tcdPages(j)]]:[[isIldOut(j.tcd)||!j.tcd?'load declaration':'vehicle inspection',!!j.tcd,()=>tcdPages(j)],...(j.ild||bothSheets(j)||wrongSheet(j)?[['load declaration',!!j.ild,()=>tcdPages(ildJ(j))]]:[])])]:[['trailer inspection',!!j.tcd,()=>tcdPages(j)]])];
 const hasPaper=j=>paperParts(j).some(p=>p[1]);
 const andList=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a[0]||'';
 const paperNote=j=>{const P=paperParts(j),on=P.filter(p=>p[1]).map(p=>p[0]),off=P.filter(p=>!p[1]).map(p=>p[0]);return(on.length?'Has the '+andList(on)+'.':'')+(off.length?(on.length?' ':'')+'Not done yet: '+andList(off)+'.':'')};
