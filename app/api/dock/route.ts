@@ -1,12 +1,16 @@
 import { NextResponse, after } from 'next/server';
 import { serverError } from '@/lib/api-error';
-import { getSession } from '@/lib/session';
+import { getSession, onTablets } from '@/lib/session';
 import { archiveBefore, autoArchive, bayOps, bookingRequest, dockStore, isCol, isDocId, nextBookingNo, opNumbers, renameInBooking, type Doc } from '@/lib/dock';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
+import { sendDue } from '@/lib/dock-notify';
 import { isNestleLoad } from '@/lib/nestle';
 import { keepEmailed } from '@/lib/nestle-mail';
 import { beforeReset, keepReset } from '@/lib/dock-reset';
+import { markAlloc } from '@/lib/dock-alert';
+import { keepMovedIn } from '@/lib/dock-checkin-move';
+import { crossDockLoad, keepXdLink } from '@/lib/cross-dock';
 import { keepDeleted, remember } from '@/lib/dock-undo';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
@@ -55,6 +59,8 @@ export async function GET(req: Request) {
     const headers = { 'Cache-Control': 'no-store' };
     // While the dock app is open, book any new warehouse emails (every 2 minutes at most), after answering.
     after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
+    // Send any file exports that are due.
+    after(() => sendDue().catch((e) => console.error('[dock notify]', e)));
     // Once a day, move bookings older than the archive cut-off out of the live list.
     after(() => autoArchive(getStore()).catch((e) => console.error('[dock archive]', e)));
     // Bookings dated before this are in the archive: the page asks for them when someone looks at an old day or searches.
@@ -76,11 +82,13 @@ export async function GET(req: Request) {
       const appts = data.appts.filter((a) => typeof a.door === 'string' && mine.has(a.door));
       return NextResponse.json({ ...data, lists: withoutContacts(data.lists), docks, appts, at: now, me, staff }, { headers });
     }
+    // Who is signed in on the yard tablets now, for the Operator column on the bookings list.
+    const on = await onTablets();
     if (since && !Number.isNaN(Date.parse(since))) {
-      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me, archive }, { headers });
+      return NextResponse.json({ ...(await dockStore().since(since)), delta: true, at: now, me, archive, on }, { headers });
     }
     const data = await dockStore().all();
-    return NextResponse.json({ ...data, at: now, me, staff, archive }, { headers });
+    return NextResponse.json({ ...data, at: now, me, staff, archive, on }, { headers });
   } catch (e) {
     return serverError('dock load', e);
   }
@@ -161,10 +169,15 @@ export async function POST(req: Request) {
         if (role === 'forklift') return NextResponse.json({ error: `The office reset job #${old!.no}. Check it and start again.` }, { status: 409 });
         data = keepReset(old!, data) as typeof data;
       }
+      if (body.col === 'appts') data = keepXdLink(old, keepMovedIn(old, data) as Doc) as typeof data;
       if (body.col === 'appts' && isNestleLoad(data)) data = keepEmailed(old, data);
+      // A booking that has gone to a different operator pops up on their tablet as a new job.
+      if (body.col === 'appts') data = markAlloc(old, data, s.name) as typeof data;
       await dockStore().put(body.col, body.id, data);
       // Remember what the office changed, for the Undo button. The save has gone in, so a problem here mustn't look like a failed save.
       if (old && role !== 'forklift') await remember(old, data, { sub: s.sub, name: s.name }).catch((e) => console.error('[dock undo]', e));
+      // A cross-dock unload that's now done gets its load. If this fails the screen sends the save again, which is safe.
+      if (body.col === 'appts') await crossDockLoad(body.id, s.name);
       // Counted so a burst of changes by one person stands out.
       if (body.col === 'appts') await track({ kind: 'edit', staffId: s.sub, name: s.name, role, detail: `Changed booking ${(body.data as Doc).no ?? body.id}` });
     } else {

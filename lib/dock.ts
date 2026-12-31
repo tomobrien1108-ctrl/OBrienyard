@@ -1,6 +1,8 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { eventRules } from './dock-exports';
+import { noteChange } from './dock-notify';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import { isNestleLoad } from './nestle';
 
@@ -30,6 +32,8 @@ export const opNumbers = (docks: Doc[]): Map<string, number> =>
       .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
       .map((d, i) => [d.id, i + 1]),
   );
+// An Unload whose goods go straight out again: see lib/cross-dock.ts.
+export const XD_UNLOAD = 'Cross-dock unload';
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
@@ -131,10 +135,11 @@ class SupabaseDock implements Store {
   }
   async archiveBefore(date: string) {
     // Never archive the booking with the highest number: new booking numbers carry on from it.
+    // Nor one with no date, which is still waiting for one: '' sorts before every date, so the search starts from '0'.
     const top = await this.topNo();
     let moved = 0;
     for (let round = 0; round < 20; round++) {
-      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').lt('data->>date', date).order('id').limit(200);
+      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').gte('data->>date', '0').lt('data->>date', date).order('id').limit(200);
       if (error) throw new Error(error.message);
       const rows = (data ?? []).filter((r) => !(top && r.id === top));
       if (!rows.length) break;
@@ -256,7 +261,7 @@ class MemoryDock implements Store {
     const a = this.arch.get(id);
     if (!a) return false;
     this.arch.delete(id);
-    await this.put('appts', id, a);
+    this.docs.set('appts/' + id, { col: 'appts', id, data: a, updated_at: new Date().toISOString() });
     return true;
   }
   async saveFile(bytes: Uint8Array, mime: string) {
@@ -269,12 +274,29 @@ class MemoryDock implements Store {
   }
 }
 
+// Every booking save, from any screen, tablet or warehouse email, is checked against the file exports.
+// A problem there never stops the booking being saved.
+function withNotify(store: Store): Store {
+  const put = store.put.bind(store);
+  const quiet = (e: unknown) => (console.error('[dock notify]', e), null);
+  store.put = async (col, id, data) => {
+    const rules = col === 'appts' ? ((await eventRules().catch(quiet)) ?? []).filter((r) => r.on) : [];
+    if (!rules.length) return put(col, id, data);
+    // A deleted booking being put back (see undoDelete) is compared with how it was, so it isn't emailed as a new one.
+    const before = async () => (await store.get(col, id)) ?? ((await store.get('deleted', id))?.booking as Doc | undefined) ?? null;
+    const prev = await before().then((d) => ({ d }), quiet);
+    await put(col, id, data);
+    if (prev) await noteChange(rules, prev.d, { ...data, id }).catch(quiet);
+  };
+  return store;
+}
+
 const g = globalThis as unknown as { __dockStore?: Store };
 export function dockStore(): Store {
   if (g.__dockStore) return g.__dockStore;
   const url = supabaseUrl();
   const key = supabaseServiceKey();
-  g.__dockStore = url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock();
+  g.__dockStore = withNotify(url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock());
   return g.__dockStore;
 }
 
@@ -300,7 +322,7 @@ export function driverCanReturn(a: Doc) {
   return a.status === 'Completed' && !!decl?.pre && !steps?.signed;
 }
 
-// A driver looking for their booking: an exact booking number, rego, container number or PO / reference.
+// A driver looking for their booking: an exact booking number, container number or PO / reference (not the rego: Tom, Dec 2026).
 // Phones only ever get the bookings they search for this way (or already have open), never the whole list.
 const norm = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 // A PO / reference can hold more than one number ("13791598 24-12", "PO 13791598 / 13791602"): each part of 4 or
@@ -316,7 +338,7 @@ function refKeys(v: unknown) {
 export function driverMatch(a: Doc, q: string) {
   const n = norm(q);
   if (n.length < 3) return false;
-  if (String(a.no ?? '') === n || norm(a.rego) === n || norm(a.trailer) === n || norm(a.container) === n) return true;
+  if (String(a.no ?? '') === n || norm(a.container) === n) return true;
   const m = noPO(n);
   const ref = refKeys(a.ref), job = refKeys(a.jobref);
   return ref.has(n) || ref.has(m) || job.has(n) || job.has(m);
@@ -350,10 +372,14 @@ export async function autoArchive(settings: Settings, force = false) {
 // Only what the driver screens show. No phone numbers, notes, documents or office history.
 export function forDriver(a: Doc): Doc {
   // No licence numbers, and no signature images: a phone only ever needs to know it was signed.
-  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'dk', 'driver', 'rego', 'trailer', 'container', 'status', 'steps', 'delayed'];
+  const keep = ['id', 'no', 'ref', 'task', 'carrier', 'pallets', 'ptype', 'date', 'start', 'duration', 'door', 'dk', 'driver', 'rego', 'trailer', 'ttype', 'container', 'status', 'steps', 'delayed'];
   const out: Record<string, unknown> = {};
   for (const k of keep) if (a[k] !== undefined) out[k] = a[k];
   if (isNestleLoad(a)) out.form = 'nestle'; // which declaration to show; the customer's name itself isn't sent
+  // Trailer regos on the declaration: Asahi loads need them, Nestle and Mars loads don't, anything else does (Tom, Dec 2026).
+  const sup = String(a.supplier ?? '');
+  const asahi = a.task === 'Load' && /\basahi\b/i.test(sup);
+  out.trl = asahi || !(isNestleLoad(a) || (a.task === 'Load' && /\bmars\b/i.test(sup))) ? 1 : 0;
   if (a.pod && typeof a.pod === 'object') {
     const { sig: _sig, ...pod } = a.pod as Record<string, unknown>;
     out.pod = pod;
@@ -524,7 +550,7 @@ export function bookingRequest(id: string, d: Record<string, unknown>, by: strin
 // ---- When someone's name changes ----
 
 // A booking the forklift operator has finished. It keeps the name it was signed with.
-const jobDone = (a: Doc) => {
+export const jobDone = (a: Doc) => {
   const steps = (a.steps ?? {}) as Record<string, unknown>;
   const fk = a.fk as Record<string, unknown> | undefined;
   return ['Completed', 'Cancelled', 'No-show'].includes(String(a.status)) || !!steps.signed || !!(steps.loaded && (!fk || fk.sheetAt));
@@ -537,6 +563,11 @@ export function renameInBooking(a: Doc, from: string, to: string): Doc | null {
   let changed = false;
   if (a.reqBy === from) {
     next.reqBy = to;
+    changed = true;
+  }
+  // Otherwise a job they've acknowledged would pop up again under the new name.
+  if (Array.isArray(a.ack) && a.ack.some((x) => x?.by === from)) {
+    next.ack = a.ack.map((x) => (x?.by === from ? { ...x, by: to } : x));
     changed = true;
   }
   if (!jobDone(a)) {
