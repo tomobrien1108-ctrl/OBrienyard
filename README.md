@@ -26,7 +26,7 @@ Built for a tablet out in the yard: landscape layout, big glove-friendly targets
 
 ## Dock settings pages
 
-In the dock app, **Settings > Operators, carriers & users** opens out into one page per section. Each has its own address: `/dock#docks/` then `operators`, `lists`, `site`, `fleet`, `links`, `device`, `users`, `mail` or `inducted`. Plain `/dock#docks` lists them all. To add a section, add a line to `SECS` in `public/dock/app.html`.
+In the dock app, **Settings > Operators, carriers & users** opens out into one page per section. Each has its own address: `/dock#docks/` then `operators`, `lists`, `site`, `fleet`, `links`, `remind`, `device`, `users`, `mail` or `inducted`. Plain `/dock#docks` lists them all. To add a section, add a line to `SECS` in `public/dock/app.html`.
 
 **Carriers & customers** has a row for each one: name, contact, email (several with commas) and phone. The names stay in `carriers` and `suppliers` in the lists, which everything else reads; the contact details sit beside them in `contacts`, by name. Requesters, forklift sign-ins and drivers are never sent the contact details.
 
@@ -52,6 +52,8 @@ It checks every 2 minutes while the dock app or yard board is open, and every 5 
 6. Get the .wms emails there: add the Gmail address to the .wms notification recipients, or in Outlook make a rule that **Redirects** them to it (Redirect keeps `no-reply@dotwms.com` as the sender; Forward makes it look like they came from you, so clear "Only emails from"). Microsoft 365 may block automatic sending to outside addresses until IT allows it.
 
 The first check only looks at the last day of email, so turning it on doesn't book an old backlog.
+
+**Pick-up time reminders:** under **Operators, carriers & users > Pick-up time reminders**, a Super user turns on a daily email to carriers. At 14:00 (Melbourne time) the 5-minute timer finds the approved Load bookings dated tomorrow with no time, and sends each carrier one email listing theirs. It goes to the carrier's email under **Carriers & customers**, or else the contact email on the booking. Replies go to the address set on that page. If sending fails it tries again every 5 minutes until 17:00. The page previews tomorrow's emails and lists the loads that can't get one, and each booking's history says whether it went. It's off until someone turns it on. The code is `lib/carrier-remind.ts` and `app/api/dock/remind`.
 
 **Emailing PDFs from the same Gmail:** once the app password is in, a booking has an **Email PDF** button (Supervisors and Super users). It makes the same PDF as Export as PDF, declarations included, and sends it from the Gmail account to the addresses typed in (up to 10). The default addresses are set in **Send PDFs to** on the same panel. Each send is written in the booking's history.
 
