@@ -86,6 +86,13 @@ const PARTS: Record<string, string> = {
   rec: 'Recurring booking', xdLoad: 'Cross-dock link', xdFrom: 'Cross-dock link', contact: 'Contact', lic: 'Driver licence',
 };
 
+// Copies of what's already listed (the CHEP docket, seals and finish time), and the saved PDF of a sheet, which is made again when needed.
+const gist = (k: string, v: unknown) => {
+  if (k === 'fk') { const { chep: _c, seal: _s, end: _e, was: _w, ...rest } = obj(v); return rest; }
+  if (k === 'tcd' || k === 'ild') { const { pdf: _p, ...rest } = obj(v); return rest; }
+  return v;
+};
+
 function bookingChanges(old: Doc, next: Doc, ops: Map<string, number>): Change[] {
   const out: Change[] = [];
   for (const [f, label] of Object.entries(FIELDS)) {
@@ -94,7 +101,7 @@ function bookingChanges(old: Doc, next: Doc, ops: Map<string, number>): Change[]
   }
   const parts = new Set<string>();
   for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) {
-    if (!(k in FIELDS) && !SKIP.has(k) && !same(old[k], next[k])) parts.add(PARTS[k] ?? 'Other details');
+    if (!(k in FIELDS) && !SKIP.has(k) && !same(gist(k, old[k]), gist(k, next[k]))) parts.add(PARTS[k] ?? 'Other details');
   }
   return [...out, ...[...parts].map((label) => ({ label }))];
 }
