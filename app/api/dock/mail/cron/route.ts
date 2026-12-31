@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { serverError } from '@/lib/api-error';
-import { autoArchive } from '@/lib/dock';
+import { autoArchive, autoRollover } from '@/lib/dock';
 import { sendDue } from '@/lib/dock-notify';
 
 export const dynamic = 'force-dynamic';
@@ -28,8 +28,10 @@ export async function GET(req: Request) {
   try {
     const r = await checkMailbox(getStore(), true);
     // Also the daily archive of old bookings (it skips itself if it ran in the last 12 hours).
+    // And the daily roll-over of bookings nobody started or finished onto today (once per Sydney day).
+    const ro = await autoRollover(getStore()).catch((e) => (console.error('[dock rollover]', e), null));
     const a = await autoArchive(getStore()).catch((e) => (console.error('[dock archive]', e), null));
-    return NextResponse.json({ ok: true, checked: !!r, error: r?.error, archived: a?.moved ?? 0, exported: await exporting });
+    return NextResponse.json({ ok: true, checked: !!r, error: r?.error, archived: a?.moved ?? 0, rolled: ro?.rolled ?? 0, exported: await exporting });
   } catch (e) {
     await exporting;
     return serverError('dock mail cron', e);
