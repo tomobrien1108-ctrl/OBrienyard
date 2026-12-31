@@ -3,10 +3,10 @@ import { serverError } from '@/lib/api-error';
 import { logAdmin } from '@/lib/dock-log';
 import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
-import { sheetToText, sheetsToOrders, bookFromEmail, addresses, canSend, checkMailbox, rereadMailbox, getMailSettings, mailReader, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
+import { sheetToText, sheetsToOrders, bookFromEmail, addresses, canSend, checkMailbox, rereadMailbox, getMailSettings, mailReader, getMailStatus, getMailStep, mailBusy, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 // Warehouse booking emails: settings, status, "check now", and paste-an-email (try it, or book from it by hand).
 // Only Super users (the panel is on Operators, carriers & users). Read fresh, so a role change applies at once.
@@ -22,10 +22,10 @@ export async function GET() {
   if (!s) return res;
   try {
     const store = getStore();
-    const [settings, status] = await Promise.all([getMailSettings(store), getMailStatus(store)]);
+    const [settings, status, step] = await Promise.all([getMailSettings(store), getMailStatus(store), getMailStep(store)]);
     const { done: _done, ...st } = status;
     const reader = mailReader(settings.mailbox);
-    return NextResponse.json({ settings, status: st, graph: reader.ready, reader: reader.kind, sender: canSend(settings.mailbox), isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ settings, status: st, step, graph: reader.ready, reader: reader.kind, sender: canSend(settings.mailbox), isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('dock mail', e);
   }
@@ -59,6 +59,8 @@ export async function POST(req: Request) {
     if (b.op === 'check') {
       const reader = mailReader((await getMailSettings(store)).mailbox);
       if (!reader.ready) return NextResponse.json({ error: reader.kind === 'gmail' ? 'The Gmail app password isn\'t set yet (GMAIL_APP_PASSWORD in Vercel).' : 'The board\'s Microsoft app isn\'t set up yet (MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET).' }, { status: 400 });
+      const busy = await mailBusy(store);
+      if (busy) return NextResponse.json({ error: `A check is already running (${busy}). Reload this page in a few minutes to see how it went.` }, { status: 409 });
       const r = b.op === 'check' && b.days ? await rereadMailbox(store, Math.min(14, Math.max(1, Number(b.days) || 3))) : await checkMailbox(store, true);
       if (!r) return NextResponse.json({ error: 'Add the mailbox and turn it on first.' }, { status: 400 });
       const { done: _done, ...st } = r;
