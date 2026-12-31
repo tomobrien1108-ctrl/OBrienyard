@@ -581,6 +581,11 @@ export function renameInBooking(a: Doc, from: string, to: string): Doc | null {
     changed = true;
   }
   if (!jobDone(a)) {
+    const who = a.who as Record<string, unknown> | undefined;
+    if (who && who.name === from) {
+      next.who = { ...who, name: to };
+      changed = true;
+    }
     if (a.forklift === from) {
       next.forklift = to;
       changed = true;

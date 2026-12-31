@@ -145,6 +145,12 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
   return c.length ? c.reduce((a, b) => (b[1] >= a[1] ? b : a))[0] : st;
 }
 
+// The forklift operator the office picked on the booking, while it's still under that operator number and they're still ticked there. Same test as whoOf() in app.html.
+const pickedFor = (j: Doc, bay: Doc | undefined) => {
+  const w = j.who as { name: string; door: string; t: number } | null | undefined;
+  return w && w.door === j.door && bayOps(bay).includes(w.name) ? w : null;
+};
+
 // Who is on a booking now, worked out the same way as fkNames() in public/dock/app.html (the rule is explained there). Change both together.
 export function forkliftNames(j: Doc, bay: Doc | undefined, on: OnTablet[], appts: Doc[]): string[] {
   const started = (j.fk as { by?: unknown } | undefined)?.by;
@@ -153,12 +159,14 @@ export function forkliftNames(j: Doc, bay: Doc | undefined, on: OnTablet[], appt
   const over = jobDone(j);
   const latest = String(j.forklift || '');
   const by = !over && (ops.includes(latest) || on.some((x) => x.name === latest)) ? latest : String(started || latest);
-  const hand = j.fkHand as { from?: unknown } | undefined;
+  const hand = j.fkHand as { from?: unknown; t?: unknown } | undefined;
   const owner = !hand && by && by !== 'Forklift' && (started || ops.includes(by)) ? by : '';
-  if (over) return owner ? [owner] : only;
+  const w = pickedFor(j, bay);
+  const wt = w && !(hand && hand.from === w.name && Number(hand.t) > w.t) ? w.t : 0;
+  if (over) return owner ? [owner] : w ? [w.name] : only;
   const here = on.filter((x) => ops.includes(x.name) && x.name !== hand?.from).sort((a, b) => Math.max(b.at, b.jobAt ?? 0) - Math.max(a.at, a.jobAt ?? 0));
   const open = here.filter((x) => x.job === j.id).sort((a, b) => b.jobAt! - a.jobAt!);
-  if (!owner) return open.length ? [open[0].name] : here.length ? [here[0].name] : only;
+  if (!owner) return wt ? [w!.name] : open.length ? [open[0].name] : here.length ? [here[0].name] : only;
   const own = on.filter((x) => x.name === owner);
   const last = Math.max(
     0,
@@ -166,6 +174,7 @@ export function forkliftNames(j: Doc, bay: Doc | undefined, on: OnTablet[], appt
     ...own.map((x) => (x.job === j.id ? x.jobAt! : x.at)),
   );
   const busy = (n: string) => on.some((x) => x.name === n && x.job && x.job !== j.id) || appts.some((a) => a.id !== j.id && a.date === j.date && a.forklift === n && !a.fkHand && !jobDone(a));
+  if (wt > last && !(open.length && open[0].jobAt! > wt)) return [w!.name];
   if (open.length && open[0].jobAt! > last) return [open[0].name];
   const next = here.find((x) => x.name !== owner && x.at > last && !busy(x.name));
   if (next) return [next.name];

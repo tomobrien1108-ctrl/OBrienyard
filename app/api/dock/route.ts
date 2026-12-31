@@ -119,7 +119,11 @@ export async function POST(req: Request) {
       const old = await dockStore().get('appts', body.id);
       const bay = old && typeof old.door === 'string' && old.door ? await dockStore().get('docks', old.door) : null;
       if (!old || !bay || !bayOps(bay).some((n) => n === s.name || n === signedInAs)) return refuse('Forklift view can only update their own bookings.');
-      if (body.data && typeof body.data === 'object') (body.data as Doc).door = old.door;
+      if (body.data && typeof body.data === 'object') {
+        (body.data as Doc).door = old.door;
+        // Only the office picks who does a job, so a tablet with an older copy can't put it back.
+        (body.data as Doc).who = old.who;
+      }
     }
     // Their name changed while they were signed in: a save from before the page caught up (or from a tablet that
     // was offline) still has the old name on the job.
@@ -150,6 +154,7 @@ export async function POST(req: Request) {
       const timed = !old || old.date !== d.date || old.start !== d.start || Number(old.duration) !== Number(d.duration);
       d.door = old ? (old.door ?? '') : '';
       d.dk = old ? (old.dk ?? '') : '';
+      d.who = old?.who;
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
       if (old?.staged) d.staged = old.staged;

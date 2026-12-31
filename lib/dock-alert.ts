@@ -11,13 +11,17 @@ type Hist = { t?: number; what?: string; by?: string };
 const allocOf = (a: Doc | null) => a?.alloc as Alloc | undefined;
 const acksOf = (a: Doc | null) => (Array.isArray(a?.ack) ? (a.ack as Ack[]) : []);
 const histOf = (a: Doc | null) => (Array.isArray(a?.history) ? (a.history as Hist[]) : []);
+const whoOf = (a: Doc | null) => a?.who as { name: string; door: string } | null | undefined; // the person the office picked on the booking
 const ACKED = 'Job acknowledged';
 
-// The booking as it should be saved: marked as a new job if it has gone to a different operator, otherwise with its mark as it was.
+// The booking as it should be saved: marked as a new job if it has gone to a different operator or been given to someone else by name, otherwise with its mark as it was.
 export function markAlloc(old: Doc | null, sent: Doc, by: string): Doc {
   const { alloc: _alloc, ack: _ack, ...next } = sent as Doc & { alloc?: unknown; ack?: unknown };
   const out: Doc = next as Doc;
-  if (out.door && out.door !== old?.door) out.alloc = { t: Date.now(), by } satisfies Alloc;
+  // Someone picked for one operator number doesn't follow the booking to another.
+  if (!whoOf(out) || whoOf(out)!.door !== out.door) delete out.who;
+  const given = whoOf(out)?.name;
+  if (out.door && (out.door !== old?.door || (given && given !== whoOf(old)?.name))) out.alloc = { t: Date.now(), by } satisfies Alloc;
   else if (out.door && old) {
     if (old.alloc) out.alloc = old.alloc;
     if (old.ack) out.ack = old.ack;
