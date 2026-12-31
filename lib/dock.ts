@@ -2,6 +2,7 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { eventRules } from './dock-exports';
+import { LiveDocs } from './dock-live';
 import { noteChange } from './dock-notify';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import { isNestleLoad } from './nestle';
@@ -85,38 +86,25 @@ function split(rows: { col: string; id: string; data: unknown }[]): DockData {
 
 class SupabaseDock implements Store {
   private bucketReady = false;
-  constructor(private db: SupabaseClient) {}
+  private live: LiveDocs;
+  constructor(private db: SupabaseClient) {
+    this.live = new LiveDocs(db, DOCK_COLS);
+  }
 
   async all() {
-    const rows: { col: string; id: string; data: unknown }[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await this.db.from('dock_docs').select('col,id,data').in('col', DOCK_COLS).order('col').order('id').range(from, from + 999);
-      if (error) throw new Error(error.message);
-      rows.push(...(data ?? []));
-      if (!data || data.length < 1000) break;
-    }
-    return split(rows);
+    return split(await this.live.read());
   }
   async window(from: string, to: string) {
-    const [a, rest] = await Promise.all([
-      this.db.from('dock_docs').select('col,id,data').eq('col', 'appts').gte('data->>date', from).lte('data->>date', to).limit(5000),
-      this.db.from('dock_docs').select('col,id,data').in('col', ['docks', 'settings']).limit(1000),
-    ]);
-    if (a.error) throw new Error(a.error.message);
-    if (rest.error) throw new Error(rest.error.message);
-    return split([...(a.data ?? []), ...(rest.data ?? [])]);
+    return split(
+      await this.live.read((r) => {
+        const date = (r.data as Doc).date;
+        return r.col !== 'appts' || (typeof date === 'string' && date >= from && date <= to);
+      }),
+    );
   }
   async since(t: string) {
-    const { data: changed, error } = await this.db.from('dock_docs').select('col,id,data').in('col', DOCK_COLS).gt('updated_at', t).limit(1000);
-    if (error) throw new Error(error.message);
-    const ids: { col: string; id: string }[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error: e2 } = await this.db.from('dock_docs').select('col,id').in('col', ['appts', 'docks']).order('col').order('id').range(from, from + 999);
-      if (e2) throw new Error(e2.message);
-      ids.push(...(data ?? []));
-      if (!data || data.length < 1000) break;
-    }
-    return delta(changed ?? [], ids);
+    const { changed, ids } = await this.live.since(t);
+    return delta(changed, ids);
   }
   async get(col: DockCol | UndoCol, id: string) {
     const { data, error } = await this.db.from('dock_docs').select('data').eq('col', col).eq('id', id).maybeSingle();

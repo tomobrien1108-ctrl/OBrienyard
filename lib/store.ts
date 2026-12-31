@@ -214,7 +214,22 @@ class SupabaseStore implements Store {
     return { ok: true as const, staff: { id: s.id, name: s.name, can_move: s.can_move !== false, is_admin: !!s.is_admin, dock_role: s.dock_role ?? null, yard_access: s.yard_access ?? null, portal_access: s.portal_access ?? null } };
   }
 
+  // Every open board asks every 5 seconds, so what was read last time is used again unless something has changed.
+  // Every change to a container sets its updated_at and adds a movement; a delete changes the counts.
+  private board: { mark: string; state: BoardState } | null = null;
   async getState(): Promise<BoardState> {
+    const [c, m] = await Promise.all([
+      this.db.from('containers').select('updated_at', { count: 'exact' }).eq('active', true).order('updated_at', { ascending: false }).limit(1),
+      this.db.from('movements').select('id', { count: 'exact' }).order('id', { ascending: false }).limit(1),
+    ]);
+    if (c.error) throw c.error;
+    if (m.error) throw m.error;
+    const mark = JSON.stringify([c.count, c.data, m.count, m.data]);
+    if (this.board?.mark !== mark) this.board = { mark, state: await this.readState() };
+    return structuredClone(this.board.state);
+  }
+
+  private async readState(): Promise<BoardState> {
     const [c, m] = await Promise.all([
       this.db.from('containers').select('id,board,zone,slot,customer,line,tag,eta,reused_at,notes,size,import_weight,export_weight,load,updated_at,updated_by').eq('active', true).limit(5000),
       this.db.from('movements').select('id,container_id,board,action,from_place,to_place,detail,staff_name,at').order('at', { ascending: false }).limit(LOG_LIMIT),
