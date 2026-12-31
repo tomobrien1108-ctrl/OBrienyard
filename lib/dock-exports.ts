@@ -1,6 +1,7 @@
 import 'server-only';
 import { receiptRule } from './carrier-receipt';
 import { COLS, dayBefore, dayReport, longDay } from './day-report';
+import { isDoc, type DocEvent } from './dock-docs';
 import { isEvent, newRow, queue, ruleMatches, type NotifyEvent } from './dock-notify';
 import type { Outgoing } from './gmail';
 import { partsText, type MailPart } from './mail-layout';
@@ -18,7 +19,7 @@ export type ExportDef = {
   carrier: string;
   carriers?: string[]; // carrier receipts only (lib/carrier-receipt.ts): any of these
   tasks: string[]; // none: all. The names in TASKS
-  type: typeof DAILY | NotifyEvent;
+  type: typeof DAILY | NotifyEvent | DocEvent;
   time: string; // daily only, on the half hour
   to: string[];
   dow: DayCond; // 0 is Sunday
@@ -40,7 +41,7 @@ export const getExports = async () => ((await getStore().getSetting<(ExportDef &
 export const setExports = (l: ExportDef[]) => getStore().setSetting(KEY, l);
 // Everything a booking save can set off: the exports, and the receipts emailed to carriers.
 export const eventRules = async () => (await Promise.all([getExports(), receiptRule()])).flat();
-export const isType = (t: unknown): t is ExportDef['type'] => t === DAILY || isEvent(t);
+export const isType = (t: unknown): t is ExportDef['type'] => t === DAILY || isEvent(t) || isDoc(t);
 
 // Both conditions have to allow the day (Melbourne time) it's sent on.
 export function onThisDay(r: Pick<ExportDef, 'dow' | 'dom'>, date = yardNow().date) {

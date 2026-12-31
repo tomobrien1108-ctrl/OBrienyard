@@ -5,6 +5,7 @@ import { senders } from './carrier-mail';
 import { carrierEmails, RECEIPT, receiptMail, receiptSample, sameCarrier } from './carrier-receipt';
 import { bookingRows, COLS, dayBefore, longDay, taskName, toExcel, type Row } from './day-report';
 import { dockStore, type Doc } from './dock';
+import { docMail, docType, isDoc, withoutReceipts, type DocEvent } from './dock-docs';
 import { DAILY, dailyMail, eventRules, isDailySlot, onThisDay, queueDaily, type ExportDef } from './dock-exports';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import type { Outgoing } from './gmail';
@@ -36,6 +37,7 @@ const MAX_TRIES = 5;
 const MAX_TRIES_DAILY = 9; // about 8 hours: nothing else will send that day's file
 const GIVE_UP_MS = 24 * 3600e3;
 const STUCK_MS = 10 * 60e3;
+const DOC_DAYS = 7; // a job older than this is only being tidied up, so its documents aren't sent
 
 // ---------------- Which rules a change sets off ----------------
 
@@ -60,33 +62,46 @@ const HOLDS: Record<Exclude<NotifyEvent, 'changed'>, (a: Doc) => boolean> = {
   finished: (a) => finished(a) && !OFF.includes(String(a.status)),
   cancelled: (a) => OFF.includes(String(a.status)),
 };
+// A document (lib/dock-docs.ts) goes out when the job is finished and it's complete, whichever comes last.
+const holds = (e: NotifyEvent | DocEvent, a: Doc) => (isDoc(e) ? HOLDS.finished(a) && docType(e).fits(a) && !docType(e).missing(a) : e !== 'changed' && HOLDS[e](a));
 // These also go out when a booking is changed to fit the rule later, e.g. the carrier is filled in after it was booked.
-const LATE_MATCH: NotifyEvent[] = ['requested', 'booked', 'confirmed', 'picked'];
+const LATE_MATCH: (NotifyEvent | DocEvent)[] = ['requested', 'booked', 'confirmed', 'picked'];
 // A job started by mistake can be reset (lib/dock-reset.ts). These are then emailed again when they really happen.
-const WORK_EVENTS: NotifyEvent[] = ['arrived', 'started', 'finished'];
+const isWork = (e: string) => ['arrived', 'started', 'finished'].includes(e) || isDoc(e);
 
-export function eventsFor(r: ExportDef, prev: Doc | null, next: Doc): { event: NotifyEvent; key: string }[] {
-  if (!r.on || !isEvent(r.type) || !ruleMatches(r, next)) return [];
+const tooOld = (a: Doc) => Date.parse(String(a.date)) < Date.parse(yardNow().date) - DOC_DAYS * 864e5;
+
+export function eventsFor(r: ExportDef, prev: Doc | null, next: Doc): { event: NotifyEvent | DocEvent; key: string }[] {
+  if (!r.on || !(isEvent(r.type) || isDoc(r.type)) || !ruleMatches(r, next)) return [];
   // The office tidying up old bookings mustn't send carriers receipts for them.
   if (r.id === RECEIPT && String(next.date ?? '') < dayBefore(dayBefore(yardNow().date))) return [];
+  if (isDoc(r.type) && tooOld(next)) return [];
   const fitted = !!prev && ruleMatches(r, prev);
-  const out: { event: NotifyEvent; key: string }[] = [];
+  const out: { event: NotifyEvent | DocEvent; key: string }[] = [];
   for (const event of [r.type]) {
     if (event === 'changed') {
       const moved = prev && fitted && !!prev.date && live(prev) && live(next) && !finished(next) && (['date', 'start', 'door'] as const).some((k) => String(prev[k] ?? '') !== String(next[k] ?? ''));
       if (moved) out.push({ event, key: ['changed', next.date, next.start, next.door].map((x) => String(x ?? '')).join('|') });
       continue;
     }
-    const was = !!prev && HOLDS[event](prev);
+    const was = !!prev && holds(event, prev);
     // Going straight from Booked to Arrived isn't a confirmation.
-    if (!HOLDS[event](next) || (event === 'confirmed' && next.status !== 'Confirmed')) continue;
+    if (!holds(event, next) || (event === 'confirmed' && next.status !== 'Confirmed')) continue;
     // Undoing a reset puts the work back as it was: nothing new has happened.
-    if (WORK_EVENTS.includes(event) && prev?.resetAt && prev.resetAt !== next.resetAt) continue;
+    if (isWork(event) && prev?.resetAt && prev.resetAt !== next.resetAt) continue;
     // Turning down a request isn't cancelling a booking.
     if (event === 'cancelled' && (!prev || prev.status === 'Requested')) continue;
-    if (!was || (!fitted && LATE_MATCH.includes(event) && !finished(next))) out.push({ event, key: WORK_EVENTS.includes(event) && next.resetAt ? `${event}|${next.resetAt}` : event });
+    if (!was || (!fitted && LATE_MATCH.includes(event) && !finished(next))) out.push({ event, key: isWork(event) && next.resetAt ? `${event}|${next.resetAt}` : event });
   }
   return out;
+}
+
+// The job finished but the document isn't complete: nothing is sent, and the log says what it's waiting for.
+function waiting(r: ExportDef, prev: Doc | null, next: Doc): NotifyRow[] {
+  if (!r.on || !isDoc(r.type) || !ruleMatches(r, next) || tooOld(next) || !HOLDS.finished(next) || (prev && HOLDS.finished(prev))) return [];
+  const d = docType(r.type);
+  const why = d.fits(next) && d.missing(next);
+  return why ? [{ ...newRow(r, { appt_id: next.id, event: r.type, dedupe: `waiting|${next.resetAt ?? ''}`, no: Number(next.no) || null }), status: 'skipped', error: `${why} It's sent once that's done.` }] : [];
 }
 
 // ---------------- The queue and log ----------------
@@ -129,11 +144,11 @@ class SupabaseOutbox implements Outbox {
     if (error) throw new Error(error.message);
   }
   async claim() {
-    // One left at 'sending' means the server stopped part way: try it again. A receipt may have reached the carrier, so it isn't.
+    // One left at 'sending' means the server stopped part way: try it again. A receipt or document may have gone out, so it isn't.
     const old = iso(Date.now() - STUCK_MS);
-    const stuck = await this.t().update({ status: 'pending' }).eq('status', 'sending').neq('rule_id', RECEIPT).lt('next_at', old);
+    const stuck = await this.t().update({ status: 'pending' }).eq('status', 'sending').neq('rule_id', RECEIPT).not('event', 'like', 'doc-%').lt('next_at', old);
     if (stuck.error) throw new Error(stuck.error.message);
-    const unsure = await this.t().update({ status: 'failed', error: MAYBE_SENT }).eq('status', 'sending').eq('rule_id', RECEIPT).lt('next_at', old);
+    const unsure = await this.t().update({ status: 'failed', error: MAYBE_SENT }).eq('status', 'sending').or(`rule_id.eq.${RECEIPT},event.like.doc-*`).lt('next_at', old);
     if (unsure.error) throw new Error(unsure.error.message);
     const { data, error } = await this.t().update({ status: 'sending', next_at: iso() }).eq('status', 'pending').lte('next_at', iso()).select();
     if (error) throw new Error(error.message);
@@ -193,9 +208,10 @@ export const newRow = (r: ExportDef, x: Pick<NotifyRow, 'appt_id' | 'event' | 'd
 
 // A booking was saved: queue an email for every rule it sets off.
 export async function noteChange(rules: ExportDef[], prev: Doc | null, next: Doc) {
-  const rows = rules.filter((r) => onThisDay(r)).flatMap((r) =>
-    eventsFor(r, prev, next).map((e) => newRow(r, { appt_id: next.id, event: e.event, dedupe: e.key, no: Number(next.no) || null }, r.id === RECEIPT ? SETTLE_RECEIPT_MS : SETTLE_MS)),
-  );
+  const rows = rules.filter((r) => onThisDay(r)).flatMap((r) => [
+    ...eventsFor(r, prev, next).map((e) => newRow(r, { appt_id: next.id, event: e.event, dedupe: e.key, no: Number(next.no) || null }, r.id === RECEIPT || isDoc(r.type) ? SETTLE_RECEIPT_MS : SETTLE_MS)),
+    ...waiting(r, prev, next),
+  ]);
   if (rows.length) await outbox().add(rows);
 }
 
@@ -255,7 +271,7 @@ export async function sendDue(force = false) {
   const [rules, docks] = await Promise.all([eventRules(), allDocks()]);
   const groups = new Map<string, NotifyRow[]>();
   for (const r of due) {
-    const k = [r.rule_id, r.event, r.event === DAILY ? r.dedupe : r.rule_id === RECEIPT ? r.appt_id : ''].join('|');
+    const k = [r.rule_id, r.event, r.event === DAILY ? r.dedupe : r.rule_id === RECEIPT || isDoc(r.event) ? r.appt_id : ''].join('|');
     groups.set(k, [...(groups.get(k) ?? []), r]);
   }
   let sent = 0;
@@ -271,6 +287,7 @@ export async function sendDue(force = false) {
     const go: NotifyRow[] = [];
     const list: Doc[] = [];
     const receipt = rule.id === RECEIPT;
+    const once = receipt || isDoc(event);
     let to: string[] = [];
     try {
       let mail: Omit<Outgoing, 'to'>;
@@ -279,13 +296,13 @@ export async function sendDue(force = false) {
         go.push(...rows);
         mail = await dailyMail(rule, rows[0].dedupe);
       } else {
-        const ev = event as NotifyEvent;
+        const ev = event as NotifyEvent | DocEvent;
         for (const r of rows) {
           const a = await dockStore().get('appts', r.appt_id);
           if (Date.now() - Date.parse(r.created_at) > GIVE_UP_MS) await skip([r.id], 'Too old to send (more than a day).');
           else if (!a) await skip([r.id], 'The booking was deleted before this was sent.');
           else if (ev !== 'cancelled' && OFF.includes(String(a.status))) await skip([r.id], 'The booking was cancelled before this was sent.');
-          else if (WORK_EVENTS.includes(ev) && !HOLDS[ev as 'arrived'](a)) await skip([r.id], 'The job was reset before this was sent.');
+          else if (isWork(ev) && !holds(ev, a)) await skip([r.id], 'The job was reset or changed before this was sent.');
           else if (!ruleMatches(rule, a)) await skip([r.id], 'The booking was changed and no longer fits the export.');
           else {
             go.push(r);
@@ -301,9 +318,16 @@ export async function sendDue(force = false) {
             continue;
           }
           mail = await receiptMail(list[0], docks);
+        } else if (isDoc(ev)) {
+          if (ev === 'doc-receipt') to = await withoutReceipts(to, list[0]);
+          if (!to.length) {
+            await skip(go.map((r) => r.id), `${list[0].carrier} already gets this from Carrier receipts.`);
+            continue;
+          }
+          mail = await docMail(ev, list[0]);
         } else mail = await compose(rule, ev, list, docks);
       }
-      await send({ to, ...mail }, receipt);
+      await send({ to, ...mail }, once);
     } catch (e) {
       const error = (e instanceof Error ? e.message : String(e)).slice(0, 200);
       console.error('[dock export]', error);
@@ -315,16 +339,16 @@ export async function sendDue(force = false) {
       continue;
     }
     await box.mark(go.map((r) => r.id), { status: 'sent', sent_at: iso(), sent_to: to.join(', '), error: null });
-    if (receipt) await noteSent(list[0].id, to).catch((e) => console.error('[carrier receipt] history', e));
+    if (once) await noteSent(list[0].id, `${isDoc(event) ? docType(event).label : 'Receipt'} emailed${receipt ? ' to the carrier' : ''} (${to.join(', ')})`).catch((e) => console.error('[dock export] history', e));
     sent += go.length;
   }
   return sent;
 }
 
-// The booking's history says the carrier was sent the receipt.
-async function noteSent(id: string, to: string[]) {
+// The booking's history says the receipt or document was sent.
+async function noteSent(id: string, what: string) {
   const cur = await dockStore().get('appts', id); // read again: sending takes a few seconds
-  if (cur) await dockStore().put('appts', id, { ...cur, history: [...((cur.history as unknown[]) ?? []), { t: Date.now(), what: `Receipt emailed to the carrier (${to.join(', ')})`, by: 'Automatic' }] });
+  if (cur) await dockStore().put('appts', id, { ...cur, history: [...((cur.history as unknown[]) ?? []), { t: Date.now(), what, by: 'Automatic' }] });
 }
 
 // Someone checked, and wants a receipt that failed (or had no address) sent after all.
@@ -347,7 +371,13 @@ export async function testReceipt(carrier: string, to: string[]) {
 export async function sendTest(r: ExportDef) {
   let mail: Omit<Outgoing, 'to'>;
   let line = 'This is a test.';
-  if (isEvent(r.type)) {
+  if (isDoc(r.type)) {
+    const t = r.type;
+    const real = (await dockStore().all()).appts.filter((a) => ruleMatches(r, a) && holds(t, a)).sort((a, b) => String(b.date).localeCompare(String(a.date)) || Number(b.no) - Number(a.no))[0];
+    if (!real) throw new Error('No finished booking that fits this export has that document complete yet, so there is nothing to test with.');
+    mail = await docMail(t, real);
+    line = `This is a test, using booking ${real.no}. Nothing has happened to it.`;
+  } else if (isEvent(r.type)) {
     const { appts, docks } = await dockStore().all();
     const real = appts.filter((a) => ruleMatches(r, a)).sort((a, b) => Number(b.no) - Number(a.no))[0];
     const a: Doc = real ?? { id: 'sample', no: 0, carrier: r.carrier || 'Sample carrier', supplier: r.customer || 'Sample customer', task: r.tasks[0] === 'Cross-dock load' ? 'Load' : r.tasks[0] || 'Load', xd: r.tasks[0] === 'Cross-dock load', ref: 'SAMPLE', date: iso().slice(0, 10), start: '10:00', pallets: 24, ptype: 'CHEP', status: 'Booked' };
