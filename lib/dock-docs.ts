@@ -30,6 +30,8 @@ function sheet(t: Record<string, unknown>) {
 const unloadDecl = (a: Doc) => sheet(obj(a.tcd));
 const outbound = (a: Doc) => obj(isChecklist(a.tcd) ? a.ild : a.tcd);
 const loadDecl = (a: Doc) => sheet(outbound(a));
+// Asahi loads are only inspected on Asahi's checklist. The ones from 29 to 31/12/2026 have O'Brien's declaration as well.
+const hasDecl = (a: Doc) => !isAsahi(a) || obj(outbound(a)).v === 2;
 const checkSheet = (a: Doc) => (obj(a.fk).sheetAt && signed(a.fk) ? '' : "The forklift check sheet isn't signed.");
 const checklist = (a: Doc) => (isChecklist(a.tcd) && signed(obj(a.tcd).op) ? checkSheet(a) : "Asahi's vehicle and container checklist isn't signed.");
 function driver(a: Doc) {
@@ -49,7 +51,7 @@ function nestle(a: Doc) {
   if (blank.length) return `Still blank on the Nestle paperwork: ${blank.join(', ')}.`;
   return p.nesForms(docs).includes('header') && !signed(a.nesck) ? "The checker hasn't signed the Nestle load header." : '';
 }
-const all = (a: Doc) => (isNestleLoad(a) ? nestle(a) : isLoad(a) ? first(driver(a), checkSheet(a), isAsahi(a) ? checklist(a) : '', loadDecl(a)) : first(driver(a), unloadDecl(a)));
+const all = (a: Doc) => (isNestleLoad(a) ? nestle(a) : isLoad(a) ? first(driver(a), checkSheet(a), isAsahi(a) && isChecklist(a.tcd) ? checklist(a) : '', hasDecl(a) ? loadDecl(a) : checklist(a)) : first(driver(a), unloadDecl(a)));
 // The booking PDF includes the declarations it has, so those have to be finished.
 const booking = (a: Doc) => first(a.tcd && obj(a.tcd).v === 2 ? sheet(obj(a.tcd)) : '', a.ild ? sheet(obj(a.ild)) : '', a.decl && !signed(obj(a.decl).d) ? "The driver hasn't signed their declaration." : '');
 
@@ -79,14 +81,14 @@ const decl = async (p: Papers, a: Doc): Promise<File> => {
   const b = isChecklist(a.tcd) && a.ild ? p.ildJ(a) : a;
   return { filename: p.tcdName(b), content: await toPdf(p, await p.tcdPages(b)) };
 };
-// The Asahi paperwork leaves out O'Brien's own load declaration, so "All paperwork" adds it.
+// The Asahi paperwork leaves out O'Brien's own load declaration, so "All paperwork" adds it when there is one.
 const packAll = async (p: Papers, a: Doc): Promise<File> =>
-  isAsahi(a) ? { filename: named('All paperwork', a), content: await toPdf(p, [...(await pages(p, a)), ...(await p.tcdPages(isChecklist(a.tcd) ? p.ildJ(a) : a))]) } : pack(p, a);
+  isAsahi(a) && hasDecl(a) ? { filename: named('All paperwork', a), content: await toPdf(p, [...(await pages(p, a)), ...(await p.tcdPages(isChecklist(a.tcd) ? p.ildJ(a) : a))]) } : pack(p, a);
 const DRIVER = "the driver's name, signature, induction number and answers about their fitness to drive";
 
 export const DOCS = {
   'doc-unload': { label: "O'Brien's inbound load declaration", tasks: UNLOADS, fits: isUnload, missing: unloadDecl, make: decl },
-  'doc-load': { label: "O'Brien's outbound load declaration", tasks: LOADS, fits: isLoad, missing: loadDecl, make: decl },
+  'doc-load': { label: "O'Brien's outbound load declaration", tasks: LOADS, fits: (a) => isLoad(a) && hasDecl(a), missing: loadDecl, make: decl },
   'doc-sheet': { label: 'Outbound load check sheet', tasks: LOADS, has: "the forklift operator's pallet note and comments", fits: isLoad, missing: checkSheet, make: async (p, a) => ({ filename: named('Outbound load check sheet', a), content: await toPdf(p, [await p.sheetPage(a)]) }) },
   'doc-driver': { label: 'Driver declaration', tasks: [...LOADS, ...UNLOADS], has: DRIVER, fits: isTruck, missing: driver, make: async (p, a) => ({ filename: named('Driver declaration', a), content: await toPdf(p, await p.paperParts(a)[0][2]()) }) },
   'doc-confirm': { label: 'Load confirmation (carrier copy)', tasks: LOADS, fits: isLoad, missing: checkSheet, make: async (p, a) => ({ filename: p.carrierName(a), content: await buffer(await p.carrierPdf(a)) }) },
@@ -107,6 +109,7 @@ export const docList = () => Object.entries<DocType>(DOCS).map(([key, { label, t
 export function docMisfit(t: DocEvent, customer: string, tasks: string[]) {
   const d = docType(t);
   if (d.only && customer && !(d.only === 'Asahi' ? isAsahi : isNestleLoad)({ id: '', task: 'Load', supplier: customer })) return `That document is only made for ${d.only} loads. Pick an ${d.only} customer, or All customers.`.replace('an Nestle', 'a Nestle');
+  if (t === 'doc-load' && isAsahi({ id: '', task: 'Load', supplier: customer })) return "Asahi loads don't have O'Brien's load declaration. Pick Asahi's vehicle and container checklist.";
   return tasks.length && !tasks.some((x) => d.tasks.includes(x)) ? `That document is only made for these booking types: ${d.tasks.join(', ')}.` : '';
 }
 
