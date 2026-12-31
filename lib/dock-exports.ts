@@ -4,6 +4,7 @@ import { COLS, dayBefore, dayReport, longDay } from './day-report';
 import { isDoc, type DocEvent } from './dock-docs';
 import { isEvent, newRow, queue, ruleMatches, type NotifyEvent } from './dock-notify';
 import type { Outgoing } from './gmail';
+import { partsText, type MailPart } from './mail-layout';
 import { getStore } from './store';
 import { yardNow } from './tv';
 
@@ -82,11 +83,14 @@ export async function startNext(r: ExportDef, was: ExportDef | undefined) {
 export async function dailyMail(r: ExportDef, slot = lastSlot(r.time).slot): Promise<Omit<Outgoing, 'to'>> {
   const day = covers(slot);
   const x = await dayReport(day, r.columns, (a) => ruleMatches(r, a));
-  const n = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
   const who = r.customer ? ` for ${r.customer}` : '';
+  const parts: MailPart[] = x.total
+    ? [`The dock bookings${who} on ${longDay(day)} are attached.`, { rows: [['Bookings', String(x.total)], ['Completed', String(x.done)], ['Pallets on completed jobs', String(x.pallets)]] }]
+    : [`There were no dock bookings${who} on ${longDay(day)}. The attached file is empty.`];
   return {
     subject: `Dock bookings${who}: ${longDay(day)}`,
-    text: `${x.total ? `The dock bookings${who} on ${longDay(day)} are attached.\n\n${n(x.total, 'booking')}, ${x.done} completed.\n${n(x.pallets, 'pallet')} on the completed jobs.` : `There were no dock bookings${who} on ${longDay(day)}. The attached file is empty.`}\n\nSent automatically by the O'Brien dock app.`,
+    parts,
+    text: partsText(parts),
     attachments: [{ filename: `Dock bookings ${day}.xlsx`, content: x.content }],
   };
 }

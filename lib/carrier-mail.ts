@@ -3,18 +3,20 @@ import { addresses, getMailSettings } from './dock-mail';
 import { dockStore, type Doc } from './dock';
 import { gmailSend, gmailSender, hasGmail, isGmail, type Outgoing } from './gmail';
 import { graphSendMail, hasGraph } from './graph';
+import { branded, partsText, type MailPart } from './mail-layout';
 import { mapsLink, siteAddress } from './site';
 import { getStore } from './store';
 
 // The "we've received your request" email to a carrier who used a booking link.
 
 // Whatever can send right now, best first: the dock app's Microsoft 365 mailbox, then its Gmail account.
+// Everything sent this way gets the O'Brien layout.
 export async function senders(): Promise<{ from: string; send: (m: Outgoing) => Promise<void> }[]> {
   const mailbox = (await getMailSettings(getStore())).mailbox.trim().toLowerCase();
   const out = [];
-  if (mailbox && !isGmail(mailbox) && hasGraph()) out.push({ from: mailbox, send: (m: Outgoing) => graphSendMail(mailbox, m) });
+  if (mailbox && !isGmail(mailbox) && hasGraph()) out.push({ from: mailbox, send: (m: Outgoing) => graphSendMail(mailbox, branded(m)) });
   const gmail = hasGmail() ? gmailSender(mailbox) : '';
-  if (gmail) out.push({ from: gmail, send: (m: Outgoing) => gmailSend(gmail, m) });
+  if (gmail) out.push({ from: gmail, send: (m: Outgoing) => gmailSend(gmail, branded(m)) });
   return out;
 }
 export const canConfirm = async () => (await senders()).length > 0;
@@ -29,7 +31,7 @@ const plain = (v: unknown, max = 60) => {
 export function receivedEmail(a: Doc, address: string): Omit<Outgoing, 'to'> {
   const asked = a.asked as { date: string; start: string };
   const day = new Date(asked.date + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const rows = [
+  const rows = ([
     ['Booking number', a.no],
     ['Carrier', plain(a.carrier)],
     ['Type', a.task],
@@ -37,22 +39,19 @@ export function receivedEmail(a: Doc, address: string): Omit<Outgoing, 'to'> {
     ['PO / reference', plain(a.ref)],
     ['Your job reference', plain(a.jobref)],
     ['Pallets', a.pallets],
-  ].filter(([, v]) => v !== '' && v != null);
+  ] as [string, unknown][]).filter(([, v]) => v !== '' && v != null).map(([k, v]): [string, string] => [k, String(v)]);
+  const parts: MailPart[] = [
+    "Hello,\n\nWe've received your dock booking request. It isn't confirmed yet: our team will check it, and may offer another time.",
+    { rows },
+    `Site address: ${address}\nMap: ${mapsLink(address)}`,
+    "To see if it's been approved, open the same booking link on the phone or computer you sent it from.",
+    "If you didn't ask for this booking, you can ignore this email.",
+  ];
   return {
     subject: `Booking request ${a.no} received - O'Brien Logistics`,
-    text: `Hello,
-
-We've received your dock booking request. It isn't confirmed yet: our team will check it, and may offer another time.
-
-${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}
-
-Site address: ${address}
-Map: ${mapsLink(address)}
-
-To see if it's been approved, open the same booking link on the phone or computer you sent it from.
-
-O'Brien Logistics
-This is an automatic email. If you didn't ask for this booking, you can ignore it.`,
+    title: 'Booking request received',
+    parts,
+    text: partsText(parts),
   };
 }
 

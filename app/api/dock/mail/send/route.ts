@@ -6,6 +6,7 @@ import { dockStore, isDocId, type Doc } from '@/lib/dock';
 import { dockRoleOf } from '@/lib/roles';
 import { addresses, canSend, getMailSettings } from '@/lib/dock-mail';
 import { gmailSend } from '@/lib/gmail';
+import { branded } from '@/lib/mail-layout';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -75,7 +76,8 @@ export async function POST(req: Request) {
     const filename = (str(b.filename, 120) || (many ? 'Dock bookings.pdf' : `Dock booking ${j.no}.pdf`)).replace(/[\\/:*?"<>|\r\n]/g, '-');
     const subject = str(b.subject, 200) || filename.replace(/\.pdf$/i, '');
     const note = str(b.note, 2000);
-    await gmailSend(from, { to, subject, text: (note ? note + '\n\n' : '') + `Attached: ${filename}\n${many ? `Bookings: ${found.map((a) => a.no).join(', ')}\n` : ''}\nSent by ${s.name} from the O'Brien dock app.`, attachments: [{ filename, content: pdf }] });
+    const text = [note, `Attached: ${filename}${many ? `\nBookings: ${found.map((a) => a.no).join(', ')}` : ''}`].filter(Boolean).join('\n\n');
+    await gmailSend(from, branded({ to, subject, text, sentBy: s.name, attachments: [{ filename, content: pdf }] }));
     const entry = { t: Date.now(), what: `Emailed "${filename}" to ${to.join(', ')}`, by: s.name };
     // The email has gone, so a problem noting it on one booking mustn't look like a failed send.
     for (const a of found) {

@@ -6,6 +6,7 @@ import type { ExportDef } from './dock-exports';
 import { addresses } from './dock-mail';
 import type { Outgoing } from './gmail';
 import { LOGO_PNG } from './logo-png';
+import { partsText, type MailPart } from './mail-layout';
 import { siteAddress } from './site';
 import { getStore } from './store';
 
@@ -194,8 +195,6 @@ export async function receiptPdf(a: Doc, docks: Doc[], c: ReceiptSettings, addre
   return Buffer.from(await pdf.save());
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-
 export async function receiptMail(a: Doc, docks: Doc[]): Promise<Omit<Outgoing, 'to'>> {
   const [c, lists] = await Promise.all([getReceipts(), dockStore().get('settings', 'docklists')]);
   const address = siteAddress(lists);
@@ -203,13 +202,17 @@ export async function receiptMail(a: Doc, docks: Doc[]): Promise<Omit<Outgoing, 
   const ref = text(a.ref), con = text(a.container);
   const when = [x.finished && `at ${x.finished}`, x.day && `on ${longDay(x.day)}`].filter(Boolean).join(' ');
   const body = `Please find attached the ${x.v.toLowerCase()} receipt for booking ${text(a.no)}${ref ? `, PO / reference ${ref}` : ''}${con ? `, container ${con}` : ''}.${when ? ` The job was finished ${when}.` : ''}`;
-  const contact = [c.phone, c.email].filter(Boolean).join(' or ');
-  const foot = `This is an automatic email.${contact ? ` If something on the receipt isn't right, contact us on ${contact}.` : ''} If you received it by mistake, please tell us and delete it.`;
+  const parts: MailPart[] = [
+    body,
+    `If something on the receipt isn't right, please tell us${c.phone ? ` on ${c.phone} or by email` : ''}. If you received it by mistake, please tell us and delete it.`,
+    `Site address: ${address}`,
+  ];
   const file = `${x.v} receipt ${con || ref || text(a.no)} - booking ${text(a.no)}.pdf`.replace(/[\\/:*?"<>|\p{C}]/gu, '-').slice(0, 150);
   return {
     subject: [`${x.v} Receipt`, con ? `Container ${con}` : ref && `PO ${ref.replace(/^PO\s*/i, '')}`, `Booking ${text(a.no)}`].filter(Boolean).join(' - ').replace(/\s+/g, ' ').slice(0, 200),
-    text: `${body}\n\n${foot}\n\nO'Brien Logistics\n${address}`,
-    html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#16191d"><p>${esc(body)}</p><p style="color:#5d6670;font-size:12px">${esc(foot)}</p><p><b>O'Brien Logistics</b><br>${esc(address)}</p></div>`,
+    title: `${x.v} receipt`,
+    parts,
+    text: partsText(parts),
     attachments: [{ filename: file.endsWith('.pdf') ? file : file + '.pdf', content: await receiptPdf(a, docks, c, address) }],
   };
 }
