@@ -1,6 +1,8 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { eventRules } from './dock-exports';
+import { noteChange } from './dock-notify';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import { isNestleLoad } from './nestle';
 import { logSave } from './dock-log';
@@ -293,12 +295,30 @@ function logged(store: Store): Store {
   return store;
 }
 
+// Every booking save, from any screen, tablet or warehouse email, is checked against the file exports.
+// A problem there never stops the booking being saved.
+function withNotify(store: Store): Store {
+  const put = store.put.bind(store);
+  const quiet = (e: unknown) => (console.error('[dock notify]', e), null);
+  store.put = async (col, id, data) => {
+    const rules = col === 'appts' ? ((await eventRules().catch(quiet)) ?? []).filter((r) => r.on) : [];
+    if (!rules.length) return put(col, id, data);
+    // A deleted booking being put back (see undoDelete) is compared with how it was, so it isn't emailed as a new one.
+    const before = async () => (await store.get(col, id)) ?? ((await store.get('deleted', id))?.booking as Doc | undefined) ?? null;
+    const prev = await before().then((d) => ({ d }), quiet);
+    await put(col, id, data);
+    if (prev) await noteChange(rules, prev.d, { ...data, id }).catch(quiet);
+  };
+  return store;
+}
+
 const g = globalThis as unknown as { __dockStore?: Store };
 export function dockStore(): Store {
   if (g.__dockStore) return g.__dockStore;
   const url = supabaseUrl();
   const key = supabaseServiceKey();
-  g.__dockStore = logged(url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock());
+  // The log goes around the outside, so a save is logged with who made it.
+  g.__dockStore = logged(withNotify(url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock()));
   return g.__dockStore;
 }
 
