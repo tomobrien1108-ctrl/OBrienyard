@@ -219,11 +219,40 @@ export async function renameOnTablets(from: string, to: string) {
   await saveTablets(v);
 }
 
+// The job open on each tablet and when it was last touched. Kept apart from the tablet list, so a tablet reporting
+// its job can never put back one that was just unregistered.
+const JOBS = 'yard-tablet-jobs';
+type Jobs = Record<string, { id: string; at: string }>;
+let jobsCached: { at: number; v: Jobs } | null = null;
+async function tabletJobs(fresh = false): Promise<Jobs> {
+  if (!fresh && jobsCached && Date.now() - jobsCached.at < 3000) return jobsCached.v;
+  const v = (await getStore().getSetting<Jobs>(JOBS)) ?? {};
+  jobsCached = { at: Date.now(), v };
+  return v;
+}
+export async function tabletJob(tablet: string, job: string | null) {
+  const v = { ...(await tabletJobs(true)) };
+  if (!job && !v[tablet]) return;
+  if (job) v[tablet] = { id: job, at: new Date().toISOString() };
+  else delete v[tablet];
+  for (const k of Object.keys(v)) if (Date.now() - Date.parse(v[k].at) > HOURS * 3600e3) delete v[k];
+  await getStore().setSetting(JOBS, v);
+  jobsCached = { at: Date.now(), v };
+}
+
 // Who is signed in on the yard tablets now, and since when (ms), newest first. A sign in ends after HOURS by itself.
-export async function onTablets(): Promise<{ name: string; at: number }[]> {
-  return (await tablets()).list
+// job: the job they have open, and jobAt: when they last touched the tablet on it.
+export type OnTablet = { name: string; at: number; job?: string; jobAt?: number };
+export async function onTablets(): Promise<OnTablet[]> {
+  const [{ list }, jobs] = await Promise.all([tablets(), tabletJobs()]);
+  return list
     .filter((t) => t.seenBy && t.seen && !t.out && Date.now() - Date.parse(t.seen) < HOURS * 3600e3)
-    .map((t) => ({ name: t.seenBy!, at: Date.parse(t.seen!) }))
+    .map((t) => {
+      const at = Date.parse(t.seen!);
+      const j = jobs[t.id];
+      // One from before this sign in was the last person's.
+      return { name: t.seenBy!, at, ...(j && Date.parse(j.at) >= at ? { job: j.id, jobAt: Date.parse(j.at) } : {}) };
+    })
     .sort((a, b) => b.at - a.at);
 }
 

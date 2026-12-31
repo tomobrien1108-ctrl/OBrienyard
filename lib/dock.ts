@@ -1,8 +1,12 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { eventRules } from './dock-exports';
+import { LiveDocs } from './dock-live';
+import { noteChange } from './dock-notify';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import { isNestleLoad } from './nestle';
+import { logSave } from './dock-log';
 
 // Storage for the Dock bookings app. It keeps its data as JSON documents in three collections:
 // 'appts' (bookings), 'docks' (bays) and 'settings' (one document, 'docklists': carriers, suppliers, drivers…).
@@ -30,6 +34,8 @@ export const opNumbers = (docks: Doc[]): Map<string, number> =>
       .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
       .map((d, i) => [d.id, i + 1]),
   );
+// An Unload whose goods go straight out again: see lib/cross-dock.ts.
+export const XD_UNLOAD = 'Cross-dock unload';
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
@@ -41,8 +47,9 @@ type Store = {
   all(): Promise<DockData>;
   since(t: string): Promise<DockDelta>;
   get(col: DockCol | UndoCol, id: string): Promise<Doc | null>;
-  put(col: DockCol | UndoCol, id: string, data: Doc): Promise<void>;
-  del(col: DockCol | UndoCol, id: string): Promise<void>;
+  // by: who is making the change, for the change log. Bookings usually say so themselves, in their newest history line.
+  put(col: DockCol | UndoCol, id: string, data: Doc, by?: string): Promise<void>;
+  del(col: DockCol | UndoCol, id: string, by?: string): Promise<void>;
   // Clear out undo records last saved before a time.
   purge(col: UndoCol, before: string): Promise<void>;
   saveFile(bytes: Uint8Array, mime: string): Promise<string>;
@@ -79,38 +86,25 @@ function split(rows: { col: string; id: string; data: unknown }[]): DockData {
 
 class SupabaseDock implements Store {
   private bucketReady = false;
-  constructor(private db: SupabaseClient) {}
+  private live: LiveDocs;
+  constructor(private db: SupabaseClient) {
+    this.live = new LiveDocs(db, DOCK_COLS);
+  }
 
   async all() {
-    const rows: { col: string; id: string; data: unknown }[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await this.db.from('dock_docs').select('col,id,data').in('col', DOCK_COLS).order('col').order('id').range(from, from + 999);
-      if (error) throw new Error(error.message);
-      rows.push(...(data ?? []));
-      if (!data || data.length < 1000) break;
-    }
-    return split(rows);
+    return split(await this.live.read());
   }
   async window(from: string, to: string) {
-    const [a, rest] = await Promise.all([
-      this.db.from('dock_docs').select('col,id,data').eq('col', 'appts').gte('data->>date', from).lte('data->>date', to).limit(5000),
-      this.db.from('dock_docs').select('col,id,data').in('col', ['docks', 'settings']).limit(1000),
-    ]);
-    if (a.error) throw new Error(a.error.message);
-    if (rest.error) throw new Error(rest.error.message);
-    return split([...(a.data ?? []), ...(rest.data ?? [])]);
+    return split(
+      await this.live.read((r) => {
+        const date = (r.data as Doc).date;
+        return r.col !== 'appts' || (typeof date === 'string' && date >= from && date <= to);
+      }),
+    );
   }
   async since(t: string) {
-    const { data: changed, error } = await this.db.from('dock_docs').select('col,id,data').in('col', DOCK_COLS).gt('updated_at', t).limit(1000);
-    if (error) throw new Error(error.message);
-    const ids: { col: string; id: string }[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error: e2 } = await this.db.from('dock_docs').select('col,id').in('col', ['appts', 'docks']).order('col').order('id').range(from, from + 999);
-      if (e2) throw new Error(e2.message);
-      ids.push(...(data ?? []));
-      if (!data || data.length < 1000) break;
-    }
-    return delta(changed ?? [], ids);
+    const { changed, ids } = await this.live.since(t);
+    return delta(changed, ids);
   }
   async get(col: DockCol | UndoCol, id: string) {
     const { data, error } = await this.db.from('dock_docs').select('data').eq('col', col).eq('id', id).maybeSingle();
@@ -131,10 +125,11 @@ class SupabaseDock implements Store {
   }
   async archiveBefore(date: string) {
     // Never archive the booking with the highest number: new booking numbers carry on from it.
+    // Nor one with no date, which is still waiting for one: '' sorts before every date, so the search starts from '0'.
     const top = await this.topNo();
     let moved = 0;
     for (let round = 0; round < 20; round++) {
-      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').lt('data->>date', date).order('id').limit(200);
+      const { data, error } = await this.db.from('dock_docs').select('id,data,updated_at').eq('col', 'appts').gte('data->>date', '0').lt('data->>date', date).order('id').limit(200);
       if (error) throw new Error(error.message);
       const rows = (data ?? []).filter((r) => !(top && r.id === top));
       if (!rows.length) break;
@@ -256,7 +251,7 @@ class MemoryDock implements Store {
     const a = this.arch.get(id);
     if (!a) return false;
     this.arch.delete(id);
-    await this.put('appts', id, a);
+    this.docs.set('appts/' + id, { col: 'appts', id, data: a, updated_at: new Date().toISOString() });
     return true;
   }
   async saveFile(bytes: Uint8Array, mime: string) {
@@ -269,12 +264,49 @@ class MemoryDock implements Store {
   }
 }
 
+// Every save and delete of a booking, bay or list goes through here, whoever makes it (office, tablets, drivers, emails),
+// so the change log (lib/dock-log.ts) can't miss one. A problem with the log never stops the save.
+function logged(store: Store): Store {
+  const { put, del } = store;
+  store.put = async (col, id, data, by) => {
+    if (!isCol(col)) return put.call(store, col, id, data);
+    const old = await store.get(col, id);
+    await put.call(store, col, id, data);
+    await logSave(store, col, id, old, data, by);
+  };
+  store.del = async (col, id, by) => {
+    if (!isCol(col)) return del.call(store, col, id);
+    const old = await store.get(col, id);
+    await del.call(store, col, id);
+    if (old) await logSave(store, col, id, old, null, by);
+  };
+  return store;
+}
+
+// Every booking save, from any screen, tablet or warehouse email, is checked against the file exports.
+// A problem there never stops the booking being saved.
+function withNotify(store: Store): Store {
+  const put = store.put.bind(store);
+  const quiet = (e: unknown) => (console.error('[dock notify]', e), null);
+  store.put = async (col, id, data) => {
+    const rules = col === 'appts' ? ((await eventRules().catch(quiet)) ?? []).filter((r) => r.on) : [];
+    if (!rules.length) return put(col, id, data);
+    // A deleted booking being put back (see undoDelete) is compared with how it was, so it isn't emailed as a new one.
+    const before = async () => (await store.get(col, id)) ?? ((await store.get('deleted', id))?.booking as Doc | undefined) ?? null;
+    const prev = await before().then((d) => ({ d }), quiet);
+    await put(col, id, data);
+    if (prev) await noteChange(rules, prev.d, { ...data, id }).catch(quiet);
+  };
+  return store;
+}
+
 const g = globalThis as unknown as { __dockStore?: Store };
 export function dockStore(): Store {
   if (g.__dockStore) return g.__dockStore;
   const url = supabaseUrl();
   const key = supabaseServiceKey();
-  g.__dockStore = url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock();
+  // The log goes around the outside, so a save is logged with who made it.
+  g.__dockStore = logged(withNotify(url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock()));
   return g.__dockStore;
 }
 
@@ -498,7 +530,7 @@ export async function ensureInductionNumbers(store: Store, lists: Record<string,
   const r = numberInductions(lists.drivers as Record<string, unknown>[]);
   if (!r.changed) return lists;
   const next = { ...lists, drivers: r.drivers };
-  await store.put('settings', 'docklists', { ...next, id: 'docklists' });
+  await store.put('settings', 'docklists', { ...next, id: 'docklists' }, 'Numbered automatically');
   return next;
 }
 
@@ -551,6 +583,11 @@ export function renameInBooking(a: Doc, from: string, to: string): Doc | null {
     changed = true;
   }
   if (!jobDone(a)) {
+    const who = a.who as Record<string, unknown> | undefined;
+    if (who && who.name === from) {
+      next.who = { ...who, name: to };
+      changed = true;
+    }
     if (a.forklift === from) {
       next.forklift = to;
       changed = true;
@@ -574,7 +611,7 @@ export function renameOnBay(d: Doc, from: string, to: string): Doc | null {
 }
 
 // Carry a changed name through to the bays, jobs in progress and booking requests.
-export async function renameInDock(from: string, to: string) {
+export async function renameInDock(from: string, to: string, by?: string) {
   const st = dockStore();
   const data = await st.all();
   for (const [col, docs, fix] of [['docks', data.docks, renameOnBay], ['appts', data.appts, renameInBooking]] as const) {
@@ -583,7 +620,7 @@ export async function renameInDock(from: string, to: string) {
       // Read it again just before saving, so a change made on a tablet in the meantime isn't lost.
       const cur = await st.get(col, d.id);
       const next = cur && fix(cur, from, to);
-      if (next) await st.put(col, d.id, next);
+      if (next) await st.put(col, d.id, next, by);
     }
   }
 }

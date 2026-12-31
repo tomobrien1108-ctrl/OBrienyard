@@ -272,6 +272,29 @@ alter table dock_archive enable row level security;
 -- The driver check-in pages read only bookings in a date window.
 create index if not exists dock_docs_appt_date_idx on dock_docs ((data->>'date')) where col = 'appts';
 
+-- File exports (Settings > File exports in the dock app): the emails waiting to go out, and the log of what was sent.
+-- The unique key means an export emails each thing about a booking once, however many times the booking is saved. For a daily file,
+-- appt_id is 'daily' and dedupe is the day and time it was due.
+create table if not exists dock_notify (
+  id uuid primary key,
+  rule_id text not null,
+  appt_id text not null,
+  event text not null,
+  dedupe text not null,
+  no integer,
+  status text not null default 'pending',
+  sent_to text,
+  error text,
+  tries integer not null default 0,
+  next_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  sent_at timestamptz,
+  unique (rule_id, appt_id, dedupe)
+);
+create index if not exists dock_notify_due_idx on dock_notify (next_at) where status in ('pending', 'sending');
+create index if not exists dock_notify_created_idx on dock_notify (created_at desc);
+alter table dock_notify enable row level security;
+
 -- Live chat between the forklift tablets and the supervisors. One conversation per forklift operator (op_id = staff.id).
 -- id comes from the device, so a message resent after a signal drop is only saved once.
 create table if not exists dock_chat (
@@ -324,3 +347,21 @@ create index if not exists security_events_ip_idx on security_events (ip, kind, 
 create index if not exists security_events_who_idx on security_events (staff_name, kind, at desc);
 create index if not exists security_events_open_idx on security_events (at desc) where level <> 'info' and reviewed_at is null;
 alter table security_events enable row level security;
+
+-- Change log: every change made in the dock app (lib/dock-log.ts). Super users see all of it, Supervisors only the bookings. Kept for good.
+-- key stops the same change being listed twice. search is everything in the entry as text.
+create table if not exists dock_log (
+  key text primary key,
+  at timestamptz not null default now(),
+  kind text not null,                  -- booking, operator, list or admin
+  doc text not null default '',
+  no text not null default '',         -- booking number
+  title text not null default '',
+  who text not null default '',
+  what text not null default '',
+  changes jsonb not null default '[]', -- [{ label, was, now }]
+  search text not null default ''
+);
+create index if not exists dock_log_at_idx on dock_log (at desc, key desc);
+create index if not exists dock_log_who_idx on dock_log (who, at desc);
+alter table dock_log enable row level security;

@@ -1,9 +1,9 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
-import { dockStore, type Doc } from './dock';
+import { dockStore, XD_UNLOAD, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
-import { gmailMessages, gmailSender, hasGmail, isGmail } from './gmail';
+import { gmailMessages, gmailSender, hasGmail, isGmail, signOut, type EachMail, type Watch } from './gmail';
 import { todayISO } from './days';
 import { checkNestle, rereadNestle } from './nestle-mail';
 import type { Store } from './store';
@@ -23,15 +23,35 @@ export type MailStatus = {
   seenUpTo?: string; // received time of the newest email already read
   recent?: { t: string; subject: string; result: string; booking?: number; k?: string }[];
   done?: string[]; // emails already read (so the one at the boundary isn't read twice)
+  fails?: number; // checks in a row that didn't work
+  nextTry?: string; // after one of those, the timer and open screens wait until then
+  warn?: string; // the booking emails were read, but the paperwork wasn't
+  more?: boolean; // ran out of time: the next check carries on from seenUpTo
+  opening?: { k: string; n: number }; // the email being read now, and how many checks have tried it
 };
 
 const SETTINGS_KEY = 'dock_mail';
 const STATUS_KEY = 'dock_mail_status';
+const STEP_KEY = 'dock_mail_step';
 const EVERY_MS = 2 * 60e3;
+// The server stops a check at 5 minutes (maxDuration on every route that runs one). Usually it takes seconds, but when
+// Gmail limits the account each answer is slow, and giving up early would mean never getting to the end.
+const BUDGET_MS = 170e3; // no email is started after this
+const HARD_MS = 240e3; // whatever is still going then is cut off, so there's time to say where it was stuck
+const TRIES = 10; // for an email that can't be opened. Plenty, so Gmail being down for a while doesn't lose one
 const WHO = 'Warehouse email';
 
 export const getMailSettings = async (store: Store) => (await store.getSetting<MailSettings>(SETTINGS_KEY)) ?? { mailbox: process.env.DOCK_MAILBOX || '', subject: 'Pack', from: 'dotwms.com', on: !!process.env.DOCK_MAILBOX };
 export const setMailSettings = (store: Store, s: MailSettings) => store.setSetting(SETTINGS_KEY, s);
+// What the check running now is doing, or the last one was when the server stopped it ('' = it finished).
+export const getMailStep = async (store: Store) => (await store.getSetting<{ s: string; t: string }>(STEP_KEY))?.s ?? '';
+// Only one check at a time: two at once ask Gmail for everything twice. One the server stopped is forgotten after a while.
+export async function mailBusy(store: Store) {
+  const x = await store.getSetting<{ s: string; t: string }>(STEP_KEY);
+  return x?.s && Date.now() - Date.parse(x.t) < 90e3 ? x.s : '';
+}
+// Minutes to leave Gmail alone after that many failed checks in a row.
+const waitMins = (fails: number) => Math.min(15, 5 * fails);
 export const getMailStatus = async (store: Store) => (await store.getSetting<MailStatus>(STATUS_KEY)) ?? {};
 
 // ---------------- Reading the email ----------------
@@ -302,7 +322,7 @@ const matchName = (list: unknown, v: string) => (Array.isArray(list) ? (list as 
 // .wms order numbers end with the dispatch date, the day the load is delivered ("13791773 30-12", "return 1 21-12-26").
 // The office often types just the PO.
 // -> the numbers in it (5+ characters, "PO" in front ignored) and that day as MM-DD ('' if there isn't one), with its year if given.
-function refParts(v: unknown) {
+export function refParts(v: unknown) {
   let s = String(v ?? '').toUpperCase().trim();
   let day = '';
   let year = '';
@@ -326,17 +346,32 @@ export function dispatchOf(ref: string, near: string): string {
   return (year ? [year] : [y - 1, y, y + 1]).map((n) => `${n}-${day}`).filter(real).sort((a, b) => away(a) - away(b))[0] ?? '';
 }
 
-// The open booking a warehouse order belongs to. The .wms order number it came from (or was matched to) wins, even if the
+// The booking a warehouse order belongs to. The .wms order number it came from (or was matched to) wins, even if the
 // office has since shortened the PO, then the same reference. Otherwise a Load with the same PO that isn't another order's.
 // One PO can be several loads, so when it isn't clear which (another dispatch date, two that fit equally, only some of
 // the numbers) nothing is merged: they come back in `maybe`.
+// Every .wms order number a booking has: its own, and those of bookings joined into it (lib/dock-merge.ts).
+export const wmsRefs = (a: Doc) => [a.wmsref, ...(Array.isArray(a.wmsalso) ? a.wmsalso : [])].filter(Boolean).map(String);
 export function findBooking(appts: Doc[], ref: string, dispatch = ''): { same?: Doc; maybe: Doc[] } {
   const n = norm(ref);
   if (!n) return { maybe: [] };
-  const open = appts.filter((a) => !DONE.includes(String(a.status)));
-  const exact = open.find((a) => norm(String(a.wmsref ?? '')) === n) ?? open.find((a) => norm(String(a.ref ?? '')) === n);
+  // .wms orders are for goods going out, so never the unload that brought cross-dock goods in, even with the same PO.
+  const open = appts.filter((a) => !DONE.includes(String(a.status)) && a.task !== XD_UNLOAD);
+  const exact = open.find((a) => wmsRefs(a).some((v) => norm(v) === n)) ?? open.find((a) => norm(String(a.ref ?? '')) === n);
   if (exact) return { same: exact, maybe: [] };
   const w = refParts(ref);
+  // The truck can be loaded and gone before the warehouse's last email for it comes, so a Completed booking counts too, but
+  // only by the whole order number, for the same dispatch date and year. An order number with no date on it has to be one
+  // .wms gave that booking, and more than a name like "Return 2", which is used again.
+  const gone = appts
+    .filter((a) => a.status === 'Completed' && a.task === 'Load')
+    .filter((a) => {
+      const byWms = wmsRefs(a).some((v) => norm(v) === n);
+      if (!w.day) return byWms && w.nums.length > 0;
+      return (byWms || norm(String(a.ref ?? '')) === n) && (!dispatch || dispatchOf(ref, String(a.date || a.dispatch || dispatch)) === dispatch);
+    })
+    .sort((a, b) => Number(a.no) - Number(b.no))[0];
+  if (gone) return { same: gone, maybe: [] };
   const maybe = open.filter((a) => a.task === 'Load' && refParts(a.ref).nums.some((x) => w.nums.includes(x)));
   const day = (a: Doc) => refParts(a.wmsref).day || String(a.dispatch ?? '').slice(5) || refParts(a.ref).day;
   const free = maybe.filter((a) => {
@@ -351,8 +386,17 @@ export function findBooking(appts: Doc[], ref: string, dispatch = ''): { same?: 
     if (fits.length === 1) return { same: fits[0], maybe: [] };
     if (fits.length) break;
   }
+  // Still nothing, but one booking has just this PO, no dispatch date, and a loading date after this order's dispatch date:
+  // it was put in for the wrong day. Not when another booking, finished ones too, could be the one meant.
+  if (!free.length && w.nums.length && dispatch) {
+    const po = appts.filter((a) => a.task === 'Load' && !['Cancelled', 'No-show'].includes(String(a.status)) && refParts(a.ref).nums.join() === w.nums.join());
+    const [a] = po;
+    const days = a ? (Date.parse(String(a.date)) - Date.parse(dispatch)) / 864e5 : NaN;
+    if (po.length === 1 && maybe.includes(a) && !day(a) && days > 0 && days <= 7 && (!a.wmsref || refParts(a.wmsref).nums.join() === w.nums.join())) return { same: a, maybe: [] };
+  }
   return { maybe };
 }
+const dmy = (v: unknown) => String(v ?? '').split('-').reverse().join('/');
 const fromEmail = (a: Doc) => (a.source as { kind?: string } | undefined)?.kind === 'email';
 
 export type Mail = { id: string; internetMessageId?: string; subject?: string; receivedDateTime: string; hasAttachments?: boolean; from?: { emailAddress?: { address?: string; name?: string } }; body?: { contentType?: string; content?: string }; sheetText?: string; orders?: Parsed[] };
@@ -381,6 +425,7 @@ async function markPickStarted(m: Mail, ps: PickStarted, today: string): Promise
   const { same, maybe } = findBooking((await store.all()).appts, ref, dispatchOf(ref, today));
   if (!same) return { result: maybe.length ? `pick started, but it isn't clear which booking it's for: ${maybe.map((a) => a.no).join(', ')}` : 'pick started, but no open booking has this order', ref };
   const booking = Number(same.no);
+  if (same.status === 'Completed') return { result: `no change to booking ${same.no}, already completed`, booking, ref };
   if (same.picked) return { result: `no change to booking ${same.no}, already picked`, booking, ref };
   if (same.status === 'In Progress') return { result: `no change to booking ${same.no}, already loading`, booking, ref };
   if (same.pickStarted) return { result: `no change to booking ${same.no}, pick already started`, booking, ref };
@@ -420,6 +465,7 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
 
   // Already booked (by the office, or the warehouse sent a change): update that booking instead.
   const { same, maybe } = findBooking(appts, p.ref, p.dispatch);
+  const finished = same?.status === 'Completed'; // stays Completed, and what was recorded when it was loaded stays too
   const bay = p.door ? docks.find((d) => norm(String(d.name)) === norm(p.door) || norm(String(d.name)).replace(/^(bay|dock|door) /, '') === norm(p.door).replace(/^(bay|dock|door) /, '')) : undefined;
   const fill: Record<string, unknown> = {};
   // The .wms Order Date is only the day the order was raised. When the order number gives the dispatch date, a new booking
@@ -435,19 +481,33 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
   if (p.rego) fill.rego = p.rego.toUpperCase();
   if (p.driver) fill.driver = p.driver;
   if (bay) fill.door = bay.id;
+  // Booked for a day after the order goes out: it moves to the day it goes out, unless the truck is already here.
+  const move: Record<string, unknown> = {};
+  let moved = '';
+  if (same && !finished && p.dispatch && !same.dispatch && String(same.date ?? '') > p.dispatch && !(same.steps as { arrived?: unknown } | undefined)?.arrived) {
+    move.date = p.dispatch;
+    moved = `; loading date changed from ${dmy(same.date)} to ${dmy(p.dispatch)}, the day the order goes out`;
+    const at = (a: Doc) => { const [h, m] = String(a.start).split(':').map(Number); return h * 60 + m; };
+    const len = (a: Doc) => Number(a.duration) || 60;
+    // The operator already has a truck at that time on the new day: the office picks again.
+    if (same.door && same.start && appts.some((a) => a.id !== same.id && a.door === same.door && a.date === p.dispatch && a.start && !['Cancelled', 'No-show'].includes(String(a.status)) && at(a) < at(same) + len(same) && at(a) + len(a) > at(same))) {
+      move.door = '';
+      moved += ', and taken off its operator, who is busy then';
+    }
+  }
 
   if (p.picked) {
     const t = Date.parse(m.receivedDateTime) || now;
-    const what = `Picked: ${p.picked.pallets} pallet${p.picked.pallets === 1 ? '' : 's'} ready to load (pack manifest)`;
+    const what = `Picked: ${p.picked.pallets} pallet${p.picked.pallets === 1 ? '' : 's'} ${finished ? 'on the pack manifest, which came after the job was completed' : 'ready to load (pack manifest)'}${moved}`;
     if (same) {
       if (same.picked) return { result: `booking ${same.no} was already marked picked`, booking: Number(same.no) };
-      await store.put('appts', same.id, { ...same, wmsref: same.wmsref || p.ref, dispatch: same.dispatch || p.dispatch || '', dest: same.dest || p.dest || '', pallets: String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
+      await store.put('appts', same.id, { ...same, ...move, wmsref: same.wmsref || p.ref, dispatch: same.dispatch || p.dispatch || '', dest: same.dest || p.dest || '', pallets: finished && Number(same.pallets) ? same.pallets : String(p.picked.pallets), picked: { t, pallets: p.picked.pallets, items: p.picked.items }, history: [...((same.history as unknown[]) ?? []), { t: now, what, by: WHO }] });
       return { result: `booking ${same.no} marked picked, ${p.picked.pallets} pallets`, booking: Number(same.no) };
     }
   }
 
-  // A booking the office made: what they entered stays, the email only fills in what's blank.
-  if (same && !fromEmail(same)) {
+  // A booking the office made, or a finished one: what's on it stays, the email only fills in what's blank.
+  if (same && (finished || !fromEmail(same))) {
     const blank = (k: string) => !String(same[k] ?? '').trim() || (k === 'pallets' && !Number(same[k]));
     const add = Object.fromEntries(Object.entries(fill).filter(([k]) => blank(k)));
     const kept = Object.entries(fill).filter(([k, v]) => !blank(k) && String(same[k]) !== String(v));
@@ -455,18 +515,18 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
     const oldNotes = String(same.notes ?? '');
     if (first && p.notes && !oldNotes.includes(p.notes)) add.notes = [oldNotes, p.notes].filter(Boolean).join('\n');
     const said = kept.map(([k, v]) => `${k} (email says ${k === 'door' ? p.door : v})`).join(', ');
-    const what = [`${first ? 'Matched to' : 'Updated from'} warehouse email "${subject.slice(0, 80)}" (order ${p.ref})`, Object.keys(add).length ? `added ${Object.keys(add).join(', ')}` : '', said ? `kept ${said}` : ''].filter(Boolean).join('; ');
+    const what = [`${first ? 'Matched to' : 'Updated from'} warehouse email "${subject.slice(0, 80)}" (order ${p.ref})`, Object.keys(add).length ? `added ${Object.keys(add).join(', ')}` : '', said ? `kept ${said}` : ''].filter(Boolean).join('; ') + moved;
     const history = (same.history as { what?: string }[]) ?? [];
     // Reading the same email again adds nothing.
     if (!first && !Object.keys(add).length && (!said || history.some((h) => String(h.what ?? '').endsWith(`kept ${said}`)))) return { result: `no change to booking ${same.no}`, booking: Number(same.no) };
-    await store.put('appts', same.id, { ...same, ...add, wmsref: same.wmsref || p.ref, history: [...history, { t: now, what, by: WHO }] });
+    await store.put('appts', same.id, { ...same, ...add, ...move, wmsref: same.wmsref || p.ref, history: [...history, { t: now, what, by: WHO }] });
     return { result: `${first ? 'matched to' : 'updated'} booking ${same.no}${said ? `, kept ${said}` : ''}`, booking: Number(same.no) };
   }
 
   if (same) {
     const changed = Object.entries(fill).filter(([k, v]) => String(same[k] ?? '') !== String(v)).map(([k]) => k);
     if (!changed.length) return { result: `no change to booking ${same.no}`, booking: Number(same.no) };
-    const next: Doc = { ...same, ...fill, history: [...((same.history as unknown[]) ?? []), { t: now, what: `Updated from warehouse email: ${changed.join(', ')} ("${subject.slice(0, 80)}")`, by: WHO }] };
+    const next: Doc = { ...same, ...fill, ...move, history: [...((same.history as unknown[]) ?? []), { t: now, what: `Updated from warehouse email: ${changed.join(', ')} ("${subject.slice(0, 80)}")${moved}`, by: WHO }] };
     await store.put('appts', same.id, next);
     return { result: `updated booking ${same.no} (${changed.join(', ')})`, booking: Number(same.no) };
   }
@@ -544,9 +604,10 @@ export const canSend = (mailbox: string) => (hasGmail() ? gmailSender(mailbox) :
 // How this mailbox is read, and whether that's set up.
 export const mailReader = (mailbox: string) => (isGmail(mailbox) ? { kind: 'gmail' as const, ready: hasGmail() } : { kind: 'microsoft' as const, ready: hasGraph() });
 
-// New emails in the inbox since `since`, oldest first, each with its spreadsheet attachments.
-async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?: Buffer[] })[]> {
-  if (isGmail(mailbox)) return gmailMessages(mailbox, since);
+// Hands over the emails in the inbox since `since`, oldest first, until `each` says stop.
+async function inbox(mailbox: string, since: string, each: EachMail, w: Watch) {
+  if (isGmail(mailbox)) return gmailMessages(mailbox, since, each, w);
+  await w.at?.('listing the emails');
   const q = new URLSearchParams({
     $filter: `receivedDateTime ge ${since}`,
     $orderby: 'receivedDateTime asc',
@@ -554,7 +615,9 @@ async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?:
     $top: '50',
   });
   const r = (await graphGet(`users/${encodeURIComponent(mailbox)}/mailFolders/inbox/messages?${q}`)) as { value?: Mail[] };
-  return r.value ?? [];
+  for (const m of r.value ?? []) {
+    if (!(await each(m, async () => ({ body: m.body, hasAttachments: m.hasAttachments, sheets: m.hasAttachments ? await readSheets(mailbox, m.id) : [] })))) break;
+  }
 }
 
 // Read the last `days` days of the inbox again (emails already booked are listed with their booking, not booked twice).
@@ -562,61 +625,153 @@ export async function rereadMailbox(store: Store, days = 3) {
   const status = await getMailStatus(store);
   // Forget which emails were read, so each one is listed again: an email already booked shows its booking and isn't booked twice.
   const from = new Date(Date.now() - days * 864e5).toISOString();
-  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: from, done: [], recent: [] });
+  // Never forward: emails not read yet, from before then, are still to come.
+  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: status.seenUpTo && status.seenUpTo < from ? status.seenUpTo : from, done: [], recent: [] });
   await rereadNestle(store, from);
   return checkMailbox(store, true);
 }
 
-export async function checkMailbox(store: Store, force = false): Promise<MailStatus | null> {
+// Reads new emails for up to `budget`. How far it got is saved as it goes, so if there's too much for one check, or the
+// server stops it, the next one carries on from there.
+// force: 'timer' is the 5-minute one, true is a person pressing the button.
+export async function checkMailbox(store: Store, force: boolean | 'timer' = false, budget = BUDGET_MS, hard = HARD_MS): Promise<MailStatus | null> {
+  const began = Date.now();
+  const until = began + budget;
   const s = await getMailSettings(store);
   if (!s.on || !s.mailbox || !mailReader(s.mailbox).ready) return null;
   const status = await getMailStatus(store);
   if (!force && status.lastTry && Date.now() - Date.parse(status.lastTry) < EVERY_MS) return null;
+  if (force !== true && status.nextTry && Date.now() < Date.parse(status.nextTry)) return null;
+  if (await mailBusy(store)) return null;
   const now = new Date().toISOString();
   await store.setSetting(STATUS_KEY, { ...status, lastTry: now });
   // First run: only emails from the last day, so turning it on doesn't book a backlog.
-  const since = status.seenUpTo ?? new Date(Date.now() - 864e5).toISOString();
-  const recent = [...(status.recent ?? [])];
+  let seenUpTo = status.seenUpTo ?? new Date(Date.now() - 864e5).toISOString();
+  let recent = [...(status.recent ?? [])];
   const done = new Set(status.done ?? []);
-  let seenUpTo = since;
-  // Nestle's paperwork first, whoever it's from. If that goes wrong the booking emails still go ahead.
-  const nestle = await checkNestle(store, s.mailbox).catch((e) => (console.error('[nestle email]', e), []));
-  const isNestle = new Set(nestle.map((n) => n.k));
-  try {
-    for (const m of await inbox(s.mailbox, since)) {
-      if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
+  let opening = status.opening;
+  let more = false;
+  let warn: string | undefined;
+  let over = false; // cut off: whatever is still running saves nothing more
+  let booked = false; // the booking emails are all read
+  const cut = new AbortController();
+  let step = 'starting';
+  let stepAt = began;
+  // Saved before each step, so it's known even if the server stops everything.
+  const at = async (s: string) => {
+    if (over) throw new Error('Stopped');
+    step = s;
+    stepAt = Date.now();
+    await store.setSetting(STEP_KEY, { s, t: new Date().toISOString() });
+  };
+  const keep: NonNullable<Watch['keep']> = {};
+  const w: Watch = { at, signal: cut.signal, keep };
+  const save = async (x: Partial<MailStatus>) => {
+    if (over) throw new Error('Stopped');
+    return write(x);
+  };
+  const write = async (x: Partial<MailStatus>) => {
+    const next: MailStatus = { lastTry: now, lastOk: status.lastOk, ok: status.ok, error: status.error, fails: status.fails, nextTry: status.nextTry, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300), opening, warn, ...x };
+    await store.setSetting(STATUS_KEY, next);
+    return next;
+  };
+  // Nestle's paperwork, whoever it's from. If that goes wrong the booking emails still go ahead.
+  const isNestle = new Set<string>();
+  const paperwork = async () => {
+    if (Date.now() >= until) return void (more = true);
+    const nestle = await checkNestle(store, s.mailbox, undefined, until, { ...w, at: (x) => at('Nestle paperwork: ' + x) }).catch((e) => {
+      console.error('[nestle email]', e);
+      warn = `Nestle paperwork couldn't be read (${step.replace('Nestle paperwork: ', '')}): ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`;
+      return [];
+    });
+    if (over) throw new Error('Stopped');
+    for (const n of nestle) isNestle.add(n.k);
+    // In place of any "skipped" line the same email got before.
+    recent = [...nestle.map((n) => ({ ...n })).reverse(), ...recent.filter((r) => !(r.k && isNestle.has(r.k) && /^skipped/.test(r.result)))];
+  };
+  const fine = { fails: 0, nextTry: undefined };
+  const run = async () => {
+    // Booking emails first, so paperwork can't hold them up. With no "Only emails from" set, any email could be a booking,
+    // so the paperwork is picked out before that.
+    if (!s.from) await paperwork();
+    await inbox(s.mailbox, seenUpTo, async (m, open) => {
       const key = m.internetMessageId || m.id;
-      if (done.has(key)) continue;
+      const read = () => {
+        if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
+        return true;
+      };
+      if (done.has(key)) return read();
       if (isNestle.has(key)) {
-        done.add(key); // listed below, and never a booking of its own
-        continue;
+        done.add(key); // listed already, and never a booking of its own
+        return read();
       }
       const skip = skipReason(m, s);
       if (skip) {
         // Shown once, so the office can see why an email in the inbox didn't become a booking.
         if (!recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: skip, k: key });
-        continue;
+        return read();
+      }
+      if (Date.now() >= until) {
+        more = true;
+        return false;
+      }
+      // Saved before it's opened: everything up to here is done, and one that can't be opened is only tried a few times.
+      opening = { k: key, n: opening?.k === key ? opening.n + 1 : 1 };
+      await save({});
+      const line = { t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) };
+      if (opening.n > TRIES) recent.unshift({ ...line, result: `failed: this email couldn't be opened after ${TRIES} tries. Save its attachment and add it below.`, k: key });
+      else {
+        const name = `"${line.subject.slice(0, 60)}"`;
+        await at(`opening ${name}`);
+        const { sheets, ...rest } = await open(); // if this fails the check stops here, and the next one tries it again
+        Object.assign(m, rest);
+        await at(`saving the booking from ${name}`);
+        try {
+          m.sheetText = sheets.map((b) => safeText(b)).join('\n');
+          if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
+          for (const out of await bookFromEmail(m))
+            // "already booked" happens when two checks run at once (two screens open): still list it, once.
+            if (out.result !== 'already booked' || !recent.some((r) => r.k === key)) recent.unshift({ ...line, subject: line.subject + (out.ref ? ` (order ${out.ref})` : ''), result: out.result, booking: out.booking, k: key });
+        } catch (e) {
+          recent.unshift({ ...line, result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
+        }
       }
       done.add(key);
-      try {
-        const sheets = m.sheets ?? (m.hasAttachments ? await readSheets(s.mailbox, m.id) : []);
-        m.sheetText = sheets.map((b) => safeText(b)).join('\n');
-        if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
-        for (const out of await bookFromEmail(m))
-          // "already booked" happens when two checks run at once (two screens open): still list it, once.
-          if (out.result !== 'already booked' || !recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result, booking: out.booking, k: key });
-      } catch (e) {
-        recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
-      }
+      opening = undefined;
+      return read();
+    }, w);
+    booked = true;
+    if (s.from) {
+      await save({ lastOk: now, ok: true, error: undefined, ...fine, more });
+      await paperwork();
     }
-    // In place of any "skipped" line the same email got before.
-    const list = [...nestle.map((n) => ({ ...n })).reverse(), ...recent.filter((r) => !(r.k && isNestle.has(r.k) && /^skipped/.test(r.result)))];
-    const next: MailStatus = { lastTry: now, lastOk: now, ok: true, seenUpTo, recent: list.slice(0, 15), done: [...done].slice(-300) };
-    await store.setSetting(STATUS_KEY, next);
-    return next;
+    await at('saving how far it got');
+    return save({ lastOk: now, ok: true, error: undefined, ...fine, more });
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => {
+    timer = setTimeout(() => {
+      over = true;
+      no(new Error(`Stopped after ${Math.round((Date.now() - began) / 1e3)} seconds, stuck at: ${step} (${Math.round((Date.now() - stepAt) / 1e3)} seconds on that).`));
+      cut.abort();
+    }, hard);
+  });
+  const going = run();
+  going.catch(() => {}); // cut off: nobody is waiting for it any more
+  try {
+    return await Promise.race([going, late]);
   } catch (e) {
-    const next: MailStatus = { ...status, lastTry: now, ok: false, error: e instanceof Error ? e.message : String(e), recent: recent.slice(0, 15), done: [...done].slice(-300) };
-    await store.setSetting(STATUS_KEY, next);
-    return next;
+    const msg = e instanceof Error ? e.message : String(e);
+    const said = over ? msg : `${msg} (while ${step})`;
+    console.error('[dock mail]', said);
+    over = true;
+    // Only the paperwork was held up: the booking emails did get read.
+    if (booked) return await write({ lastOk: now, ok: true, error: undefined, ...fine, warn: said });
+    const fails = (status.fails ?? 0) + 1;
+    return await write({ ok: false, error: said, fails, nextTry: new Date(Date.now() + waitMins(fails) * 60e3 - 20e3).toISOString() });
+  } finally {
+    clearTimeout(timer);
+    await signOut(keep.client);
+    await store.setSetting(STEP_KEY, { s: '', t: new Date().toISOString() });
   }
 }

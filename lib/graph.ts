@@ -1,4 +1,5 @@
 import 'server-only';
+import type { WantPdf, Watch } from './gmail';
 import type { PdfMail } from './nestle-mail';
 
 // Reads the workbooks (and the dock bookings mailbox) through Microsoft Graph with an Entra app registration (app-only).
@@ -59,7 +60,8 @@ export async function graphGet(path: string, headers: Record<string, string> = {
 }
 
 // The emails with a PDF on them, oldest first, until `each` says stop (Nestle's paperwork; Gmail's version is in lib/gmail.ts).
-export async function graphPdfs(mailbox: string, since: string, want: (key: string) => boolean, each: (m: PdfMail) => Promise<boolean>) {
+export async function graphPdfs(mailbox: string, since: string, want: WantPdf, each: (m: PdfMail) => Promise<boolean>, w: Watch = {}) {
+  await w.at?.('listing the emails');
   const box = `users/${encodeURIComponent(mailbox)}`;
   const q = new URLSearchParams({ $filter: `receivedDateTime ge ${since}`, $orderby: 'receivedDateTime asc', $select: 'id,internetMessageId,subject,from,receivedDateTime,hasAttachments', $top: '200' });
   const r = (await graphGet(`${box}/mailFolders/inbox/messages?${q}`)) as { value?: { id: string; internetMessageId?: string; subject?: string; receivedDateTime: string; hasAttachments?: boolean; from?: { emailAddress?: { address?: string } } }[] };
@@ -67,10 +69,11 @@ export async function graphPdfs(mailbox: string, since: string, want: (key: stri
   for (const m of r.value ?? []) {
     let more = true;
     const key = m.internetMessageId || m.id;
-    if (m.hasAttachments && want(key)) {
+    if (m.hasAttachments && (await want(key, { t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) }))) {
+      await w.at?.(`reading the PDFs on "${(m.subject ?? '').slice(0, 60)}"`);
       const at = (await graphGet(`${box}/messages/${encodeURIComponent(m.id)}/attachments`)) as { value?: { name?: string; contentType?: string; contentBytes?: string }[] };
       const pdfs = (at.value ?? []).filter((a) => a.contentBytes && (/\.pdf$/i.test(a.name ?? '') || /pdf/i.test(a.contentType ?? ''))).map((a) => ({ name: a.name ?? '', bytes: new Uint8Array(Buffer.from(a.contentBytes!, 'base64')) }));
-      if (pdfs.length) more = await each({ key, subject: m.subject ?? '', from: m.from?.emailAddress?.address ?? '', t: m.receivedDateTime, pdfs });
+      more = await each({ key, subject: m.subject ?? '', from: m.from?.emailAddress?.address ?? '', t: m.receivedDateTime, pdfs });
     }
     upTo = m.receivedDateTime;
     if (!more) break;
@@ -81,15 +84,15 @@ export async function graphPdfs(mailbox: string, since: string, want: (key: stri
 // Sends an email from a Microsoft 365 mailbox (needs "Application Mail.Send" for that mailbox, given by IT).
 // Microsoft takes at most about 4 MB in one send, so a bigger attachment is refused before trying.
 export const GRAPH_SEND_MAX = 3e6;
-export async function graphSendMail(from: string, m: { to: string[]; subject: string; text: string; attachments?: { filename: string; content: Buffer }[] }) {
+export async function graphSendMail(from: string, m: { to: string[]; subject: string; text: string; html?: string; attachments?: { filename: string; content: Buffer }[] }) {
   const size = (m.attachments ?? []).reduce((n, a) => n + a.content.length, 0);
   if (size > GRAPH_SEND_MAX) throw new Error(`Microsoft 365 can't send attachments over 3 MB from the app (this one is ${(size / 1e6).toFixed(1)} MB). Download the PDF and email it from Outlook instead.`);
   const t = await token();
   const message = {
     subject: m.subject,
-    body: { contentType: 'Text', content: m.text },
+    body: m.html ? { contentType: 'HTML', content: m.html } : { contentType: 'Text', content: m.text },
     toRecipients: m.to.map((address) => ({ emailAddress: { address } })),
-    attachments: (m.attachments ?? []).map((a) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.filename, contentType: 'application/pdf', contentBytes: a.content.toString('base64') })),
+    attachments: (m.attachments ?? []).map((a) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.filename, contentType: /\.xlsx$/i.test(a.filename) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf', contentBytes: a.content.toString('base64') })),
   };
   const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(from)}/sendMail`, { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ message, saveToSentItems: true }), signal: AbortSignal.timeout(40e3) });
   if (r.ok) return;
