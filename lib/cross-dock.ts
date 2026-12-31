@@ -1,12 +1,15 @@
 import 'server-only';
 import crypto from 'node:crypto';
-import { dockStore, nextBookingNo, type Doc } from './dock';
+import { dockStore, nextBookingNo, XD_UNLOAD, type Doc } from './dock';
+import { refParts } from './dock-mail';
 
 // A "Cross-dock unload" is an Unload whose goods go straight out again. Once it is Completed the server makes the load for them:
 // a Load booking with no date, which waits under All future jobs on Bookings until the office gives it one.
 // The load points back to its unload (xdFrom) and the unload to its load (xdLoad). (The older "Cross-dock" task, trailer to
 // trailer in one booking, has nothing to do with this.)
-export const XD_UNLOAD = 'Cross-dock unload';
+//
+// The office can also book the load itself first (a Load with xd: true, "Cross-dock load" on the form). A completed unload then
+// links to the one with its PO rather than making another.
 
 type From = { id: string; no: unknown; pallets: unknown };
 type Hist = { t?: number; what?: string; by?: string };
@@ -19,8 +22,41 @@ const counted = (a: Doc) => {
   return c === undefined || c === null || c === '' ? undefined : c;
 };
 
-// A screen that opened the unload before its load was made doesn't know about it: saving mustn't lose the link.
-export const keepXdLoad = (old: Doc | null, next: Doc): Doc => (old?.xdLoad && !next.xdLoad ? { ...next, xdLoad: old.xdLoad } : next);
+// A screen that opened either booking before they were linked doesn't know about it: saving mustn't lose the link.
+export const keepXdLink = (old: Doc | null, next: Doc): Doc => ({
+  ...next,
+  ...(old?.xdLoad && !next.xdLoad ? { xdLoad: old.xdLoad } : {}),
+  ...(old?.xdFrom && !next.xdFrom ? { xdFrom: old.xdFrom } : {}),
+});
+
+const plain = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+// The same PO, whatever is written around the number. Same rule as xdSame in public/dock/app.html.
+function sameGoods(a: Doc, b: Doc) {
+  const x = refParts(a.ref).nums.join(), y = refParts(b.ref).nums.join();
+  return x || y ? x === y : !!plain(a.ref) && plain(a.ref) === plain(b.ref);
+}
+// A cross-dock load the office booked for these goods, that no unload has yet. One that has already gone only counts by a real
+// number, as a name like "Return 2" is used again.
+const waiting = (appts: Doc[], unload: Doc) =>
+  appts
+    .filter((l) => l.task === 'Load' && l.xd === true && !l.xdFrom && !['Cancelled', 'No-show'].includes(String(l.status)) && sameGoods(l, unload))
+    .filter((l) => l.status !== 'Completed' || refParts(l.ref).nums.length > 0)
+    .sort((p, q) => Number(p.status === 'Completed') - Number(q.status === 'Completed') || Number(p.no) - Number(q.no))[0];
+
+// Ties a load the office booked to its unload, and fills in only what they left blank.
+function linked(load: Doc, a: Doc, pallets: unknown, notes: string, weight: unknown, by: string, t: number): Doc {
+  const next: Doc = { ...load, xdFrom: { id: a.id, no: a.no, pallets } satisfies From };
+  let what = `Linked to cross-dock unload #${a.no}, ${pallets || 0} pallets unloaded`;
+  if (load.status !== 'Completed') {
+    if (!Number(load.pallets)) next.pallets = pallets;
+    else if (String(load.pallets) !== String(pallets)) what += ` (this load keeps its ${load.pallets})`;
+    if (!String(load.supplier ?? '').trim()) next.supplier = a.supplier ?? '';
+    if (!load.weight && String(next.pallets) === String(pallets)) next.weight = weight;
+    next.notes = [String(load.notes ?? '').trim(), notes].filter(Boolean).join('\n');
+  }
+  next.history = [...hist(load), { t, what, by }];
+  return next;
+}
 
 // Call after saving a booking. Does nothing unless it's a completed cross-dock unload. Once a load has been made for it another
 // never is, even if the office deletes that load or the unload is reset and done again; a new count goes on the load instead.
@@ -45,24 +81,28 @@ export async function crossDockLoad(id: string, by: string): Promise<void> {
   }
 
   const lid = loadId(id);
-  let load = await store.get('appts', lid);
+  const { appts } = await store.all();
+  let load = appts.find((l) => obj(l.xdFrom).id === id) ?? null;
+  const booked = load ? undefined : waiting(appts, a);
+  const made = !load && !booked;
   if (!load) {
     const fk = obj(a.fk);
     const notes = [`From cross-dock unload #${a.no}.`, fk.staging ? `Staging bay: ${fk.staging}.` : '', Number(fk.damaged) ? `${fk.damaged} damaged when unloaded.` : ''].filter(Boolean).join(' ');
     // The weight was for what was booked, so it only holds if that's what came.
     const whole = String(pallets) === String(a.pallets ?? '');
-    load = {
-      id: lid, no: await nextBookingNo(), created: t, task: 'Load',
-      supplier: a.supplier ?? '', ref: a.ref ?? '', pallets, ptype: a.ptype ?? '', weight: whole ? (a.weight ?? '') : '', notes,
+    const weight = whole ? (a.weight ?? '') : '';
+    load = booked ? linked(booked, a, pallets, notes, weight, by, t) : {
+      id: lid, no: await nextBookingNo(), created: t, task: 'Load', xd: true,
+      supplier: a.supplier ?? '', ref: a.ref ?? '', pallets, ptype: a.ptype ?? '', weight, notes,
       // The truck, driver and where it's going are the outgoing load's own.
       carrier: '', dest: '', dispatch: '', jobref: '', chep: '', rego: '', ttype: '', trailer: '', driver: '', phone: '',
       date: '', start: '', duration: 60, door: '', dk: '', status: 'Booked', steps: {}, docs: [], pod: null,
       xdFrom: { id, no: a.no, pallets } satisfies From,
       history: [{ t, what: `Booking created from cross-dock unload #${a.no}, no date yet`, by }],
     };
-    await store.put('appts', lid, load);
+    await store.put('appts', load.id, load);
   }
   // Read again: the tablet may have saved the unload in the meantime.
   const cur = (await store.get('appts', id)) ?? a;
-  await store.put('appts', id, { ...cur, xdLoad: { id: lid, no: load.no }, history: [...hist(cur), { t, what: `Cross-dock load #${load.no} created, no date yet`, by }] });
+  await store.put('appts', id, { ...cur, xdLoad: { id: load.id, no: load.no }, history: [...hist(cur), { t, what: made ? `Cross-dock load #${load.no} created, no date yet` : `Linked to cross-dock load #${load.no}`, by }] });
 }

@@ -1,6 +1,8 @@
 import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { eventRules } from './dock-exports';
+import { noteChange } from './dock-notify';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import { isNestleLoad } from './nestle';
 
@@ -30,6 +32,8 @@ export const opNumbers = (docks: Doc[]): Map<string, number> =>
       .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
       .map((d, i) => [d.id, i + 1]),
   );
+// An Unload whose goods go straight out again: see lib/cross-dock.ts.
+export const XD_UNLOAD = 'Cross-dock unload';
 export const isDocId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 const BUCKET = 'dock-files';
@@ -257,7 +261,7 @@ class MemoryDock implements Store {
     const a = this.arch.get(id);
     if (!a) return false;
     this.arch.delete(id);
-    await this.put('appts', id, a);
+    this.docs.set('appts/' + id, { col: 'appts', id, data: a, updated_at: new Date().toISOString() });
     return true;
   }
   async saveFile(bytes: Uint8Array, mime: string) {
@@ -270,12 +274,29 @@ class MemoryDock implements Store {
   }
 }
 
+// Every booking save, from any screen, tablet or warehouse email, is checked against the file exports.
+// A problem there never stops the booking being saved.
+function withNotify(store: Store): Store {
+  const put = store.put.bind(store);
+  const quiet = (e: unknown) => (console.error('[dock notify]', e), null);
+  store.put = async (col, id, data) => {
+    const rules = col === 'appts' ? ((await eventRules().catch(quiet)) ?? []).filter((r) => r.on) : [];
+    if (!rules.length) return put(col, id, data);
+    // A deleted booking being put back (see undoDelete) is compared with how it was, so it isn't emailed as a new one.
+    const before = async () => (await store.get(col, id)) ?? ((await store.get('deleted', id))?.booking as Doc | undefined) ?? null;
+    const prev = await before().then((d) => ({ d }), quiet);
+    await put(col, id, data);
+    if (prev) await noteChange(rules, prev.d, { ...data, id }).catch(quiet);
+  };
+  return store;
+}
+
 const g = globalThis as unknown as { __dockStore?: Store };
 export function dockStore(): Store {
   if (g.__dockStore) return g.__dockStore;
   const url = supabaseUrl();
   const key = supabaseServiceKey();
-  g.__dockStore = url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock();
+  g.__dockStore = withNotify(url && key ? new SupabaseDock(createClient(url, key, { auth: { persistSession: false } })) : new MemoryDock());
   return g.__dockStore;
 }
 
