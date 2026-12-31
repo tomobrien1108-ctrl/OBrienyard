@@ -9,7 +9,7 @@ import { getStore } from './store';
 // The "we've received your request" email to a carrier who used a booking link.
 
 // Whatever can send right now, best first: the dock app's Microsoft 365 mailbox, then its Gmail account.
-async function senders(): Promise<{ from: string; send: (m: Outgoing) => Promise<void> }[]> {
+export async function senders(): Promise<{ from: string; send: (m: Outgoing) => Promise<void> }[]> {
   const mailbox = (await getMailSettings(getStore())).mailbox.trim().toLowerCase();
   const out = [];
   if (mailbox && !isGmail(mailbox) && hasGraph()) out.push({ from: mailbox, send: (m: Outgoing) => graphSendMail(mailbox, m) });
