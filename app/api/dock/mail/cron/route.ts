@@ -24,19 +24,17 @@ export async function GET(req: Request) {
     ok = typeof db === 'string' && db.length >= 32 && same(got, `Bearer ${db}`);
   }
   if (!ok) return NextResponse.json({ error: 'Not allowed' }, { status: 401 });
-  // First, so a slow mailbox can't hold them up. Only this timer starts the reminders and the daily exports.
-  const [exported, reminded] = await Promise.all([
-    // File exports that are due.
-    sendDue(true).catch((e) => (console.error('[dock export]', e), 0)),
-    // At 14:00, ask carriers for tomorrow's missing pick-up times (it does nothing the rest of the day).
-    remindCarriers().catch((e) => (console.error('[carrier reminder]', e), 0)),
-  ]);
+  // File exports that are due, at the same time as the mailbox so neither holds the other up. Only this timer starts the daily ones.
+  const exporting = sendDue(true).catch((e) => (console.error('[dock export]', e), 0));
+  // At 14:00, ask carriers for tomorrow's missing pick-up times (it does nothing the rest of the day).
+  const reminding = remindCarriers().catch((e) => (console.error('[carrier reminder]', e), 0));
   try {
     const r = await checkMailbox(getStore(), true);
     // Also the daily archive of old bookings (it skips itself if it ran in the last 12 hours).
     const a = await autoArchive(getStore()).catch((e) => (console.error('[dock archive]', e), null));
-    return NextResponse.json({ ok: true, checked: !!r, error: r?.error, archived: a?.moved ?? 0, exported, reminded });
+    return NextResponse.json({ ok: true, checked: !!r, error: r?.error, archived: a?.moved ?? 0, exported: await exporting, reminded: await reminding });
   } catch (e) {
+    await Promise.all([exporting, reminding]);
     return serverError('dock mail cron', e);
   }
 }

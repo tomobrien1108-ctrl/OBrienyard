@@ -1,7 +1,7 @@
 import 'server-only';
 import writeXlsx from 'write-excel-file/node';
 import { dockStore, opNumbers, type Doc } from './dock';
-import { forkliftNames, statusNow, trailers, yardNow } from './tv';
+import { forkliftNames, statusName, statusNow, trailers, yardNow } from './tv';
 
 // Bookings as an Excel file, for the file exports (lib/dock-exports.ts). A day's file has every booking dated that day,
 // plus any job started or finished that day that was booked for another one.
@@ -44,7 +44,7 @@ export function bookingRows(list: Doc[], docks: Doc[]): Row[] {
       'Booked date': text(a.date),
       'Booked time': text(a.start),
       Task: taskName(a),
-      Status: status === 'At Door' ? 'With operator' : status === 'On Dock' ? 'On dock' : status,
+      Status: statusName(status),
       'Customer / supplier': text(task ? a.title : a.supplier),
       Carrier: text(a.carrier),
       'PO / reference': text(a.ref),

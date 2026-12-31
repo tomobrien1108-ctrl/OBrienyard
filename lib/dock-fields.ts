@@ -8,7 +8,7 @@ export const FIELDS: Record<string, string> = {
   status: 'Status', door: 'Operator', dk: 'Bay / dock', date: 'Date', start: 'Time', duration: 'Time needed', task: 'Task', title: 'What needs doing',
   carrier: 'Carrier', supplier: 'Supplier / customer', dest: 'Destination', dispatch: 'Dispatch date', ref: 'PO / reference', jobref: 'Transport job reference',
   pallets: 'Pallets', ptype: 'Pallet type', weight: 'Weight', chep: 'CHEP docket', rego: 'Truck rego', trailer: 'Trailer', trailer2: 'To trailer', container: 'Container number', seal: 'Seal number', line: 'Shipping line', ttype: 'Truck type',
-  driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
+  staged: 'In staging bay', driver: 'Driver', phone: 'Driver mobile', notes: 'Notes', issue: 'Problem reported', steps: 'Gate and job times',
   forklift: '', 'fk.chep': '', 'fk.seal': '', 'fk.end': '', fin: '', delayed: '', req: '', recEdited: '', carrierBy: '', xd: '',
 };
 
@@ -26,7 +26,8 @@ export const same = (a: unknown, b: unknown) => norm(a) === norm(b);
 
 export const dmy = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v).split('-').reverse().join('/') : String(v));
 export function show(f: string, v: unknown, ops: Map<string, number>): string {
-  if (norm(v) === '') return f === 'door' || f === 'dk' ? 'Not set' : 'blank';
+  if (f === 'staged' && norm(v) !== '') return obj(v).off ? 'No' : 'Yes';
+  if (norm(v) === '') return f === 'staged' || f === 'door' || f === 'dk' ? 'Not set' : 'blank';
   if (f === 'door') return ops.has(String(v)) ? `Operator ${ops.get(String(v))}` : 'an operator no longer in use';
   if (f === 'dk' && /^[A-Z]\d+$/i.test(String(v))) return `Bay ${v}`;
   if (f === 'date' || f === 'dispatch') return dmy(v);
