@@ -2,6 +2,7 @@ import 'server-only';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, type Attachment } from 'mailparser';
 import type { Mail } from './dock-mail';
+import { FROM_NAME, type MailPart } from './mail-layout';
 import type { PdfMail } from './nestle-mail';
 
 // Reads a Gmail inbox (a free @gmail.com account, or Google Workspace) over IMAP with an app password.
@@ -140,13 +141,26 @@ export async function inboxPdfs(client: ImapFlow, since: string, want: (key: str
 // The Gmail address that sends: GMAIL_USER, or else the inbox set in the dock app if it's a Gmail address.
 export const gmailSender = (mailbox = '') => gmailUser() || (isGmail(mailbox) ? mailbox.trim().toLowerCase() : '');
 
-export type Outgoing = { to: string[]; subject: string; text: string; html?: string; attachments?: { filename: string; content: Buffer }[] };
+// title, banner, sentBy and parts are for the layout (lib/mail-layout.ts), which turns them into text and html.
+// cid: a picture shown in the email itself, not a file to open.
+export type Outgoing = {
+  to: string[];
+  subject: string;
+  text: string;
+  html?: string;
+  replyTo?: string;
+  attachments?: { filename: string; content: Buffer; cid?: string }[];
+  title?: string; // the heading, if it isn't the subject
+  banner?: string; // a line above everything, e.g. "This is a test."
+  sentBy?: string; // the person who sent it, if it isn't automatic
+  parts?: MailPart[];
+};
 
 export async function gmailSend(from: string, m: Outgoing) {
   const nodemailer = (await import('nodemailer')).default;
   const t = nodemailer.createTransport({ host: 'smtp.gmail.com', port: 465, secure: true, auth: { user: from, pass: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '') }, connectionTimeout: 20e3, socketTimeout: 40e3 });
   try {
-    await t.sendMail({ from: { name: "O'Brien Dock", address: from }, to: m.to, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments });
+    await t.sendMail({ from: { name: FROM_NAME, address: from }, to: m.to, replyTo: m.replyTo, subject: m.subject, text: m.text, html: m.html, attachments: m.attachments?.map((a) => (a.cid ? { ...a, contentDisposition: 'inline' as const } : a)), headers: { 'X-Auto-Response-Suppress': 'All' } });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(/auth|535|534|credential|password/i.test(msg) ? 'Gmail said no to signing in. Check the app password (GMAIL_APP_PASSWORD).' : `Gmail couldn't send it: ${msg.slice(0, 140)}`);

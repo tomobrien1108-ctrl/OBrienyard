@@ -8,6 +8,7 @@ import { dockStore, type Doc } from './dock';
 import { DAILY, dailyMail, eventRules, isDailySlot, onThisDay, queueDaily, type ExportDef } from './dock-exports';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import type { Outgoing } from './gmail';
+import { partsText, type MailPart } from './mail-layout';
 import { yardNow } from './tv';
 
 // File exports sent when something happens to a booking, and the queue every file export goes through (see lib/dock-exports.ts).
@@ -200,8 +201,6 @@ export async function noteChange(rules: ExportDef[], prev: Doc | null, next: Doc
 
 // ---------------- Sending ----------------
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-
 const heading = (event: NotifyEvent, a: Doc) => {
   const w = a.task === 'Load' ? 'Loading' : a.task === 'Cross-dock' ? 'Cross-docking' : a.task === 'Task' ? 'Task' : 'Unloading';
   return event === 'started' ? w + ' started' : event === 'finished' ? w + ' finished' : event === 'cancelled' ? String(a.status) : NOTIFY_EVENTS[event];
@@ -217,20 +216,10 @@ async function compose(r: ExportDef, event: NotifyEvent, list: Doc[], docks: Doc
   const one = list.length === 1;
   const subject = (one ? `${heading(event, list[0])}: booking ${list[0].no}` : `${NOTIFY_EVENTS[event]}: ${list.length} bookings`) + (r.customer ? ` for ${r.customer}` : '');
   const blocks = list.map((a, i) => ({ title: `${heading(event, a)}: booking ${a.no}`, rows: show(rows[i]) }));
-  const foot = "Sent automatically by the O'Brien dock app. The same details are in the attached Excel file.";
-  const text = blocks.map((b) => b.title + '\n' + b.rows.map(([k, x]) => `${k}: ${x}`).join('\n')).join('\n\n') + '\n\n' + foot;
-  const html =
-    '<div style="font-family:Arial,sans-serif;font-size:14px;color:#16191d">' +
-    blocks
-      .map(
-        (b) =>
-          `<h2 style="font-size:18px;margin:0 0 8px;color:#0f2a44">${esc(b.title)}</h2><table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 24px">` +
-          b.rows.map(([k, x]) => `<tr><td style="padding:6px 18px 6px 0;border-bottom:1px solid #d9dee3;color:#5d6670;vertical-align:top;white-space:nowrap">${esc(k)}</td><td style="padding:6px 0;border-bottom:1px solid #d9dee3">${esc(x).replace(/\r?\n/g, '<br>')}</td></tr>`).join('') +
-          '</table>',
-      )
-      .join('') +
-    `<p style="color:#5d6670;font-size:12px">${foot}</p></div>`;
-  return { subject: subject.replace(/\s+/g, ' ').slice(0, 200), text, html, attachments: [{ filename: one ? `Booking ${list[0].no}.xlsx` : 'Bookings.xlsx', content: await toExcel(rows, r.columns, 'Bookings') }] };
+  const file = 'The same details are in the attached Excel file.';
+  // One booking: its title is already the email's heading.
+  const parts: MailPart[] = one ? [{ rows: blocks[0].rows }, file] : [...blocks, file];
+  return { subject: subject.replace(/\s+/g, ' ').slice(0, 200), parts, text: partsText(parts), attachments: [{ filename: one ? `Booking ${list[0].no}.xlsx` : 'Bookings.xlsx', content: await toExcel(rows, r.columns, 'Bookings') }] };
 }
 
 // The dock app's Microsoft 365 mailbox if it can send, otherwise its Gmail account.
@@ -351,7 +340,7 @@ export async function testReceipt(carrier: string, to: string[]) {
   const { booking, docks, real } = await receiptSample(carrier);
   const mail = await receiptMail(booking, docks);
   const line = real ? `This is a test, using booking ${booking.no}. It was not sent to ${carrier}.` : `This is a test with made-up details. It was not sent to ${carrier}.`;
-  await send({ ...mail, to, subject: 'TEST: ' + mail.subject, text: line + '\n\n' + mail.text, html: `<p style="font-family:Arial,sans-serif;font-size:14px"><b>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</b></p>` + mail.html }, true);
+  await send({ ...mail, to, subject: 'TEST: ' + mail.subject, title: mail.title ?? mail.subject, banner: line }, true);
 }
 
 // A sample of what an export sends: the latest daily file, or the newest booking that fits it.
@@ -365,5 +354,5 @@ export async function sendTest(r: ExportDef) {
     mail = await compose(r, r.type, [a], docks);
     line = real ? `This is a test, using booking ${a.no}. Nothing has happened to it.` : 'This is a test with made-up details.';
   } else mail = await dailyMail(r);
-  await send({ ...mail, to: r.to, subject: 'TEST: ' + mail.subject, text: line + '\n\n' + mail.text, ...(mail.html ? { html: `<p style="font-family:Arial,sans-serif;font-size:14px"><b>${line}</b></p>` + mail.html } : {}) });
+  await send({ ...mail, to: r.to, subject: 'TEST: ' + mail.subject, title: mail.title ?? mail.subject, banner: line });
 }
