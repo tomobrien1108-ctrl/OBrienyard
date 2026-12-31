@@ -84,6 +84,8 @@ For the check-in office, open `/checkin/tablet` on the tablet and use **Add to H
 
 Drivers fill in the **driver declaration** as part of checking in (sections A and B: their details and seven fitness questions) and again before they leave (section C: three load questions, section D: departure time and signature). Every inducted driver gets an induction number (IND-0001, IND-0002, …, in the order they were inducted; drivers inducted before this got theirs the first time the check-in page loads), and it fills in on the declaration by itself. Any "No" is shown in red to the driver and on the booking. The office signs section E on the booking, and the whole declaration goes into the booking's PDF.
 
+**O'Brien's drivers** have their own button under the licence box on the tablet: pick your name, pick your load, press **Arrived**. No licence number, induction check or declaration. The names are the drivers whose carrier is O'Brien (or OBT) in Settings (Drivers, trucks & trailers) and on the inducted drivers list. The loads are today's bookings with O'Brien as the carrier, or one of those drivers on them, that haven't arrived yet. Because it lists names and loads, it only works on a registered yard tablet: the first press on a new one shows a code to type in under **Settings > Operators, carriers & users > Yard tablets**. The rules are in `lib/own-drivers.ts`.
+
 ## Bookings TV
 
 `/tv` shows today's bookings on a wall TV: big text, nothing to tap or scroll, one screen of 9 bookings that never flips. Jobs still to do come first, and completed ones fill the room left, in grey. Anything that doesn't fit, and no-shows, are counted along the bottom. It updates every 20 seconds, moves on to the new day by itself, and picks up new releases of the app.

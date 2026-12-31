@@ -1173,8 +1173,9 @@ function vDriver(){const dv=S.dv;const j=appt(dv.id);let body='';const back=`<bu
   <h3 style="margin-top:6px">Site map</h3><img src="/dock/site-map.png" width="600" height="424" style="width:100%;height:auto;border-radius:8px" alt="Site map: freight entry and exit, weigh bridge, assembly area, first aid points, eye wash, warden stations and defibrillator">
   <h3 style="margin-top:6px">Site rules</h3>${rulesHtml(R)}
   <label class="ck"><input type="checkbox" data-dvr="all" ${f.ok.all?'checked':''}><span><b>${esc(INDSAY)}</b></span></label><p class="err" id="dverr"></p><div class="ph-grow"></div><button class="btn o big" data-a="dvind">Complete induction</button>`}
+ else if(!me&&dv.own)body=vOwn(dv.own);
  else if(!me){
-  body=`<div class="ph"><div class="logo"><img src="${LOGO}" alt="O'Brien Logistics"></div></div><div><h2 style="font-size:22px">Driver check-in</h2><span class="note">${esc(longD(today()))}</span></div><label>Driver licence number<input id="dvlic" value="${esc(dv.licq||'')}" placeholder="e.g. 12345678" style="text-transform:uppercase" autocomplete="off"></label><p class="err" id="dverr"></p><button class="btn o big" data-a="dvlic">Continue</button><p class="note">Drivers who have done the O'Brien site induction go straight through. First time on site? You'll do a short induction first.</p>`}
+  body=`<div class="ph"><div class="logo"><img src="${LOGO}" alt="O'Brien Logistics"></div></div><div><h2 style="font-size:22px">Driver check-in</h2><span class="note">${esc(longD(today()))}</span></div><label>Driver licence number<input id="dvlic" value="${esc(dv.licq||'')}" placeholder="e.g. 12345678" style="text-transform:uppercase" autocomplete="off"></label><p class="err" id="dverr"></p><button class="btn o big" data-a="dvlic">Continue</button><p class="note">Drivers who have done the O'Brien site induction go straight through. First time on site? You'll do a short induction first.</p>${KIOSK?`<section style="border-top:1px solid var(--line);padding-top:18px;margin-top:6px;display:grid;gap:10px"><h3 style="margin:0">Drive for O'Brien's?</h3><button class="btn big" data-own="open">O'Brien's driver</button></section>`:''}`}
  else if(dv.screen==='walk'&&KIOSK&&WALKIN){const w=dv.wk||(dv.wk={task:'',carrier:me.carrier||'',supplier:'',ref:'',dest:'',pallets:'',rego:''});
   const wi=(k,lab,x='',req)=>`<label>${lab}<input data-wf="${k}" value="${esc(w[k]??'')}" ${x} class="${req&&!String(w[k]??'').trim()?'need':''}" ${req?'data-req="1"':''} autocomplete="off"></label>`;
   body=`<div class="ph"><button class="btn ghost sm" data-ds="find" aria-label="Back">←</button><h3>No booking</h3><span style="width:40px"></span></div><p class="note" style="margin:0">Tell us what you're here for. The office will check it and give you a bay. You'll do the driver declaration next.</p>
@@ -1207,6 +1208,40 @@ function vDriver(){const dv=S.dv;const j=appt(dv.id);let body='';const back=`<bu
   :`<ol class="steps">${steps.map((s,i)=>`<li class="${st[s[0]]?'d':i===ni?'c':''}"><i>${st[s[0]]?'✓':i+1}</i><span>${esc(s[1])}${i===ni?'<br><small class="note">Next</small>':''}</span><small class="num">${st[s[0]]?hm(st[s[0]]):''}</small></li>`).join('')}</ol>`}
   ${j.issue?`<p class="err">Note from the dock: ${esc(j.issue)}</p>`:''}<div class="ph-grow"></div>${act}`}
  return`<div class="phone${['dec1','dec2','walk'].includes(dv.screen)?' dclf':''}">${body}</div><p class="note" style="text-align:center;margin-top:12px">This is what drivers see on their phone. They open <b>${esc(location.origin)}/checkin</b>: put that link on a QR code at the gate and send it to carriers. For the tablet in the check-in office, open <b>${esc(location.origin)}/checkin/tablet</b>: it forgets each driver once they're done.</p>`}
+/* ---------- O'Brien's own drivers (check-in tablet) ----------
+   Pick your name, pick your load, press Arrived. No licence number or declaration. The names and loads only come to a registered
+   tablet (app/api/dock/public/own), so a tablet that isn't one yet shows a code for the office to type in, once. */
+function vOwn(o){const top=(h,x)=>`<div class="ph"><button class="btn ghost sm" data-own="back" aria-label="Back">←</button><h3>${h}${x?`<br><span class="note">${esc(x)}</span>`:''}</h3><span style="width:40px"></span></div>`;
+ const err=`<p class="err" role="alert">${esc(o.err||'')}</p>`,office='<div class="ph-grow"></div><p class="note" style="text-align:center;font-size:18px">Not here? Please see the office.</p>';
+ const l=o.load,bay=b=>dkNm(b.dk)||(dock(b.door)||{}).name||'';
+ if(o.at)return`<div class="ph"><h3>O'Brien's driver</h3></div><div class="go">✓ Arrived<b>#${esc(l.no)}</b></div><p style="text-align:center;margin:0">Thanks ${esc(o.name)}. You're checked in at ${esc(hm(o.at))}. Wait in the truck park and we'll call you to a bay.</p><div class="ph-grow"></div><button class="btn o big" data-a="dvout">Done, next driver</button>`;
+ if(o.code)return top("Set up this tablet")+`<p style="margin:0">This tablet needs setting up once before O'Brien's drivers can use it.</p><p style="margin:0">Office: on your own computer or phone, open <b>Settings &gt; Operators, carriers &amp; users &gt; Yard tablets</b> and type this code:</p><div class="go"><b class="num">${esc(o.code)}</b></div>${err}`;
+ if(!o.data)return top("O'Brien's driver")+(o.err?err+'<button class="btn o big" data-own="retry">Try again</button>':'<div class="empty">One moment.</div>');
+ if(!o.name)return top('Pick your name')+(o.data.drivers.length?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${o.data.drivers.map(n=>`<button class="btn big" data-ownn="${esc(n)}" style="white-space:normal">${esc(n)}</button>`).join('')}</div>`:`<div class="empty">No O'Brien's drivers are set up yet.</div>`)+office;
+ if(!l){const k=v=>String(v||'').replace(/\s+/g,' ').trim().toLowerCase(),mine=o.data.loads.filter(b=>k(b.driver)===k(o.name)),rest=o.data.loads.filter(b=>!mine.includes(b));
+  const card=b=>`<button class="jc" data-ownl="${esc(b.id)}"><b class="num">${esc(b.start||'No time')}</b><span class="num">#${esc(b.no)}</span><span style="grid-column:1/-1;font-weight:500;margin-bottom:4px">${esc([b.supplier,b.dest].filter(Boolean).join(' → ')||b.task)}</span><span class="m">${esc([b.task,b.ref].filter(Boolean).join(' · '))}</span><span class="m" style="text-align:right">${esc(bay(b)||'Bay TBC')}</span>${b.driver&&!mine.includes(b)?`<span class="m" style="grid-column:1/-1">Booked driver: ${esc(b.driver)}</span>`:''}</button>`;
+  return top('Pick your load',o.name)+(mine.length?`<h3 style="margin:0">Your loads today</h3>${mine.map(card).join('')}`:'')+(rest.length?`<h3 style="margin:0">${mine.length?"Other O'Brien's loads today":"O'Brien's loads today"}</h3>${rest.map(card).join('')}`:'')+(o.data.loads.length?'':`<div class="empty">No O'Brien's loads are waiting to arrive today.</div>`)+office}
+ const kv=(a,b)=>b?`<div class="kv"><small>${a}</small><span>${esc(b)}</span></div>`:'';
+ return top('Booking #'+esc(l.no),o.name)+kv('Customer',l.supplier)+kv('Going to',l.dest)+kv('Time',l.start)+kv('Task',l.task+(l.pallets?' · '+l.pallets+' pallets':''))+kv('PO / reference',l.ref)+kv('Bay',bay(l)||'To be confirmed')+kv('Trailer',l.trailer)+err+`<div class="ph-grow"></div><button class="btn o big" data-own="arrive"${o.busy?' disabled':''}>${o.busy?'Sending…':'Arrived'}</button>`}
+async function ownCall(url,body,method){const r=await fetch(url,{method:method||(body?'POST':'GET'),credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});return{ok:r.ok,j:await r.json().catch(()=>({}))}}
+async function ownLoad(o){const here=()=>S.dv.own===o;const net="Can't reach the office system. Try again, or see the office.";
+ try{const r=await ownCall('/api/dock/public/own');if(!here())return;
+  if(r.ok){o.data=r.j;o.code='';o.err=''}else if(r.j.setup)return ownSetup(o);else o.err=r.j.error||net}catch(e){if(!here())return;o.err=net}
+ render()}
+// Ask for a code, then keep asking until the office has typed it in.
+async function ownSetup(o){if(S.dv.own!==o)return;try{const r=await ownCall('/api/device/code',null,'POST');if(S.dv.own!==o)return;
+  if(r.ok&&r.j.tablet)return ownLoad(o);if(r.ok&&r.j.code){if(o.code!==r.j.code){o.code=r.j.code;render()}}else throw 0}catch(e){if(S.dv.own!==o)return;if(!o.code){o.err="Can't reach the office system. Try again, or see the office.";render();return}}
+ setTimeout(()=>ownSetup(o),4000)}
+document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-own],[data-ownn],[data-ownl]');if(!t||t.disabled)return;const d=t.dataset;let o=S.dv.own;const show=()=>{render();scrollTo(0,0)};
+ if(d.own==='open'){o=S.dv.own={};show();return ownLoad(o)}
+ if(!o)return;
+ if(d.own==='retry'){o.err='';show();return ownLoad(o)}
+ if(d.own==='back'){if(o.busy)return;o.err='';if(o.load)o.load=null;else if(o.name)o.name='';else S.dv.own=null;show();if(S.dv.own)ownLoad(o);return}
+ if(d.ownn){o.name=d.ownn;show();return}
+ if(d.ownl){o.load=o.data.loads.find(b=>b.id===d.ownl)||null;o.err='';show();return}
+ if(d.own==='arrive'&&o.load){o.busy=true;o.err='';render();
+  try{const r=await ownCall('/api/dock/public/own',{id:o.load.id,name:o.name});if(r.ok)o.at=r.j.at;else o.err=r.j.error||'That didn\'t send. Press Arrived again, or see the office.'}catch(x){o.err='No signal. Press Arrived again, or see the office.'}
+  o.busy=false;if(S.dv.own===o)show()}});
 // A load finishes when the forklift check sheet is signed, but a driver who declared Section C on arrival can still come back and change it
 // until they sign off. Same rule as the server (lib/dock.ts driverCanReturn).
 const dvBack=b=>b.status==='Completed'&&!!(b.decl&&b.decl.pre)&&!(b.steps||{}).signed;
@@ -2781,7 +2816,7 @@ function render0(){if(S.mode==='loading')return;const r0=route();
  if(fid&&fid!=='me'&&$('#'+fid)){const el=$('#'+fid);el.focus();try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}
 addEventListener('hashchange',render);
 if(KIOSK){let t0=Date.now();['pointerdown','keydown','input'].forEach(ev=>addEventListener(ev,()=>{t0=Date.now()},true));
- setInterval(()=>{const dv=S.dv;const typed=($('#dvlic')||{}).value;if(!(dv.lic||dv.id||dv.screen==='ind'||typed))return;const st=(appt(dv.id)||{}).steps||{};const lim=dv.screen==='prog'&&st.arrived?45e3:150e3;
+ setInterval(()=>{const dv=S.dv;const typed=($('#dvlic')||{}).value;if(!(dv.lic||dv.id||dv.own||dv.screen==='ind'||typed))return;const st=(appt(dv.id)||{}).steps||{};const lim=(dv.screen==='prog'&&st.arrived)||(dv.own&&dv.own.at)?45e3:150e3;
   if(Date.now()-t0>lim){t0=Date.now();const a=document.activeElement;if(a&&a.blur)a.blur();dvReset()}},5000)}
 S.app='';try{S.app=sessionStorage.getItem('ob-app')||''}catch(e){}
 function keepApp(){try{sessionStorage.setItem('ob-app',S.app||'')}catch(e){}}
