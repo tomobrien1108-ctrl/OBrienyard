@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { senders } from '@/lib/carrier-mail';
 import { dayBefore, dayReport } from '@/lib/day-report';
-import { allColumns, getExports, isType, setExports, startNext, type DayCond, type ExportDef } from '@/lib/dock-exports';
+import { allColumns, getExports, isType, setExports, startNext, taskList, TASKS, type DayCond, type ExportDef } from '@/lib/dock-exports';
 import { logAdmin } from '@/lib/dock-log';
 import { addresses } from '@/lib/dock-mail';
 import { NOTIFY_EVENTS, notifyLog, ruleMatches, sendTest } from '@/lib/dock-notify';
@@ -22,7 +22,6 @@ async function superUser() {
 }
 const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const str = (v: unknown, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-const TASKS = ['Load', 'Unload', 'Container unload', 'Cross-dock unload', 'Cross-dock', 'Task'];
 
 function cond(v: unknown, min: number, max: number): DayCond {
   const c = (v && typeof v === 'object' ? v : {}) as { is?: unknown; not?: unknown };
@@ -40,15 +39,15 @@ function read(v: unknown): ExportDef | string {
   const columns = allColumns().filter((c) => Array.isArray(r.columns) && r.columns.includes(c));
   if (!columns.length) return 'Tick at least one column.';
   if (r.dom != null && !cond(r.dom, 1, 31)) return 'The day of the month is a number from 1 to 31.';
-  return { id: str(r.id, 64) || crypto.randomUUID(), customer: str(r.customer), carrier: str(r.carrier), task: TASKS.includes(str(r.task)) ? str(r.task) : '', type: r.type, time: r.type === 'daily' ? time : '', to, dow: cond(r.dow, 0, 6), dom: cond(r.dom, 1, 31), columns, on: r.on !== false };
+  return { id: str(r.id, 64) || crypto.randomUUID(), customer: str(r.customer), carrier: str(r.carrier), tasks: taskList(r), type: r.type, time: r.type === 'daily' ? time : '', to, dow: cond(r.dow, 0, 6), dom: cond(r.dom, 1, 31), columns, on: r.on !== false };
 }
 
 // For the change log.
-const inWords = (r: ExportDef) => [r.customer || 'all customers', r.carrier, r.task, `${r.type === 'daily' ? 'daily' : NOTIFY_EVENTS[r.type]}${r.time ? ` at ${r.time}` : ''}`, `to ${r.to.join(', ')}`, r.on ? '' : 'turned off'].filter(Boolean).join(', ');
+const inWords = (r: ExportDef) => [r.customer || 'all customers', r.carrier, r.tasks.join(' + '), `${r.type === 'daily' ? 'daily' : NOTIFY_EVENTS[r.type]}${r.time ? ` at ${r.time}` : ''}`, `to ${r.to.join(', ')}`, r.on ? '' : 'turned off'].filter(Boolean).join(', ');
 
 async function state() {
   const [exports, log, via] = await Promise.all([getExports(), notifyLog(), senders()]);
-  return NextResponse.json({ exports, log, sender: via[0]?.from ?? '', events: NOTIFY_EVENTS, columns: allColumns(), yesterday: dayBefore(yardNow().date) }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ exports, log, sender: via[0]?.from ?? '', events: NOTIFY_EVENTS, columns: allColumns(), tasks: TASKS, yesterday: dayBefore(yardNow().date) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 // ?day=2026-12-30 downloads that day's bookings, and &customer= only that customer's.
@@ -60,7 +59,7 @@ export async function GET(req: Request) {
     if (day === null) return await state();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) return refuse('Pick a date.');
     const customer = str(q.get('customer'));
-    const r = await dayReport(day, allColumns(), (a) => ruleMatches({ customer, carrier: '', task: '' }, a));
+    const r = await dayReport(day, allColumns(), (a) => ruleMatches({ customer, carrier: '', tasks: [] }, a));
     return new NextResponse(new Uint8Array(r.content), {
       headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="Dock bookings ${day}.xlsx"`, 'Cache-Control': 'no-store' },
     });
