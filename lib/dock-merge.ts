@@ -57,6 +57,7 @@ export function joined(keep: Doc, drop: Doc, by: string, ops: Map<string, number
   // A load made from a cross-dock unload stays linked to it.
   if (drop.xdFrom && !keep.xdFrom) next.xdFrom = drop.xdFrom;
   if (drop.xd && !keep.xd) next.xd = true;
+  if (drop.staged && !keep.staged) next.staged = drop.staged;
   // Later warehouse emails for either order number find this booking.
   const refs = [...new Set([...wmsRefs(keep), ...wmsRefs(drop)])];
   if (refs.length) next.wmsref = refs[0];
@@ -83,6 +84,6 @@ export async function mergeBookings(keepId: string, dropId: string, by: string, 
   // In this order, so if anything fails nothing is lost: at worst both bookings are still there.
   await keepDeleted(drop, by);
   await store.put('appts', keepId, booking);
-  await store.del('appts', dropId);
+  await store.del('appts', dropId, by);
   return { booking, adds, differs, no: drop.no };
 }
