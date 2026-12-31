@@ -6,9 +6,10 @@ import { checkMailbox } from '@/lib/dock-mail';
 import { getSession } from '@/lib/session';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import { track } from '@/lib/security';
+import { due } from '@/lib/every';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300; // the inbox check runs after the answer has gone
 
 export async function GET() {
   try {
@@ -25,8 +26,8 @@ export async function GET() {
     }
     const state = await store.getState();
     // While the board is open, re-read the OneDrive sheet every 10 minutes, after answering.
-    after(() => autoSyncAll(store).catch((e) => console.error('[sheet auto]', e)));
-    after(() => checkMailbox(store).catch((e) => console.error('[dock mail]', e)));
+    if (due('sheets', 30e3)) after(() => autoSyncAll(store).catch((e) => console.error('[sheet auto]', e)));
+    if (due('mail', 30e3)) after(() => checkMailbox(store).catch((e) => console.error('[dock mail]', e)));
     return NextResponse.json({ ...state, me: { name: p.name, canMove: session.canMove, isAdmin: session.isAdmin, portal: portalOK(p) } }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('board', e);

@@ -15,6 +15,7 @@ import { keepDeleted, remember } from '@/lib/dock-undo';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
 import { track } from '@/lib/security';
+import { due } from '@/lib/every';
 
 // What this person can do in the dock app right now (read fresh, so a role change applies within seconds).
 // Their name is read fresh too: the sign-in keeps the name from when they signed in.
@@ -40,7 +41,7 @@ const withoutContacts = (l: Record<string, unknown> | null) => {
 };
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60; // it can be sending file exports after it answers
+export const maxDuration = 300; // the inbox check runs after the answer has gone
 
 // Dock bookings for signed-in staff: everything, plus who is signed in.
 // ?since=<time from the last answer> sends only what changed, so phones and tablets poll cheaply.
@@ -59,11 +60,11 @@ export async function GET(req: Request) {
     const staff = since ? undefined : (await getStore().listStaff()).map((x) => x.name);
     const headers = { 'Cache-Control': 'no-store' };
     // While the dock app is open, book any new warehouse emails (every 2 minutes at most), after answering.
-    after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
+    if (due('mail', 30e3)) after(() => checkMailbox(getStore()).catch((e) => console.error('[dock mail]', e)));
     // Send any file exports that are due.
     after(() => sendDue().catch((e) => console.error('[dock notify]', e)));
     // Once a day, move bookings older than the archive cut-off out of the live list.
-    after(() => autoArchive(getStore()).catch((e) => console.error('[dock archive]', e)));
+    if (due('archive', 10 * 60e3)) after(() => autoArchive(getStore()).catch((e) => console.error('[dock archive]', e)));
     // Bookings dated before this are in the archive: the page asks for them when someone looks at an old day or searches.
     const archive = { before: archiveBefore() };
     // Requesters never see the bookings or bays: only the lists (for the carrier box) and their own requests.
