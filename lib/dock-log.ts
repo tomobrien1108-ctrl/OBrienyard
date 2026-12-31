@@ -137,7 +137,7 @@ async function bookingEntries(store: { window(from: string, to: string): Promise
 // ---------- Bays and the Settings lists ----------
 
 const LABELS: Record<string, string> = {
-  carriers: 'Carriers', suppliers: 'Suppliers & customers', contacts: 'Contacts', fleet: 'Drivers, trucks & trailers', drivers: 'Inducted drivers', trucks: 'Trucks', trailers: 'Trailers', recurring: 'Recurring bookings',
+  carriers: 'Carriers', carrierAlt: 'Other spellings of carriers', suppliers: 'Suppliers & customers', contacts: 'Contacts', fleet: 'Drivers, trucks & trailers', drivers: 'Inducted drivers', trucks: 'Trucks', trailers: 'Trailers', recurring: 'Recurring bookings',
   hours: 'Timeline hours', docks: 'Docks', staging: 'Staging bays', site: 'Site name', siteAddress: 'Site address', carrierInfo: 'Instructions for carriers', induct: 'Site rules', users: 'Users',
   name: 'Name', contact: 'Contact', email: 'Email', phone: 'Phone', lic: 'Licence', carrier: 'Carrier', rego: 'Rego', ttype: 'Truck type', type: 'Type', ind: 'Induction number', inducted: 'Inducted', from: 'From', to: 'To',
   active: 'In use', ops: 'Forklift operators', days: 'Days', skip: 'Days skipped', until: 'Until', every: 'Repeats',

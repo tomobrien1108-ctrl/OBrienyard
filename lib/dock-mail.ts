@@ -1,4 +1,5 @@
 import 'server-only';
+import { carrierName } from './carrier-names';
 import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { dockStore, XD_UNLOAD, type Doc } from './dock';
@@ -456,7 +457,7 @@ async function bookOne(m: Mail, p: Parsed, many: boolean, today: string): Promis
   } else if (p.date) fill.date = p.date;
   if (p.start) fill.start = p.start;
   if (p.pallets) fill.pallets = p.pallets;
-  if (p.carrier) fill.carrier = matchName(lists?.carriers, p.carrier);
+  if (p.carrier) fill.carrier = carrierName(lists, p.carrier) || p.carrier;
   if (p.customer) fill.supplier = matchName(lists?.suppliers, p.customer);
   if (p.rego) fill.rego = p.rego.toUpperCase();
   if (p.driver) fill.driver = p.driver;

@@ -6,6 +6,7 @@ import { noteChange } from './dock-notify';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import { isNestleLoad } from './nestle';
 import { logSave } from './dock-log';
+import { carrierName, carriersForDrivers } from './carrier-names';
 
 // Storage for the Dock bookings app. It keeps its data as JSON documents in three collections:
 // 'appts' (bookings), 'docks' (bays) and 'settings' (one document, 'docklists': carriers, suppliers, drivers…).
@@ -416,9 +417,10 @@ export function forDriver(a: Doc): Doc {
   return out as Doc;
 }
 
-export function listsForDriver(l: Record<string, unknown> | null) {
+// appts: the bookings in the driver window. Their carriers can be picked too (see lib/carrier-names.ts).
+export function listsForDriver(l: Record<string, unknown> | null, appts: Doc[] = []) {
   if (!l) return null;
-  return { carriers: l.carriers ?? [], suppliers: [], induct: l.induct, site: l.site, hours: l.hours, drivers: [] };
+  return { carriers: carriersForDrivers(l, appts, dayOffset(0)), suppliers: [], induct: l.induct, site: l.site, hours: l.hours, drivers: [] };
 }
 
 const DRIVER_STEPS = ['arrived', 'signed'];
@@ -426,7 +428,7 @@ const STATUSES = ['Booked', 'Confirmed', 'Arrived', 'At Door', 'In Progress', 'D
 const str = (v: unknown, max = 120) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 
 // A driver saving a booking: take only the driver's own changes from what the phone sent.
-export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc {
+export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string, lists: Record<string, unknown> | null = null): Doc {
   const next: Doc = { ...cur };
   const s = (sent.steps ?? {}) as Record<string, unknown>;
   const steps = { ...((cur.steps as Record<string, unknown>) ?? {}) };
@@ -459,7 +461,11 @@ export function mergeDriverChange(cur: Doc, sent: Doc, driverName: string): Doc 
     if (tt && blank('ttype')) next.ttype = tt;
     // The company the driver typed fills a blank carrier; the office then adds it to the carrier list or matches it (Carriers & customers).
     const co = str(A.company, 80)?.trim();
-    if (co && blank('carrier')) { next.carrier = co; next.carrierBy = 'driver'; }
+    if (co && blank('carrier')) {
+      const known = carrierName(lists, co);
+      next.carrier = known || co;
+      if (!known) next.carrierBy = 'driver';
+    }
   }
   // History: keep the office's list and add what the phone appended (at most a few lines a save).
   const had = Array.isArray(cur.history) ? cur.history : [];
@@ -508,7 +514,7 @@ export function addInductedDriver(lists: Record<string, unknown> | null, rec: Re
   const drivers = Array.isArray(base.drivers) ? (base.drivers as { lic?: string; ind?: string }[]) : [];
   const had = drivers.find((d) => d.lic === lic);
   // A driver doing the induction again keeps their induction number.
-  const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: str(rec.carrier, 80) ?? '', inducted: Date.now(), site: str(rec.site, 120) ?? '', ...(had?.ind ? { ind: had.ind } : {}) };
+  const clean = { lic, name, phone: str(rec.phone, 30) ?? '', carrier: carrierName(lists, str(rec.carrier, 80)) || (str(rec.carrier, 80) ?? ''), inducted: Date.now(), site: str(rec.site, 120) ?? '', ...(had?.ind ? { ind: had.ind } : {}) };
   // The rules the driver had on screen and the words they ticked. Each version is kept once, and the driver points to it.
   const rules = (Array.isArray(rec.rules) ? rec.rules : []).slice(0, 80).map((r) => str(r, 400)?.trim()).filter((r): r is string => !!r);
   const say = str(rec.say, 300) ?? '';
