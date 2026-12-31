@@ -41,7 +41,7 @@ const withoutContacts = (l: Record<string, unknown> | null) => {
 };
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60; // it can be sending file exports after it answers
+export const maxDuration = 300; // the inbox check runs after the answer has gone
 
 // Dock bookings for signed-in staff: everything, plus who is signed in.
 // ?since=<time from the last answer> sends only what changed, so phones and tablets poll cheaply.

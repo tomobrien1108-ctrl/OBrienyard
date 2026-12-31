@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { dockStore, XD_UNLOAD, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
-import { gmailMessages, gmailSender, hasGmail, isGmail, type EachMail, type Watch } from './gmail';
+import { gmailMessages, gmailSender, hasGmail, isGmail, signOut, type EachMail, type Watch } from './gmail';
 import { todayISO } from './days';
 import { checkNestle, rereadNestle } from './nestle-mail';
 import type { Store } from './store';
@@ -23,6 +23,8 @@ export type MailStatus = {
   seenUpTo?: string; // received time of the newest email already read
   recent?: { t: string; subject: string; result: string; booking?: number; k?: string }[];
   done?: string[]; // emails already read (so the one at the boundary isn't read twice)
+  fails?: number; // checks in a row that didn't work
+  nextTry?: string; // after one of those, the timer and open screens wait until then
   warn?: string; // the booking emails were read, but the paperwork wasn't
   more?: boolean; // ran out of time: the next check carries on from seenUpTo
   opening?: { k: string; n: number }; // the email being read now, and how many checks have tried it
@@ -32,8 +34,10 @@ const SETTINGS_KEY = 'dock_mail';
 const STATUS_KEY = 'dock_mail_status';
 const STEP_KEY = 'dock_mail_step';
 const EVERY_MS = 2 * 60e3;
-const BUDGET_MS = 30e3; // no email is started after this, as the server stops a check at 60 seconds
-const HARD_MS = 45e3; // whatever is still going then is cut off, so there's time to say where it was stuck
+// The server stops a check at 5 minutes (maxDuration on every route that runs one). Usually it takes seconds, but when
+// Gmail limits the account each answer is slow, and giving up early would mean never getting to the end.
+const BUDGET_MS = 170e3; // no email is started after this
+const HARD_MS = 240e3; // whatever is still going then is cut off, so there's time to say where it was stuck
 const TRIES = 10; // for an email that can't be opened. Plenty, so Gmail being down for a while doesn't lose one
 const WHO = 'Warehouse email';
 
@@ -41,6 +45,13 @@ export const getMailSettings = async (store: Store) => (await store.getSetting<M
 export const setMailSettings = (store: Store, s: MailSettings) => store.setSetting(SETTINGS_KEY, s);
 // What the check running now is doing, or the last one was when the server stopped it ('' = it finished).
 export const getMailStep = async (store: Store) => (await store.getSetting<{ s: string; t: string }>(STEP_KEY))?.s ?? '';
+// Only one check at a time: two at once ask Gmail for everything twice. One the server stopped is forgotten after a while.
+export async function mailBusy(store: Store) {
+  const x = await store.getSetting<{ s: string; t: string }>(STEP_KEY);
+  return x?.s && Date.now() - Date.parse(x.t) < 90e3 ? x.s : '';
+}
+// Minutes to leave Gmail alone after that many failed checks in a row.
+const waitMins = (fails: number) => Math.min(15, 5 * fails);
 export const getMailStatus = async (store: Store) => (await store.getSetting<MailStatus>(STATUS_KEY)) ?? {};
 
 // ---------------- Reading the email ----------------
@@ -622,13 +633,16 @@ export async function rereadMailbox(store: Store, days = 3) {
 
 // Reads new emails for up to `budget`. How far it got is saved as it goes, so if there's too much for one check, or the
 // server stops it, the next one carries on from there.
-export async function checkMailbox(store: Store, force = false, budget = BUDGET_MS, hard = HARD_MS): Promise<MailStatus | null> {
+// force: 'timer' is the 5-minute one, true is a person pressing the button.
+export async function checkMailbox(store: Store, force: boolean | 'timer' = false, budget = BUDGET_MS, hard = HARD_MS): Promise<MailStatus | null> {
   const began = Date.now();
   const until = began + budget;
   const s = await getMailSettings(store);
   if (!s.on || !s.mailbox || !mailReader(s.mailbox).ready) return null;
   const status = await getMailStatus(store);
   if (!force && status.lastTry && Date.now() - Date.parse(status.lastTry) < EVERY_MS) return null;
+  if (force !== true && status.nextTry && Date.now() < Date.parse(status.nextTry)) return null;
+  if (await mailBusy(store)) return null;
   const now = new Date().toISOString();
   await store.setSetting(STATUS_KEY, { ...status, lastTry: now });
   // First run: only emails from the last day, so turning it on doesn't book a backlog.
@@ -650,13 +664,14 @@ export async function checkMailbox(store: Store, force = false, budget = BUDGET_
     stepAt = Date.now();
     await store.setSetting(STEP_KEY, { s, t: new Date().toISOString() });
   };
-  const w: Watch = { at, signal: cut.signal };
+  const keep: NonNullable<Watch['keep']> = {};
+  const w: Watch = { at, signal: cut.signal, keep };
   const save = async (x: Partial<MailStatus>) => {
     if (over) throw new Error('Stopped');
     return write(x);
   };
   const write = async (x: Partial<MailStatus>) => {
-    const next: MailStatus = { lastTry: now, lastOk: status.lastOk, ok: status.ok, error: status.error, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300), opening, warn, ...x };
+    const next: MailStatus = { lastTry: now, lastOk: status.lastOk, ok: status.ok, error: status.error, fails: status.fails, nextTry: status.nextTry, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300), opening, warn, ...x };
     await store.setSetting(STATUS_KEY, next);
     return next;
   };
@@ -674,6 +689,7 @@ export async function checkMailbox(store: Store, force = false, budget = BUDGET_
     // In place of any "skipped" line the same email got before.
     recent = [...nestle.map((n) => ({ ...n })).reverse(), ...recent.filter((r) => !(r.k && isNestle.has(r.k) && /^skipped/.test(r.result)))];
   };
+  const fine = { fails: 0, nextTry: undefined };
   const run = async () => {
     // Booking emails first, so paperwork can't hold them up. With no "Only emails from" set, any email could be a booking,
     // so the paperwork is picked out before that.
@@ -726,11 +742,11 @@ export async function checkMailbox(store: Store, force = false, budget = BUDGET_
     }, w);
     booked = true;
     if (s.from) {
-      await save({ lastOk: now, ok: true, error: undefined, more });
+      await save({ lastOk: now, ok: true, error: undefined, ...fine, more });
       await paperwork();
     }
     await at('saving how far it got');
-    return save({ lastOk: now, ok: true, error: undefined, more });
+    return save({ lastOk: now, ok: true, error: undefined, ...fine, more });
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, no) => {
@@ -750,9 +766,12 @@ export async function checkMailbox(store: Store, force = false, budget = BUDGET_
     console.error('[dock mail]', said);
     over = true;
     // Only the paperwork was held up: the booking emails did get read.
-    return await write(booked ? { lastOk: now, ok: true, error: undefined, warn: said } : { ok: false, error: said });
+    if (booked) return await write({ lastOk: now, ok: true, error: undefined, ...fine, warn: said });
+    const fails = (status.fails ?? 0) + 1;
+    return await write({ ok: false, error: said, fails, nextTry: new Date(Date.now() + waitMins(fails) * 60e3 - 20e3).toISOString() });
   } finally {
     clearTimeout(timer);
+    await signOut(keep.client);
     await store.setSetting(STEP_KEY, { s: '', t: new Date().toISOString() });
   }
 }
