@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
+import { movedTo } from '@/lib/dock-checkin-move';
 import { bookingRequest, dockStore, driverWindow, forDriver, nextBookingNo, type Doc } from '@/lib/dock';
 
 export const dynamic = 'force-dynamic';
@@ -12,8 +13,12 @@ const refuse = (error: string, status: number) => NextResponse.json({ error }, {
 const PER_DRIVER_DAY = 3;
 const ALL_PER_HOUR = 20;
 
+// Turned off (Tom, Dec 2026): drivers whose booking doesn't come up see the office instead. Set true to bring it back, and WALKIN in public/dock/app.html.
+const WALKIN_ON = false;
+
 export async function POST(req: Request) {
   try {
+    if (!WALKIN_ON) return refuse('Please see the office to check in.', 403);
     const raw = await req.text();
     if (raw.length > 6000) return refuse('That request is too long.', 413);
     let b: Record<string, unknown> | null = null;
@@ -34,6 +39,9 @@ export async function POST(req: Request) {
     // Sending again after losing signal doesn't make a second booking.
     const old = await store.get('appts', id);
     if (old) return old.walkin && old.lic === lic ? NextResponse.json({ booking: forDriver(old) }, { headers }) : refuse('Bad request', 400);
+
+    const went = await movedTo(id);
+    if (went && went.lic === lic) return NextResponse.json({ booking: forDriver(went) }, { headers });
 
     const task = text(b.task, 20);
     if (!['Load', 'Unload', 'Cross-dock'].includes(task)) return refuse('Pick load, unload or cross-dock.', 400);

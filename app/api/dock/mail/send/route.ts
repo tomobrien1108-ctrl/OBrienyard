@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
 import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
-import { dockStore } from '@/lib/dock';
+import { dockStore, isDocId, type Doc } from '@/lib/dock';
 import { dockRoleOf } from '@/lib/roles';
 import { addresses, canSend, getMailSettings } from '@/lib/dock-mail';
 import { gmailSend } from '@/lib/gmail';
@@ -12,7 +12,8 @@ export const maxDuration = 60;
 
 // Email a booking's PDF (made in the browser) from the dock app's Gmail account.
 // carrier: the load's carrier copy; the address is remembered for that carrier. Supervisors and Super users only. The booking's history records who sent what to whom.
-type Body = { id?: unknown; to?: unknown; subject?: unknown; note?: unknown; filename?: unknown; pdf?: unknown; carrier?: unknown };
+// ids: one PDF for several bookings (ticked on the bookings list); each one's history gets the note.
+type Body = { id?: unknown; ids?: unknown; to?: unknown; subject?: unknown; note?: unknown; filename?: unknown; pdf?: unknown; carrier?: unknown };
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 // Who each carrier's PDFs were last sent to, by carrier name in lower case. Kept on the server: drivers' phones never see it.
@@ -58,18 +59,33 @@ export async function POST(req: Request) {
     const pdf = typeof b.pdf === 'string' && b.pdf.length < 11e6 ? Buffer.from(b.pdf, 'base64') : null;
     if (!pdf || pdf.subarray(0, 5).toString() !== '%PDF-') return NextResponse.json({ error: 'The PDF didn\'t come through. Try again.' }, { status: 400 });
     const store = dockStore();
-    const id = str(b.id, 80);
-    let j = id ? await store.get('appts', id) : null;
-    // An older load may be in the archive.
-    if (!j && id && (await store.restore(id))) j = await store.get('appts', id);
+    const many = Array.isArray(b.ids);
+    const ids = [...new Set(many ? (b.ids as unknown[]) : [str(b.id, 80)])].filter(isDocId);
+    if (ids.length > 100) return NextResponse.json({ error: 'Email up to 100 bookings at a time.' }, { status: 400 });
+    const found: Doc[] = [];
+    for (const id of ids) {
+      let a = await store.get('appts', id);
+      // An older load may be in the archive.
+      if (!a && (await store.restore(id))) a = await store.get('appts', id);
+      if (a) found.push(a);
+    }
+    const j = found[0];
+    if (many && found.length < ids.length) return NextResponse.json({ error: 'Some of these bookings have been deleted since. Close this and tick them again.' }, { status: 409 });
     if (!j) return NextResponse.json({ error: 'That booking wasn\'t found.' }, { status: 404 });
-    const filename = (str(b.filename, 120) || `Dock booking ${j.no}.pdf`).replace(/[\\/:*?"<>|\r\n]/g, '-');
+    const filename = (str(b.filename, 120) || (many ? 'Dock bookings.pdf' : `Dock booking ${j.no}.pdf`)).replace(/[\\/:*?"<>|\r\n]/g, '-');
     const subject = str(b.subject, 200) || filename.replace(/\.pdf$/i, '');
     const note = str(b.note, 2000);
-    await gmailSend(from, { to, subject, text: (note ? note + '\n\n' : '') + `Attached: ${filename}\n\nSent by ${s.name} from the O'Brien dock app.`, attachments: [{ filename, content: pdf }] });
+    await gmailSend(from, { to, subject, text: (note ? note + '\n\n' : '') + `Attached: ${filename}\n${many ? `Bookings: ${found.map((a) => a.no).join(', ')}\n` : ''}\nSent by ${s.name} from the O'Brien dock app.`, attachments: [{ filename, content: pdf }] });
     const entry = { t: Date.now(), what: `Emailed "${filename}" to ${to.join(', ')}`, by: s.name };
-    const cur = (await store.get('appts', id)) ?? j; // read again: sending takes a few seconds
-    await store.put('appts', id, { ...cur, history: [...((cur.history as unknown[]) ?? []), entry] });
+    // The email has gone, so a problem noting it on one booking mustn't look like a failed send.
+    for (const a of found) {
+      try {
+        const cur = await store.get('appts', a.id); // read again: sending takes a few seconds
+        if (cur) await store.put('appts', a.id, { ...cur, history: [...((cur.history as unknown[]) ?? []), entry] });
+      } catch (e) {
+        console.error('[dock mail send] history', a.id, e);
+      }
+    }
     const carrier = b.carrier === true ? carrierKey(j.carrier) : '';
     // The email has gone, so a problem remembering the address mustn't look like a failed send.
     if (carrier) await carrierMail().then((m) => getStore().setSetting(CARRIER_KEY, { ...m, [carrier]: to.join(', ') })).catch((e) => console.error('[dock mail send] carrier address', e));

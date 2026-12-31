@@ -134,7 +134,7 @@ export function statusNow(j: Doc, docks: Doc[], now: { date: string; mins: numbe
 }
 
 // Who is on a booking now, worked out the same way as fkNames() in public/dock/app.html (the rule is explained there). Change both together.
-function forkliftNames(j: Doc, bay: Doc | undefined, on: OnTablet[], appts: Doc[]): string[] {
+export function forkliftNames(j: Doc, bay: Doc | undefined, on: OnTablet[], appts: Doc[]): string[] {
   const started = (j.fk as { by?: unknown } | undefined)?.by;
   const ops = bayOps(bay);
   const only = ops.length === 1 ? ops : [];
@@ -163,7 +163,7 @@ function forkliftNames(j: Doc, bay: Doc | undefined, on: OnTablet[], appts: Doc[
 // Every trailer on a booking: both on a B-double, or the from and to trailers on a cross-dock. Saving a booking in the
 // office clears a B-double's rear trailer, so it falls back to the driver's declaration if that is for the same lead trailer.
 // A pair of fleet numbers goes on one line (102/103), and a pair typed in the Trailer box is already both trailers, so the rear rego the driver gave isn't added to it.
-function trailers(j: Doc): string[] {
+export function trailers(j: Doc): string[] {
   const plate = (v: unknown) => String(v ?? '').trim().toUpperCase();
   const given = ((j.decl as { a?: Doc } | undefined)?.a ?? {}) as Record<string, unknown>;
   const lead = plate(j.trailer);
