@@ -42,7 +42,7 @@ export const setReceipts = (s: ReceiptSettings) => getStore().setSetting(KEY, s)
 // As a file export rule: "finished", for the carriers that are turned on. Who it goes to is looked up when it's sent.
 export async function receiptRule(): Promise<ExportDef[]> {
   const { carriers } = await getReceipts();
-  return carriers.length ? [{ id: RECEIPT, carriers, customer: '', carrier: '', task: '', type: 'finished', time: '', to: [], dow: null, dom: null, columns: [], on: true }] : [];
+  return carriers.length ? [{ id: RECEIPT, carriers, customer: '', carrier: '', tasks: [], type: 'finished', time: '', to: [], dow: null, dom: null, columns: [], on: true }] : [];
 }
 
 const text = (v: unknown) => String(v ?? '').trim();
