@@ -1296,19 +1296,21 @@ const fd=id=>S.fd[id]||(S.fd[id]={items:{}});
 /* Pallets counted: starts at the booked number, or blank on a load with no pallets booked. */
 const fkCount=(j,D)=>D.counted??(j.fk||{}).counted??(kind(j)==='out'&&!Number(j.pallets)?'':j.pallets??'');
 /* Loads count pallets on the check sheet itself; unloads and cross-docks count on their own step. */
+/* Asahi's checklist signed while O'Brien's sheet still came after it (29 to 31/12/2026): the job only needs its start, nothing is asked again. */
+const signedNotStarted=j=>isVci(j.tcd)&&!(j.steps||{}).loading;
 /* A job the office started still needs its inspection signed, so the tablet asks for it before anything else. */
-const fkBase=j=>{const st=j.steps||{},f=j.fk||{};return !st.loading||!st.loaded&&(!j.tcd||bothSheets(j)&&!j.ild)?(!f.checks?'check':j.tcd&&bothSheets(j)?'ild':'tcd'):!st.loaded?(S.fk.stage!=='count'?'work':kind(j)==='out'?'sheet':'count'):(j.fk&&!f.sheetAt)?'sheet':'done'};
+const fkBase=j=>{const st=j.steps||{},f=j.fk||{};return !st.loading||!st.loaded&&!j.tcd?(!f.checks?'check':signedNotStarted(j)?'work':'tcd'):!st.loaded?(S.fk.stage!=='count'?'work':kind(j)==='out'?'sheet':'count'):(j.fk&&!f.sheetAt)?'sheet':'done'};
 /* Going back a step: fd(id).back is the earlier step the operator has opened again. Nothing saved is undone, the job stays where it was
    (fkBase), and a signed inspection only changes when it's signed again. dirty: something was changed there and not saved yet. */
-const FKORD=['check','tcd','ild','work','count','sheet','done'];
-const fkStage=j=>{if(fd(j.id).late&&wrongSheet(j))return'late';const b=fkBase(j),k=fd(j.id).back;return k&&b!=='done'&&FKORD.indexOf(k)<FKORD.indexOf(b)?k:b};
-const fkName=(j,s)=>({check:'Check details',tcd:bothSheets(j)?'Asahi checklist':kind(j)==='out'?'Vehicle inspection':'Trailer condition',ild:'Load declaration',work:verb(j),count:'Count pallets',sheet:'Check sheet'})[s]||'';
+const FKORD=['check','tcd','work','count','sheet','done'];
+const fkStage=j=>{if(fd(j.id).late&&wrongSheet(j))return'late';const b=fkBase(j),k=fd(j.id).back;return k&&b!=='done'&&FKORD.includes(k)&&FKORD.indexOf(k)<FKORD.indexOf(b)?k:b};
+const fkName=(j,s)=>({check:'Check details',tcd:asahiSheet(j)?'Asahi checklist':kind(j)==='out'?'Vehicle inspection':'Trailer condition',work:verb(j),count:'Count pallets',sheet:'Check sheet'})[s]||'';
 const fkRedo=j=>fkStage(j)!==fkBase(j);
 const fkTouch=D=>{if(D.back)D.dirty=true};
 /* fill the reopened step from what was saved, so it's right after a reload or a change of operator too */
 function fkFill(j,D){D.dirty=D.ask=D.resign=false;if(D.back==='check'){D.po=D.rego=D.det=true;['xtrailer','xrego','xdriver','xcontainer','xseal'].forEach(k=>delete D[k])}
- if((D.back==='tcd'||D.back==='ild')&&j[D.back]){const il=D.back==='ild',t=j[D.back],n=t.nc||{},T=D[il?'ti':'tc']={items:{...t.items},c:{...t.comments},act:[...(n.actions||[])],fault:n.fault||'',details:n.details||''};
-  ['dt','site','customer','carrier','driver','trailerNo','trailerType','seal','ref'].forEach(k=>{if(t[k]!=null&&!(k==='seal'&&kind(j)==='out'&&(!t.seal||t.seal==='N/A')))T[k]=t[k]});delete S.sigs[(il?'ilop':'tcop')+j.id]}}
+ if(D.back==='tcd'&&j.tcd){const t=j.tcd,n=t.nc||{},T=D.tc={items:{...t.items},c:{...t.comments},act:[...(n.actions||[])],fault:n.fault||'',details:n.details||''};
+  ['dt','site','customer','carrier','driver','trailerNo','trailerType','seal','ref'].forEach(k=>{if(t[k]!=null&&!(k==='seal'&&kind(j)==='out'&&(!t.seal||t.seal==='N/A')))T[k]=t[k]});delete S.sigs['tcop'+j.id]}}
 /* open another step: an earlier one, or forward to where the job is up to */
 function fkGo(j,to,drop){const D=fd(j.id),b=fkBase(j);if(b==='done')return;
  if(D.dirty&&!drop&&to!==D.back){D.ask=true;render();scrollTo(0,0);return}
@@ -1316,10 +1318,10 @@ function fkGo(j,to,drop){const D=fd(j.id),b=fkBase(j);if(b==='done')return;
  if(FKORD.indexOf(to)<FKORD.indexOf(b)){if((to==='work'||to==='count')&&!st0(j).loaded)S.fk.stage=to==='count'?'count':'';else{D.back=to;if(to==='check'?(j.fk||{}).checks:j[to])fkFill(j,D)}}
  render();scrollTo(0,0)}
 /* questions changed to No that the signed inspection doesn't have */
-const fkNewNo=(j,D)=>{const T=D.back==='tcd'?D.tc:D.back==='ild'?D.ti:null;return T?Object.keys(T.items).filter(n=>T.items[n]==='No'&&((j[D.back]||{}).items||{})[n]!=='No'):[]};
+const fkNewNo=(j,D)=>{const T=D.back==='tcd'?D.tc:null;return T?Object.keys(T.items).filter(n=>T.items[n]==='No'&&((j.tcd||{}).items||{})[n]!=='No'):[]};
 function fkBackBar(j){const D=fd(j.id),to=fkName(j,fkBase(j)),no=fkNewNo(j,D);
  if(D.ask)return`<div class="panel howto no" role="alert" style="display:grid;gap:12px">${no.length?`<span>Question${no.length>1?'s':''} ${no.join(', ')} changed to No. Sign and save that below, or change ${no.length>1?'them':'it'} back to Yes, before you carry on.</span>`:`<span>You changed something here and it isn't saved. Save it with the button at the bottom, or carry on without the changes.</span><button class="btn big" data-a="fkdrop">Carry on without the changes</button>`}</div>`;
- return`<div class="panel howto" role="note" style="display:grid;gap:12px"><span>${D.resign?'You changed the trailer, rego or driver, so check this inspection and sign it again.':'You\'ve gone back a step. Everything you entered is still here.'+(D.back==='tcd'||D.back==='ild'?' If you change anything, sign again at the bottom to save it.':'')}</span><button class="btn big" data-fkgo="${fkBase(j)}">Go forward to ${esc(to)}</button></div>`}
+ return`<div class="panel howto" role="note" style="display:grid;gap:12px"><span>${D.resign?'You changed the trailer, rego or driver, so check this inspection and sign it again.':'You\'ve gone back a step. Everything you entered is still here.'+(D.back==='tcd'?' If you change anything, sign again at the bottom to save it.':'')}</span><button class="btn big" data-fkgo="${fkBase(j)}">Go forward to ${esc(to)}</button></div>`}
 const fkDone=j=>{const s=j.steps||{};return !!(s.loaded&&(isTask(j)||!j.fk||j.fk.sheetAt))};
 function sigSetup(id,key,saved){const c=$('#'+id);if(!c)return;const r=c.getBoundingClientRect(),dpr=devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);x.strokeStyle=sigInk();x.lineWidth=3.6;x.lineCap='round';x.lineJoin='round';
  const src=key in S.sigs?S.sigs[key]:saved;if(src&&String(src).startsWith('data:image/')){const im=new Image();im.onload=()=>x.drawImage(im,0,0,r.width,r.height);im.src=src}
@@ -1342,21 +1344,19 @@ const ILDW={in:{name:'Inbound load declaration',move:'Inbound unload',when:'(bef
  out:{name:'Outbound load declaration',move:'Outbound load',when:'(before loading commences)',rej:'Load rejected',decl:'I confirm the outbound trailer and visible condition of the product have been inspected prior to loading and any food safety, contamination, pest or product-integrity concerns have been reported and controlled.'}};
 const ildW=t=>ILDW[isIldOut(t)?'out':'in'];
 const tcdSet=t=>isIldOut(t)?TCDOUT:t&&t.v===2?TCD2:TCD;
-/* Every job is inspected on O'Brien's sheet. Asahi loads are also inspected on Asahi's own checklist. One already signed keeps the form it was signed on. */
+/* One set of questions before work starts (Tom, 31/12/2026): Asahi loads on Asahi's own checklist, every other job on O'Brien's sheet.
+   One already signed keeps the form it was signed on. From 29 to 31/12/2026 Asahi loads had both: O'Brien's is kept on those as j.ild. */
 const asahiSheet=j=>kind(j)==='out'&&(j.tcd?isVci(j.tcd):isAsahiLoad(j));
-/* Asahi loads need both: Asahi's checklist (tcd), then O'Brien's sheet (ild), each answered and signed in full. Checklists signed before
-   that rule have no ob mark, so those jobs aren't asked for a sheet nobody filled in at the time. */
-const bothSheets=j=>asahiSheet(j)&&(!j.tcd||!!j.tcd.ob);
 const ildJ=j=>({...j,tcd:j.ild});/* the booking as seen by the code that shows or prints O'Brien's sheet */
 /* Loads for other customers signed on Asahi's checklist before 29/12/2026. O'Brien's sheet can still be filled in and signed (stage 'late'):
    it says it was done late, nothing is copied from the checklist's answers, and the checklist moves to vciWas and stays on the booking. */
 const wrongSheet=j=>kind(j)==='out'&&isVci(j.tcd)&&!isAsahiLoad(j);
 const isLate=j=>fkStage(j)==='late';
 const wasJ=j=>({...j,tcd:j.vciWas});
-const recK=j=>fkStage(j)==='ild'?'ild':'tcd',opSig=j=>(isLate(j)?'ltop':recK(j)==='ild'?'ilop':'tcop')+j.id;
+const opSig=j=>(isLate(j)?'ltop':'tcop')+j.id;
 function lateOpen(id,office){const j=appt(id);if(!j||!wrongSheet(j))return;const D=fd(id);D.late=true;D.office=!!office;S.fk.job=id;S.fk.stage='';if(office){S.edit=null;location.hash='forklift'}render();scrollTo(0,0)}
 function lateExit(j){const o=fd(j.id).office;delete S.fd[j.id];delete S.sigs['ltop'+j.id];if(o){S.fk.job=null;S.edit=JSON.parse(JSON.stringify(appt(j.id)||j));location.hash='booking'}render();scrollTo(0,0)}
-const tcDraft=j=>{const D=fd(j.id),k=isLate(j)?'tl':recK(j)==='ild'?'ti':'tc';return D[k]||(D[k]={items:{},c:{},act:[]})};
+const tcDraft=j=>{const D=fd(j.id),k=isLate(j)?'tl':'tc';return D[k]||(D[k]={items:{},c:{},act:[]})};
 const tcActs=t=>[ildW(t).rej,'Rectified','Product isolated/held','Supervisor authorised'];
 const isRej=a=>a.includes('Unload rejected')||a.includes('Load rejected');
 const TTYPES=['Tautliner','Flat top','Pantech / van','Refrigerated','Container 20ft','Container 40ft','Single','B-double','Other'];
@@ -1384,7 +1384,7 @@ function shipPhotoBox(j,ask){const n=(j.shipPhotos||[]).length,sk=skipped(j,'shi
   ${n||sk?'':ask?'<button class="btn big" data-a="fkstartnp">Skip photo and carry on</button>':'<button class="btn big" data-skipph="shipPhotos">Skip photo</button>'}<p class="err" id="shipphn" style="margin:0"></p></div>`}
 const shipPanel=j=>(j.shipPhotos||[]).length?`<div style="margin-top:8px"><b>Shipment photo before loading</b><div class="photos" style="margin-top:6px">${shipImgs(j)}</div></div>`:kind(j)==='out'&&j.fk&&j.fk.noShipPhoto&&!skipped(j,'shipPhotos')?'<div class="note" style="margin-top:6px">No shipment photo taken before loading</div>':'';
 const TCSITE='Barnawartha warehouse';
-function tcdForm(j){const late=isLate(j),il=recK(j)==='ild',P=il||late?j.tcd:{};if(asahiSheet(j)&&!il&&!late)return vciForm(j);const out=kind(j)==='out',W=ILDW[out?'out':'in'],QS=out?TCDOUT:TCD2;const T=tcDraft(j);
+function tcdForm(j){const late=isLate(j),P=late?j.tcd:{};if(asahiSheet(j)&&!late)return vciForm(j);const out=kind(j)==='out',W=ILDW[out?'out':'in'],QS=out?TCDOUT:TCD2;const T=tcDraft(j);
  if(T.ref==null)T.ref=String(j.jobref||'').trim()||((j.ref||'')+' / '+j.no);/* Connote = the booking's Transport job reference */const v=(k,dflt)=>esc(T[k]??dflt??'');
  const inp=(k,label,dflt,extra='')=>`<label>${label}<input data-tc="${k}" value="${v(k,dflt)}" ${extra}></label>`;
  const nos=Object.entries(T.items).filter(([,x])=>x==='No').map(([k])=>k);
@@ -1405,8 +1405,8 @@ function tcdForm(j){const late=isLate(j),il=recK(j)==='ild',P=il||late?j.tcd:{};
  ${nos.length?`<p class="note" style="margin:0">A point is marked NO, so the supervisors get a notice on their computer to sign this off.</p>`:''}
  <p class="err" id="fkerr"></p><button class="btn o big" data-a="fktcd">${nos.length&&isRej(T.act)?'Sign and reject this '+(j.task==='Load'?'load':'unload'):late?'Sign the load declaration':fkRedo(j)?'Sign and save changes':'Sign declaration and start '+verb(j).toLowerCase()}</button></div>`}
 /* what a signed inspection changes on the job: the first time it starts the load, signed again it only replaces the inspection */
-const tcdSaved=(j,rec,by,key='tcd',wait)=>{const D=fd(j.id);D.back='';D.dirty=D.ask=D.resign=false;if(S.kept)S.kept[j.id]=0;setTimeout(()=>scrollTo(0,0),0);return{[key]:rec,...(wait?{}:{steps:{...j.steps,loading:st0(j).loading||tnow()}}),forklift:S.me||by}};
-async function tcdSubmit(j){const late=isLate(j),key=recK(j),il=key==='ild',P=il||late?j.tcd:{},prev=j[key];if(asahiSheet(j)&&!il&&!late)return vciSubmit(j);const out=kind(j)==='out',W=ILDW[out?'out':'in'];const T=tcDraft(j);const err=$('#fkerr');
+const tcdSaved=(j,rec,by)=>{const D=fd(j.id);D.back='';D.dirty=D.ask=D.resign=false;if(S.kept)S.kept[j.id]=0;setTimeout(()=>scrollTo(0,0),0);return{tcd:rec,steps:{...j.steps,loading:st0(j).loading||tnow()},forklift:S.me||by}};
+async function tcdSubmit(j){const late=isLate(j),P=late?j.tcd:{},prev=j.tcd;if(asahiSheet(j)&&!late)return vciSubmit(j);const out=kind(j)==='out',W=ILDW[out?'out':'in'];const T=tcDraft(j);const err=$('#fkerr');
  const all=TCD2.flatMap(([,r])=>r.map(x=>x[0]));const miss=all.filter(n=>!T.items[n]);if(miss.length){err.textContent='Mark every point Yes or No ('+miss.length+' left: '+miss.join(', ')+').';return}
  const g=(k,d)=>String(T[k]??d??'').trim();if(!g('trailerType',j.ttype)){err.textContent='Choose the trailer type.';return}
  const nos=all.filter(n=>T.items[n]==='No');const op=S.sigs[opSig(j)],opName=g('opName',S.me);
@@ -1419,8 +1419,8 @@ async function tcdSubmit(j){const late=isLate(j),key=recK(j),il=key==='ild',P=il
  /* signed again with the same fault and action: the supervisor's sign-off still stands */if(redo&&rec.nc&&prev&&prev.sup&&JSON.stringify([rec.items,rec.comments,rec.nc])===JSON.stringify([prev.items,prev.comments,prev.nc]))rec.sup=prev.sup;
  const sum=nos.length?nos.length+' point(s) NO ('+nos.join(', ')+'), '+T.act.join(', '):'all points OK';
  if(late){const w=j.tcd;rec.late={by:(w.op&&w.op.name)||'',at:w.at||0};const n=await upd(j,{...sealP,tcd:rec,vciWas:w},W.name+' filled in late and signed by '+opName+': '+sum+". Asahi's checklist signed earlier"+(rec.late.by?' by '+rec.late.by:'')+' is kept on record'+sealL,opName);if(S.kept)S.kept[j.id]=0;setTimeout(()=>tcdAutoKeep(j.id),1500);lateExit(n);return}
- if(nos.length&&isRej(T.act)){await upd(j,{...sealP,[key]:rec,status:'Cancelled',issue:'Rejected at trailer inspection: '+g('fault')},W.name+': '+sum+'. '+W.rej+'.'+(sealL?sealL.slice(1):''),opName);if(S.kept)S.kept[j.id]=0;setTimeout(()=>tcdAutoKeep(j.id),1500);delete S.fd[j.id];S.fk.job=null;S.fk.stage='';render();return}
- await upd(j,{...sealP,...tcdSaved(j,rec,opName,key)},W.name+' '+(redo?'changed and signed again':'signed')+' by '+opName+': '+sum+(redo?'':'. '+verb(j)+' started')+sealL,opName);setTimeout(()=>tcdAutoKeep(j.id),1500)}
+ if(nos.length&&isRej(T.act)){await upd(j,{...sealP,tcd:rec,status:'Cancelled',issue:'Rejected at trailer inspection: '+g('fault')},W.name+': '+sum+'. '+W.rej+'.'+(sealL?sealL.slice(1):''),opName);if(S.kept)S.kept[j.id]=0;setTimeout(()=>tcdAutoKeep(j.id),1500);delete S.fd[j.id];S.fk.job=null;S.fk.stage='';render();return}
+ await upd(j,{...sealP,...tcdSaved(j,rec,opName)},W.name+' '+(redo?'changed and signed again':'signed')+' by '+opName+': '+sum+(redo?'':'. '+verb(j)+' started')+sealL,opName);setTimeout(()=>tcdAutoKeep(j.id),1500)}
 // ---- Vehicle & container inspection checklist (Load jobs, Asahi Way SM5) ----
 const VCI=[[1,'Has the truck / trailer been cleaned prior to loading? (visual inspection)'],[2,'Is the truck / trailer visually free of any signs of pests (birds, insects or rodents) or pest activity (pest droppings), free of debris, broken wood pieces, metal, glass, hard or brittle plastics?'],[3,'Is the truck / trailer free of any foreign odour or off smell?'],[4,'Is the truck / trailer structurally in good condition, no holes, rips or leaks, and no spills noticed during inspection? (walls / curtains / ceiling in good condition; no holes exposing outside air; no cracks or panel separation and door seals are intact)'],[5,'Is the truck / trailer free from chemicals and pesticides? No chemicals or pesticides are permitted to be carried with Asahi products.'],[6,'Do the truck / trailer doors close effectively? Outbound loads shall be either locked or secured before leaving the site.'],[7,'Finished products MUST be inspected prior to loading: clean and free of any contamination such as pallet / wooden pieces, overhanging stretch wrap, pest droppings, rubbish or debris'],[8,'No damaged stock has been loaded into the vehicle?'],[9,'Have security seals been applied to the truck or trailer? If YES, list the seal numbers']];
 const VCIPRE=[1,2,3,4,5,6,7];
@@ -1437,17 +1437,15 @@ function vciForm(j){const T=tcDraft(j);const v=(k,dflt)=>esc(T[k]??dflt??'');
  ${VCIPRE.map(n=>{const t=VCI[n-1][1];return`<div class="ckrow"><span><b class="num">${n}.</b> ${esc(t)}${T.items[n]==='No'||T.c[n]?`<input data-tcc="${n}" value="${esc(T.c[n]||'')}" placeholder="Comments${T.items[n]==='No'?' (required)':''}" style="margin-top:6px">`:''}</span><span class="yn">${['Yes','No'].map(o=>`<button class="btn sm" data-tci="${n}" data-v="${o}" aria-pressed="${T.items[n]===o}">${o}</button>`).join('')}</span></div>`}).join('')}
  ${nos.length?`<p class="warn" style="margin:0">Question${nos.length>1?'s':''} ${nos.join(', ')} answered NO. Don't load this truck. Fix the problem and change the answer to Yes, or reject the trailer.</p>`:''}
  <div class="tsig"><b>Inspection undertaken by</b>${inp('opName','First name and surname',S.me)}<div class="bar" style="margin:0"><span class="note">Signature</span><button class="btn sm ghost" data-a="fksigclr2" data-k="tcop" style="color:var(--or)">Clear</button></div><canvas class="sig" id="tcop"></canvas></div>
- <p class="err" id="fkerr"></p><button class="btn o big" data-a="fktcd">${nos.length?'Reject this trailer':fkRedo(j)?'Sign and save changes':bothSheets(j)?'Sign checklist and go to the load declaration':'Sign checklist and start loading'}</button></div>`}
+ <p class="err" id="fkerr"></p><button class="btn o big" data-a="fktcd">${nos.length?'Reject this trailer':fkRedo(j)?'Sign and save changes':'Sign checklist and start loading'}</button></div>`}
 async function vciSubmit(j){const D=fd(j.id);const T=tcDraft(j);const err=$('#fkerr');
  const miss=VCIPRE.filter(n=>!T.items[n]);if(miss.length){err.textContent='Answer every question Yes or No ('+miss.length+' left: '+miss.join(', ')+').';return}
  const g=(k,d)=>String(T[k]??d??'').trim();const nos=VCIPRE.filter(n=>T.items[n]==='No');
  const noC=nos.filter(n=>!String(T.c[n]||'').trim());if(noC.length){err.textContent='Add a comment for each NO ('+noC.join(', ')+').';return}
  const op=S.sigs[opSig(j)],opName=g('opName',S.me);if(!opName||!op){err.textContent='Your name and signature are needed.';return}
- const rec={form:'vci',...(bothSheets(j)?{ob:1}:{}),dt:g('dt',nowDT()),site:VCISITE,ref:g('ref',j.ref||String(j.no)),carrier:g('carrier',j.carrier),trailerNo:g('trailerNo',j.trailer||j.rego),driver:g('driver',j.driver),movement:'LOAD',items:{...T.items},comments:{...T.c},op:{name:opName,sig:op,t:tnow()},drv:null,at:tnow()};/* drv: a driver's signature, only on older inspections */
+ const rec={form:'vci',dt:g('dt',nowDT()),site:VCISITE,ref:g('ref',j.ref||String(j.no)),carrier:g('carrier',j.carrier),trailerNo:g('trailerNo',j.trailer||j.rego),driver:g('driver',j.driver),movement:'LOAD',items:{...T.items},comments:{...T.c},op:{name:opName,sig:op,t:tnow()},drv:null,at:tnow()};/* drv: a driver's signature, only on older inspections */
  if(nos.length){await upd(j,{tcd:rec,status:'Cancelled',issue:'Trailer rejected at vehicle inspection: '+nos.map(n=>n+'. '+T.c[n]).join('; ')},'Vehicle & container inspection: question(s) '+nos.join(', ')+' NO. Trailer rejected.',opName);if(S.kept)S.kept[j.id]=0;setTimeout(()=>tcdAutoKeep(j.id),1500);delete S.fd[j.id];S.fk.job=null;S.fk.stage='';render();return}
- const redo=fkRedo(j),wait=bothSheets(j)&&!j.ild,next=D.resign&&j.ild;await upd(j,tcdSaved(j,rec,opName,'tcd',wait),'Vehicle & container inspection '+(redo?'changed and signed again':'signed')+' by '+opName+': all OK'+(redo||wait?'':'. Loading started'),opName);setTimeout(()=>tcdAutoKeep(j.id),1500);
- /* the trailer or driver changed: O'Brien's sheet names them too, so it's signed again next */
- if(next){D.back='ild';fkFill(appt(j.id)||j,D);D.ti.trailerNo=rec.trailerNo;D.ti.driver=rec.driver;D.dirty=D.resign=true;render()}}
+ const redo=fkRedo(j);await upd(j,tcdSaved(j,rec,opName),'Vehicle & container inspection '+(redo?'changed and signed again':'signed')+' by '+opName+': all OK'+(redo&&st0(j).loading?'':'. Loading started'),opName);setTimeout(()=>tcdAutoKeep(j.id),1500)}
 // The load's answers to questions 8 and 9 come from the outbound check sheet.
 const vciAns=(j,n)=>{const t=j.tcd||{};if(n<=7)return{v:(t.items||{})[n],c:(t.comments||{})[n]};const s=(j.fk&&j.fk.sheet)||{};return{v:s['v'+n],c:n===9?sealsOf(j):''}};
 // Asahi's form only prints YES and NO, so seals answered N/A leave both unringed and say so under Comments.
@@ -1902,7 +1900,7 @@ async function corPage(j){const dc=j.decl,A=dc.a||{},B=dc.b||{},C=dc.c||{},D=dc.
  return c}
 // A booking's paperwork, in order: [what, is it done, its pages].
 // An Asahi load leaves out O'Brien's own load declaration (v 2): Asahi don't need it. It has its own download on the booking (tcdPanel) and in File exports.
-const paperParts=j=>isTask(j)||j.isNew?[]:isNestle(j)?nesParts(j):[['driver declaration',!!(j.decl&&(j.decl.at||j.decl.d)),async()=>[await abPage(j)]],...(kind(j)==='out'?[['forklift check sheet',!!(j.fk&&j.fk.sheetAt),async()=>[await sheetPage(j)]],...(isAsahiLoad(j)?[['vehicle inspection',!!j.tcd&&j.tcd.v!==2,()=>tcdPages(j)]]:[[isIldOut(j.tcd)||!j.tcd?'load declaration':'vehicle inspection',!!j.tcd,()=>tcdPages(j)],...(j.ild||bothSheets(j)||wrongSheet(j)?[['load declaration',!!j.ild,()=>tcdPages(ildJ(j))]]:[])])]:[['trailer inspection',!!j.tcd,()=>tcdPages(j)]])];
+const paperParts=j=>isTask(j)||j.isNew?[]:isNestle(j)?nesParts(j):[['driver declaration',!!(j.decl&&(j.decl.at||j.decl.d)),async()=>[await abPage(j)]],...(kind(j)==='out'?[['forklift check sheet',!!(j.fk&&j.fk.sheetAt),async()=>[await sheetPage(j)]],...(isAsahiLoad(j)?[['vehicle inspection',!!j.tcd&&j.tcd.v!==2,()=>tcdPages(j)]]:[[isIldOut(j.tcd)||!j.tcd?'load declaration':'vehicle inspection',!!j.tcd,()=>tcdPages(j)],...(j.ild||wrongSheet(j)?[['load declaration',!!j.ild,()=>tcdPages(ildJ(j))]]:[])])]:[['trailer inspection',!!j.tcd,()=>tcdPages(j)]])];
 const hasPaper=j=>paperParts(j).some(p=>p[1]);
 const andList=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a[0]||'';
 const paperNote=j=>{const P=paperParts(j),on=P.filter(p=>p[1]).map(p=>p[0]),off=P.filter(p=>!p[1]).map(p=>p[0]);return(on.length?'Has the '+andList(on)+'.':'')+(off.length?(on.length?' ':'')+'Not done yet: '+andList(off)+'.':'')};
@@ -2075,13 +2073,13 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
  const base=fkBase(j),redo=stage!==base,owner=j.forklift&&j.forklift!=='Forklift'?j.forklift:'',live=stage!=='done'&&stage!=='late',hand=j.fkHand;
  const needTake=live&&(!S.me||hand||(st.loading&&owner&&owner!==S.me));
  /* steps already done are buttons, so the operator can go back to them (and forward again) */
- const keys=['check','tcd',...(j.ild||bothSheets(j)?['ild']:[]),'work',...(out?[]:['count']),...(out||base==='sheet'?['sheet']:[])],bi=base==='done'?keys.length:keys.indexOf(base),si=keys.indexOf(stage);
+ const keys=['check','tcd','work',...(out?[]:['count']),...(out||base==='sheet'?['sheet']:[])],bi=base==='done'?keys.length:keys.indexOf(base),si=keys.indexOf(stage);
  const prog=keys.map((k,i)=>{const c=`pg ${k===stage?'c':i<bi?'d':''}`,t=`${i<bi&&k!==stage?'✓':i+1} ${fkName(j,k)}`;return live&&!needTake&&k!==stage&&i<=bi?`<button class="${c}" data-fkgo="${k}">${t}</button>`:`<span class="${c}"${k===stage?' aria-current="step"':''}>${t}</span>`}).join('');
  const prev=live&&!needTake&&si>0?`<button class="btn" data-fkgo="${keys[si-1]}" style="margin:-4px 0 14px;min-height:48px">← Back to ${esc(fkName(j,keys[si-1]))}</button>`:'';
  const top=`<div class="bar"><button class="btn ghost" data-a="fkback" aria-label="Back to my jobs">←</button><h2>#${esc(j.no)} · ${esc(j.carrier)}</h2>${badge(j.status,j)}</div><div class="pgs">${prog}</div>${prev}`;
  const details=`<div class="panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 18px">${kv('Operator',esc(opNm(bay)||'-'))}${j.dk?kv('Bay / dock',`<b style="font-size:20px">${esc(dkNm(j.dk))}</b>`):''}${kv('Task',esc(j.task))}${isCU(j)?kv('Container number',`<b style="font-size:20px">${esc(j.container||'-')}</b>`)+kv('Seal number',`<b style="font-size:20px">${esc(j.seal||'-')}</b>`)+(j.line?kv('Shipping line',esc(j.line)):''):''}${isCU(j)&&!j.ref?'':kv('PO / reference',`<b style="font-size:20px">${esc(j.ref||'-')}</b>`)}${kv('Supplier / customer',esc(j.supplier||'-'))}${destOf(j)?kv('Destination',esc(destOf(j))):''}${kv('Truck rego',`<b style="font-size:20px">${esc(j.rego||'-')}</b>`)}${kv('Truck type',esc(j.ttype||'-'))}${kv('Driver',esc(j.driver||'-'))}${j.task==='Cross-dock'&&j.trailer2?kv('From trailer',esc(j.trailer||'-'))+kv('To trailer',esc(j.trailer2)):kv('Trailer',esc(j.trailer||'-'))}${kv('Booked slot',esc(j.start)+' - '+esc(endT(j)))}${kv('Pallets expected',`<b style="font-size:20px">${esc(j.pallets||0)}</b> ${esc(j.ptype||'')}`)}${j.task==='Load'&&sealsOf(j)?kv('Seal numbers',`<b style="font-size:20px">${esc(sealsOf(j))}</b>`):''}${wtOf(j)?kv('Weight of load',`<b style="font-size:20px">${esc(wtOf(j))}</b>`):''}${j.notes?`<div class="kv" style="grid-column:1/-1"><small>Notes</small><span>${esc(j.notes)}</span></div>`:''}</div>`;
  const opbar=live?`<div class="panel" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding:12px 16px"><span class="note">Operator</span><b style="font-size:18px">${esc(S.me||'-')}</b><button class="btn" data-a="fkend" style="margin-left:auto">End my shift</button></div>`:'';
- const howto=stage==='late'?`<div class="panel howto" role="note">This load was signed on Asahi's checklist by mistake. Answer each point only from what was checked on this truck. The sheet will say it was filled in late, and Asahi's checklist stays on record.</div>`:redo?fkBackBar(j):stage==='tcd'&&asahiSheet(j)?(VCIPRE.some(n=>((D.tc||{}).items||{})[n]==='No')?'<div class="panel howto no" role="note">Don\'t load this truck. Fix the problem and change the answer to Yes, or reject the trailer.</div>':'<div class="panel howto" role="note">Answer the questions below, sign, and then '+(bothSheets(j)?'fill in the load declaration':'select Start loading')+'.</div>'):'';
+ const howto=stage==='late'?`<div class="panel howto" role="note">This load was signed on Asahi's checklist by mistake. Answer each point only from what was checked on this truck. The sheet will say it was filled in late, and Asahi's checklist stays on record.</div>`:redo?fkBackBar(j):stage==='tcd'&&asahiSheet(j)?(VCIPRE.some(n=>((D.tc||{}).items||{})[n]==='No')?'<div class="panel howto no" role="note">Don\'t load this truck. Fix the problem and change the answer to Yes, or reject the trailer.</div>':'<div class="panel howto" role="note">Answer the questions below, sign, and then select Start loading.</div>'):'';
  if(needTake){const why=hand?`${esc(hand.from)} ended their shift at ${esc(hm(hand.t))} and handed this job over.`:!S.me?'Enter your name to work on this job.':`${esc(owner)} was working this job.`;
   return`<div class="fk">${top}${details}<div class="panel" style="margin-top:14px;display:grid;gap:12px;max-width:560px"><h3>${hand||owner&&owner!==S.me?'Take over this job':'Who is working this job?'}</h3><p class="note" style="margin:0">${why} The job carries on from where it was left${hand?' ('+esc(hand.step)+')':''}.</p>
   ${usersOn()||window.obMe&&S.me?`<p style="margin:0">Signed in as <b>${esc(S.me)}</b></p>`:`<label>Your name<input id="fkme" value="${esc(S.me)}" placeholder="Your name" autocomplete="name"></label>`}<p class="err" id="fkerr"></p><button class="btn o big" data-a="fktake">${hand||owner&&owner!==S.me?'Take over':'Start working'}</button></div></div>`}
@@ -2101,7 +2099,9 @@ function vFkJob(){const j=appt(S.fk.job);const mbj=myBays();if(!j||(mbj&&!mbj.in
   <div class="row3"><label>Trailer number<input data-fd="xtrailer" list="fl-trl" value="${esc(D.xtrailer??j.trailer??'')}" style="text-transform:uppercase" autocomplete="off"></label><label>Truck rego<input data-fd="xrego" list="fl-rego" value="${esc(D.xrego??j.rego??'')}" style="text-transform:uppercase" autocomplete="off"></label><label>Driver<input data-fd="xdriver" list="fl-drv" value="${esc(D.xdriver??j.driver??'')}" autocomplete="off"></label></div>
   ${chk('po',isCU(j)?'Container number matches what is entered above'+(j.ref?', and the PO on the paperwork matches '+esc(j.ref):''):'PO on the paperwork matches '+esc(j.ref||'the booking'))}${chk('rego','Truck rego on the truck matches what is entered above')}${chk('det','Carrier, supplier and product are correct')}
   <p class="err" id="fkerr"></p><div class="acts2"><button class="btn o big" data-a="fkstart">${redo?'Save details':'Confirm details'}</button><button class="btn big" data-iss="${esc(j.id)}">Details are wrong</button></div></div>`}
- else if(stage==='tcd'||stage==='ild'||stage==='late'){body=details.replace('class="panel"','class="panel" style="margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 18px"')+tcdForm(j)}
+ else if(stage==='tcd'||stage==='late'){body=details.replace('class="panel"','class="panel" style="margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0 18px"')+tcdForm(j)}
+ else if(stage==='work'&&!st.loading){
+  body=`${details}<div class="panel" style="margin-top:14px;display:grid;gap:12px"><h3>Asahi's checklist is signed</h3><p class="note" style="margin:0">There are no more questions before loading.</p><p class="err" id="fkerr"></p><button class="btn o big" data-a="fkgoload">Start loading</button></div>`}
  else if(stage==='work'){
   body=`<div class="panel" style="margin-bottom:14px;border-left:4px solid var(--or)"><b style="font-size:20px">${esc(v)} in progress</b><div class="note">Started ${esc(f.start||hm(st.loading))}${f.by?' by '+esc(f.by):''}</div></div>${details}<div class="acts2" style="margin-top:14px"><button class="btn g big" data-a="fkfinish">${out?'All loaded, go to check sheet':esc(v)+' finished'}</button><button class="btn big" data-iss="${esc(j.id)}">Report a problem</button></div>${j.issue?`<p class="err">Problem: ${esc(j.issue)}</p>${issPics(j)}`:''}`}
  else if(stage==='count'){
@@ -2151,6 +2151,7 @@ async function fkAct(a){const j=appt(S.fk.job);if(!j)return;const D=fd(j.id),f=j
  else if(a==='fktcd')await tcdSubmit(j);
  else if(a==='fkdrop')fkGo(j,fkBase(j),true);
  else if(a==='fksigclr2'){const k=event.target.closest('button').dataset.k;const c=$('#'+k);c.getContext('2d').clearRect(0,0,c.width,c.height);S.sigs[k==='tcop'?opSig(j):k+j.id]=''}
+ else if(a==='fkgoload'){if(!st0(j).loading)await upd(j,{steps:{...j.steps,loading:tnow()},forklift:nm},'Loading started',nm)}
  else if(a==='fkfinish'){D.back='';S.fk.stage='count';render()}else if(a==='fkuncount'){S.fk.stage='';render()}
  else if(a==='fkcount'){const p=palRead(j,D);if(p.err){err.textContent=p.err;return}
   const inb=kind(j)==='in';
