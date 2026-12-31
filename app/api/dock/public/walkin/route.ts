@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { serverError } from '@/lib/api-error';
+import { carrierName } from '@/lib/carrier-names';
 import { movedTo } from '@/lib/dock-checkin-move';
 import { bookingRequest, dockStore, driverWindow, forDriver, nextBookingNo, type Doc } from '@/lib/dock';
 
@@ -45,7 +46,8 @@ export async function POST(req: Request) {
 
     const task = text(b.task, 20);
     if (!['Load', 'Unload', 'Cross-dock'].includes(task)) return refuse('Pick load, unload or cross-dock.', 400);
-    const carrier = text(b.carrier, 80);
+    const known = carrierName(lists, text(b.carrier, 80));
+    const carrier = known || text(b.carrier, 80);
     const supplier = text(b.supplier, 80);
     const rego = text(b.rego, 20).toUpperCase();
     if (!supplier) return refuse('Enter the customer.', 400);
@@ -65,7 +67,6 @@ export async function POST(req: Request) {
     const by = `${name} (driver, no booking)`;
     const r = bookingRequest(id, { task, carrier, supplier, ref: text(b.ref, 120), dest: text(b.dest, 120), pallets: b.pallets, rego, date, start, duration: 60, driver: name, phone: String(me.phone ?? '') }, by);
     if ('error' in r) return refuse(r.error, 400);
-    const known = Array.isArray(lists?.carriers) && (lists!.carriers as unknown[]).some((c) => String(c).trim().toLowerCase() === carrier.toLowerCase());
     const t = Date.now();
     const booking: Doc = {
       ...r.booking,

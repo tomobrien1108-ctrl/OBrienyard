@@ -12,6 +12,7 @@ import { markAlloc } from '@/lib/dock-alert';
 import { keepMovedIn } from '@/lib/dock-checkin-move';
 import { crossDockLoad, keepXdLink } from '@/lib/cross-dock';
 import { keepDeleted, remember } from '@/lib/dock-undo';
+import { carrierName } from '@/lib/carrier-names';
 import { dockRoleOf, portalOK, yardOK } from '@/lib/roles';
 import type { Session } from '@/lib/types';
 import { track } from '@/lib/security';
@@ -174,6 +175,12 @@ export async function POST(req: Request) {
       }
       if (body.col === 'appts') data = keepXdLink(old, keepMovedIn(old, data) as Doc) as typeof data;
       if (body.col === 'appts' && isNestleLoad(data)) data = keepEmailed(old, data);
+      // A carrier typed with another spelling is saved under its correct name. A booking whose carrier wasn't touched is left alone.
+      const typed = body.col === 'appts' ? (data as Doc).carrier : '';
+      if (typed && typed !== old?.carrier) {
+        const name = carrierName(await dockStore().get('settings', 'docklists'), typed);
+        if (name) (data as Doc).carrier = name;
+      }
       // A booking that has gone to a different operator pops up on their tablet as a new job.
       if (body.col === 'appts') data = markAlloc(old, data, s.name) as typeof data;
       await dockStore().put(body.col, body.id, data, s.name);
