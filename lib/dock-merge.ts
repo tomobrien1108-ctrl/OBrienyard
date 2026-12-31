@@ -83,6 +83,6 @@ export async function mergeBookings(keepId: string, dropId: string, by: string, 
   // In this order, so if anything fails nothing is lost: at worst both bookings are still there.
   await keepDeleted(drop, by);
   await store.put('appts', keepId, booking);
-  await store.del('appts', dropId);
+  await store.del('appts', dropId, by);
   return { booking, adds, differs, no: drop.no };
 }
