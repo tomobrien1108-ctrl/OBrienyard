@@ -153,6 +153,7 @@ Columns, slots, dock limits, colours and free days are all in `lib/config.ts`.
 
 - Next.js (App Router) on Vercel. The browser only talks to this app's own API; the database key never leaves the server.
 - Supabase Postgres. Every change goes through one database function (`apply_op`) so moves are all-or-nothing, a dock can't get two containers, and a move resent after a signal drop is only logged once.
+- To keep Supabase's data use (egress) low, each server keeps the live dock bookings and the yard board in memory. Every read first asks Supabase what changed and fetches only that (`lib/dock-live.ts`, `getState` in `lib/store.ts`), so anything that writes to `dock_docs` or `containers` must set `updated_at`.
 - PINs are hashed (bcrypt). Five wrong PINs lock that name for 5 minutes. Sign-in lasts one 14-hour shift.
 - Drag and drop: `@dnd-kit/core` with a short hold before dragging, so a normal swipe still scrolls.
 - Offline: changes queue in the browser's storage and the last board is cached; a small service worker keeps the page opening with no signal.
