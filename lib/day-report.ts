@@ -53,7 +53,7 @@ export function bookingRows(list: Doc[], docks: Doc[]): Row[] {
       Seal: text(a.seal) || (a.task === 'Load' ? text((a.fk as Doc | undefined)?.seal) : ''), // loads from before seals went on the booking
       Destination: a.task === 'Load' ? text(a.dest) : '',
       'Bay / dock': /^[A-Z]\d+$/i.test(text(a.dk)) ? 'Bay ' + text(a.dk) : text(a.dk),
-      Operator: forkliftNames(a, bay, []).join(', ') || (bay && nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : ''),
+      Operator: forkliftNames(a, bay, [], []).join(', ') || (bay && nos.has(bay.id) ? `Operator ${nos.get(bay.id)}` : ''),
       Driver: text(a.driver),
       'Truck rego': text(a.rego),
       Trailer: trailers(a).join(' '),
