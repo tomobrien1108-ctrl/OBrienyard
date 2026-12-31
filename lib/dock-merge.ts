@@ -1,7 +1,7 @@
 import 'server-only';
 import { dockStore, opNumbers, type Doc } from './dock';
 import { markAlloc } from './dock-alert';
-import { wmsRefs } from './dock-mail';
+import { refParts, wmsRefs } from './dock-mail';
 import { WORK } from './dock-reset';
 import { keepDeleted } from './dock-undo';
 
@@ -61,7 +61,12 @@ export function joined(keep: Doc, drop: Doc, by: string, ops: Map<string, number
   // Later warehouse emails for either order number find this booking.
   const refs = [...new Set([...wmsRefs(keep), ...wmsRefs(drop)])];
   if (refs.length) next.wmsref = refs[0];
-  if (refs.length > 1) next.wmsalso = refs.slice(1);
+  // The other's own PO too, if it's written differently: it goes when that booking does. Not a name like "Return 2" with no date
+  // on it, which is used again.
+  const same = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const p = refParts(drop.ref);
+  const also = (p.day || p.nums.length) && ![keep.ref, ...refs].some((r) => same(r) === same(drop.ref)) ? [String(drop.ref).trim()] : [];
+  if (refs.length > 1 || also.length) next.wmsalso = [...refs.slice(1), ...also];
   // The warehouse's own lines stay as they are, as the status on the Bookings list is read from them. The rest say where they came from.
   const theirs = list<Hist>(drop.history).map((h) => (h.by === 'Warehouse email' ? h : { ...h, what: `#${drop.no}: ${h.what}` }));
   const what = [`Joined with duplicate booking #${drop.no}`, adds.length ? `added ${adds.join(', ')}` : '', differs.length ? `#${drop.no} had ${differs.join(', ')}` : ''].filter(Boolean).join('; ');
@@ -82,7 +87,7 @@ export async function mergeBookings(keepId: string, dropId: string, by: string, 
   if (check) return { adds, differs };
   const booking = markAlloc(keep, next, by);
   // In this order, so if anything fails nothing is lost: at worst both bookings are still there.
-  await keepDeleted(drop, by);
+  await keepDeleted(drop, by, undefined, { id: keepId, refs: wmsRefs(booking).filter((r) => !wmsRefs(keep).includes(r)) });
   await store.put('appts', keepId, booking);
   await store.del('appts', dropId, by);
   return { booking, adds, differs, no: drop.no };

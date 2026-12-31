@@ -149,8 +149,9 @@ export async function undoLast(id: string, k: string, who: Who): Promise<{ error
 }
 
 // movedTo: the booking a driver's check-in went to, so pages still open on the old one can follow.
-export async function keepDeleted(old: Doc, by: string, movedTo?: string) {
-  await dockStore().put('deleted', old.id, { id: old.id, t: Date.now(), by, booking: old, ...(movedTo ? { movedTo } : {}) });
+// joined: the booking this one was joined into, and the order numbers that one got from it.
+export async function keepDeleted(old: Doc, by: string, movedTo?: string, joined?: { id: string; refs: string[] }) {
+  await dockStore().put('deleted', old.id, { id: old.id, t: Date.now(), by, booking: old, ...(movedTo ? { movedTo } : {}), ...(joined ? { joined } : {}) });
 }
 
 export async function undoDelete(id: string, who: Who): Promise<{ error: string } | { booking: Doc; what: string }> {
@@ -171,5 +172,12 @@ export async function undoDelete(id: string, who: Who): Promise<{ error: string 
   };
   await store.put('appts', id, booking);
   await store.del('deleted', id);
+  // Its order numbers go with it, or the warehouse's next email for it would still land on the booking it was joined into.
+  const joined = kept.joined as { id: string; refs: string[] } | undefined;
+  const into = joined?.refs?.length ? await store.get('appts', joined.id) : null;
+  if (into) {
+    const stay = [into.wmsref, ...(Array.isArray(into.wmsalso) ? into.wmsalso : [])].filter((r) => r && !joined!.refs.includes(String(r)));
+    await store.put('appts', into.id, { ...into, wmsref: stay[0] ?? '', wmsalso: stay.slice(1) });
+  }
   return { booking, what };
 }
