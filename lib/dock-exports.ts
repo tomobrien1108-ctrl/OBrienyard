@@ -1,4 +1,5 @@
 import 'server-only';
+import { receiptRule } from './carrier-receipt';
 import { COLS, dayBefore, dayReport, longDay } from './day-report';
 import { isEvent, newRow, queue, ruleMatches, type NotifyEvent } from './dock-notify';
 import type { Outgoing } from './gmail';
@@ -14,6 +15,7 @@ export type ExportDef = {
   id: string;
   customer: string; // blank: all
   carrier: string;
+  carriers?: string[]; // carrier receipts only (lib/carrier-receipt.ts): any of these
   task: string;
   type: typeof DAILY | NotifyEvent;
   time: string; // daily only, on the half hour
@@ -28,7 +30,8 @@ const KEY = 'dock_exports';
 export const allColumns = () => COLS.map(([k]) => k);
 export const getExports = async () => (await getStore().getSetting<ExportDef[]>(KEY)) ?? [];
 export const setExports = (l: ExportDef[]) => getStore().setSetting(KEY, l);
-export const eventRules = getExports;
+// Everything a booking save can set off: the exports, and the receipts emailed to carriers.
+export const eventRules = async () => (await Promise.all([getExports(), receiptRule()])).flat();
 export const isType = (t: unknown): t is ExportDef['type'] => t === DAILY || isEvent(t);
 
 // Both conditions have to allow the day (Melbourne time) it's sent on.
