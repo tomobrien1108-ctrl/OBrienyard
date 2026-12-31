@@ -34,8 +34,8 @@ function read(v: unknown): ExportDef | string {
   if (!isType(r.type)) return 'Pick a file type.';
   const time = str(r.time, 5);
   if (r.type === 'daily' && !/^([01]\d|2[0-3]):[03]0$/.test(time)) return 'Pick the time to send it.';
-  const to = addresses(str(r.to, 1000));
-  if (!to) return "One of the email addresses doesn't look right. Use up to 10, with commas between them.";
+  const to = addresses(str(r.to, 3000));
+  if (!to) return "One of the email addresses doesn't look right. There can be up to 10.";
   if (!to.length) return 'Add the email address to send it to.';
   const customer = str(r.customer), tasks = taskList(r);
   // A document is a PDF, so columns don't apply to it.
@@ -74,18 +74,35 @@ export async function GET(req: Request) {
   }
 }
 
-// { op: 'save' | 'test', export } or { op: 'del', id }
+// { op: 'save' | 'test', export }, { op: 'del', id } or { op: 'copy', ids }
 export async function POST(req: Request) {
   try {
     const p = await superUser();
     if (!p) return refuse('Only a Super user can use file exports.', 403);
-    const b = (await req.json().catch(() => null)) as { op?: unknown; export?: unknown; id?: unknown } | null;
+    const b = (await req.json().catch(() => null)) as { op?: unknown; export?: unknown; id?: unknown; ids?: unknown } | null;
     if (b?.op === 'del') {
       const list = await getExports();
       const gone = list.find((r) => r.id === b.id);
       await setExports(list.filter((r) => r.id !== b.id));
       if (gone) await logAdmin(p.name, `File export deleted: ${inWords(gone)}`);
       return await state();
+    }
+    if (b?.op === 'copy') {
+      const ids = Array.isArray(b.ids) ? b.ids : [];
+      const list = await getExports();
+      const copied: string[] = [];
+      // Under the one it came from, and off: until it's edited it would only send the same thing twice.
+      const next = list.flatMap((r) => {
+        if (!ids.includes(r.id)) return [r];
+        const c = { ...r, id: crypto.randomUUID(), on: false };
+        copied.push(c.id);
+        return [r, c];
+      });
+      if (!copied.length) return refuse('Those exports are no longer there. Refresh the page.');
+      if (next.length > 100) return refuse(`There can be up to 100 exports, and there are ${list.length} now. Tick fewer, or delete some first.`);
+      await setExports(next);
+      for (const c of next.filter((r) => copied.includes(r.id))) await logAdmin(p.name, `File export copied: ${inWords(c)}`);
+      return NextResponse.json({ ...(await (await state()).json()), copied });
     }
     if (b?.op !== 'save' && b?.op !== 'test') return refuse('Bad request');
     const r = read(b.export);
