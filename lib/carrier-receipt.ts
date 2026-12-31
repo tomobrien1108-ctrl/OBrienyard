@@ -80,7 +80,7 @@ function facts(a: Doc, docks: Doc[]) {
     ['Container', a.container],
     [counted == null ? 'Pallets booked' : `Pallets ${v.toLowerCase()}`, pallets == null ? '' : `${pallets}${type ? ' ' + type : ''}`],
     ['CHEP docket', r['CHEP docket']],
-    [a.task === 'Load' ? 'Seal numbers' : 'Seal number', a.task === 'Load' ? text(a.seals) || fk.seal : a.seal],
+    [a.task === 'Load' ? 'Seal numbers' : 'Seal number', r.Seal],
   ];
   const right: [string, unknown][] = [
     ['Date', day ? longDay(day) : ''],
