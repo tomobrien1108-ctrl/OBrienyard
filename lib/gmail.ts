@@ -21,10 +21,21 @@ export const hasGmail = () => !!(process.env.GMAIL_APP_PASSWORD || '').replace(/
 const SHEET = /\.(xls|xlsx|csv)$/i;
 
 // at: told what's about to happen, so a check that gets stuck can say where. signal: hang up now.
-export type Watch = { at?: (step: string) => Promise<void>; signal?: AbortSignal };
+// keep: one sign-in shared by everything the check reads. Whoever made it signs out.
+export type Watch = { at?: (step: string) => Promise<void>; signal?: AbortSignal; keep?: { client?: ImapFlow } };
+
+// Doesn't wait long for Gmail to say goodbye: closing the connection is what matters.
+export async function signOut(client?: ImapFlow) {
+  if (!client) return;
+  let t: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([client.logout().catch(() => {}), new Promise((r) => (t = setTimeout(r, 2e3)))]);
+  clearTimeout(t);
+  client.close();
+}
 
 // Signed in and ready. Whoever calls it logs out.
 async function connect(mailbox: string, w: Watch = {}) {
+  if (w.keep?.client?.usable) return w.keep.client;
   await w.at?.('signing in to Gmail');
   const client = new ImapFlow({
     host: 'imap.gmail.com',
@@ -32,10 +43,13 @@ async function connect(mailbox: string, w: Watch = {}) {
     secure: true,
     auth: { user: mailbox.trim(), pass: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '') },
     logger: false,
-    // Short, as a check only has a minute: left alone, imapflow waits 90 seconds to connect.
-    connectionTimeout: 10e3,
-    greetingTimeout: 10e3,
-    socketTimeout: 20e3,
+    // Gmail can take 10 seconds or more over every answer when it's limiting the account, so ask for nothing extra.
+    disableCompression: true,
+    disableAutoEnable: true,
+    disableAutoIdle: true,
+    connectionTimeout: 30e3,
+    greetingTimeout: 30e3,
+    socketTimeout: 60e3,
   });
   // A dropped connection also fails whatever was being read, which is where it's reported. Not listening would stop the server.
   client.on('error', () => {});
@@ -48,6 +62,7 @@ async function connect(mailbox: string, w: Watch = {}) {
     const auth = /auth|credential|password|login/i.test(msg) || (e as { authenticationFailed?: boolean }).authenticationFailed;
     throw new Error(auth ? 'Gmail said no to signing in. Check the address and the app password (GMAIL_APP_PASSWORD), and that 2-Step Verification is on for that Google account.' : `Couldn't reach Gmail: ${msg.slice(0, 120)}`);
   }
+  if (w.keep) w.keep.client = client;
   return client;
 }
 
@@ -99,8 +114,7 @@ export async function gmailMessages(mailbox: string, since: string, each: EachMa
       lock.release();
     }
   } finally {
-    await w.at?.('signing out of Gmail').catch(() => {});
-    await client.logout().catch(() => client.close());
+    if (!w.keep) await signOut(client);
   }
 }
 
@@ -125,8 +139,7 @@ export async function gmailPdfs(mailbox: string, since: string, want: WantPdf, e
   try {
     return await inboxPdfs(client, since, want, each, w);
   } finally {
-    await w.at?.('signing out of Gmail').catch(() => {});
-    await client.logout().catch(() => client.close());
+    if (!w.keep) await signOut(client);
   }
 }
 export async function inboxPdfs(client: ImapFlow, since: string, want: WantPdf, each: (m: PdfMail) => Promise<boolean>, w: Watch = {}) {

@@ -9,7 +9,7 @@ import { track } from '@/lib/security';
 import { due } from '@/lib/every';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300; // the inbox check runs after the answer has gone
 
 export async function GET() {
   try {
