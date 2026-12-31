@@ -3,7 +3,8 @@ import writeXlsx from 'write-excel-file/node';
 import { dockStore, opNumbers, type Doc } from './dock';
 import { forkliftNames, statusNow, trailers, yardNow } from './tv';
 
-// The day's work as an Excel file: every booking dated that day, plus any job started or finished that day that was booked for another one.
+// Bookings as an Excel file, for the file exports (lib/dock-exports.ts). A day's file has every booking dated that day,
+// plus any job started or finished that day that was booked for another one.
 
 const TZ = 'Australia/Melbourne';
 const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
@@ -16,26 +17,18 @@ const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 export const longDay = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const dayBefore = (iso: string) => new Date(Date.parse(iso + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
 
-type Row = Record<string, string | number | null>;
+export type Row = Record<string, string | number | null>;
 // Heading, column width, and whether it's a number.
-const COLS: [string, number, 'n'?][] = [
+export const COLS: [string, number, 'n'?][] = [
   ['Booking', 11, 'n'], ['Booked date', 13], ['Booked time', 13], ['Task', 18], ['Status', 14], ['Customer / supplier', 26], ['Carrier', 24], ['PO / reference', 20], ['Transport job ref', 18], ['Container', 15], ['Seal', 13], ['Destination', 24],
   ['Bay / dock', 12], ['Operator', 20], ['Driver', 20], ['Truck rego', 12], ['Trailer', 18], ['Arrived', 10], ['Started', 10], ['Finished', 10], ['Minutes', 10, 'n'],
   ['Pallets booked', 15, 'n'], ['Pallets counted', 16, 'n'], ['Damaged', 11, 'n'], ['Pallet type', 13], ['CHEP docket', 14], ['Weight (kg)', 13, 'n'], ['Notes', 50],
 ];
 
-export async function dayReport(day: string) {
-  const store = dockStore();
-  const [{ appts, docks }, old] = await Promise.all([store.all(), store.archived({ date: day })]);
+export function bookingRows(list: Doc[], docks: Doc[]): Row[] {
   const nos = opNumbers(docks);
   const now = yardNow();
-  const onDay = (a: Doc) => {
-    const s = obj(a.steps);
-    return a.date === day || dayOf(s.loading) === day || dayOf(s.loaded) === day;
-  };
-  const list = [...appts.filter(onDay), ...old].sort((a, b) => text(a.date || '9').localeCompare(text(b.date || '9')) || (text(a.start) || '99').localeCompare(text(b.start) || '99') || Number(a.no) - Number(b.no));
-
-  const rows = list.map((a): Row => {
+  return list.map((a): Row => {
     const fk = obj(a.fk), s = obj(a.steps);
     const task = a.task === 'Task';
     const bay = docks.find((d) => d.id === a.door);
@@ -74,10 +67,14 @@ export async function dayReport(day: string) {
       Notes: text(a.notes),
     };
   });
+}
 
-  const head = COLS.map(([value, , n]) => ({ value, fontWeight: 'bold' as const, backgroundColor: '#1f2933', textColor: '#ffffff', align: n && value !== 'Booking' ? ('right' as const) : ('left' as const) }));
+// Only the columns asked for, in their usual order.
+export async function toExcel(rows: Row[], columns: string[], sheet: string): Promise<Buffer> {
+  const cols = COLS.filter(([k]) => columns.includes(k));
+  const head = cols.map(([value, , n]) => ({ value, fontWeight: 'bold' as const, backgroundColor: '#1f2933', textColor: '#ffffff', align: n && value !== 'Booking' ? ('right' as const) : ('left' as const) }));
   const cells = rows.map((r) =>
-    COLS.map(([k, , n]) => {
+    cols.map(([k, , n]) => {
       const v = r[k];
       if (v === '' || v == null) return null;
       if (n) return { value: Number(v), type: Number, align: k === 'Booking' ? ('left' as const) : ('right' as const) };
@@ -85,8 +82,18 @@ export async function dayReport(day: string) {
       return { value: String(v), type: String };
     }),
   );
-  const content = await writeXlsx([head, ...cells], { sheet: day.split('-').reverse().join('-'), columns: COLS.map(([, width]) => ({ width })), stickyRowsCount: 1, autoFilter: { from: { row: 1, column: 1 }, to: { row: cells.length + 1, column: COLS.length } }, orientation: 'landscape' }, { fontFamily: 'Calibri', fontSize: 11 }).toBuffer();
+  return writeXlsx([head, ...cells], { sheet, columns: cols.map(([, width]) => ({ width })), stickyRowsCount: 1, autoFilter: { from: { row: 1, column: 1 }, to: { row: cells.length + 1, column: cols.length } }, orientation: 'landscape' }, { fontFamily: 'Calibri', fontSize: 11 }).toBuffer();
+}
 
+export async function dayReport(day: string, columns: string[], fits: (a: Doc) => boolean = () => true) {
+  const store = dockStore();
+  const [{ appts, docks }, old] = await Promise.all([store.all(), store.archived({ date: day })]);
+  const onDay = (a: Doc) => {
+    const s = obj(a.steps);
+    return a.date === day || dayOf(s.loading) === day || dayOf(s.loaded) === day;
+  };
+  const list = [...appts.filter(onDay), ...old].filter(fits).sort((a, b) => text(a.date || '9').localeCompare(text(b.date || '9')) || (text(a.start) || '99').localeCompare(text(b.start) || '99') || Number(a.no) - Number(b.no));
+  const rows = bookingRows(list, docks);
   const done = rows.filter((r) => r.Status === 'Completed');
-  return { day, filename: `Dock work ${day}.xlsx`, content, rows, total: rows.length, done: done.length, pallets: done.reduce((t, r) => t + Number(r['Pallets counted'] ?? r['Pallets booked'] ?? 0), 0) };
+  return { content: await toExcel(rows, columns, day.split('-').reverse().join('-')), total: rows.length, done: done.length, pallets: done.reduce((t, r) => t + Number(r['Pallets counted'] ?? r['Pallets booked'] ?? 0), 0) };
 }

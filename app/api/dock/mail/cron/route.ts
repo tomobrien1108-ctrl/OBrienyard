@@ -4,7 +4,7 @@ import { getStore } from '@/lib/store';
 import { checkMailbox } from '@/lib/dock-mail';
 import { serverError } from '@/lib/api-error';
 import { autoArchive } from '@/lib/dock';
-import { sendDayReport } from '@/lib/day-report-mail';
+import { sendDue } from '@/lib/dock-notify';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -23,13 +23,13 @@ export async function GET(req: Request) {
     ok = typeof db === 'string' && db.length >= 32 && same(got, `Bearer ${db}`);
   }
   if (!ok) return NextResponse.json({ error: 'Not allowed' }, { status: 401 });
-  // From 02:00, the Excel of yesterday's work (it does nothing once it's sent, or if it's off).
-  const report = await sendDayReport().catch((e) => (console.error('[day report]', e), 'failed'));
+  // File exports that are due. First, so a slow mailbox can't hold them up. Only this timer starts the daily ones.
+  const exported = await sendDue(true).catch((e) => (console.error('[dock export]', e), 0));
   try {
     const r = await checkMailbox(getStore(), true);
     // Also the daily archive of old bookings (it skips itself if it ran in the last 12 hours).
     const a = await autoArchive(getStore()).catch((e) => (console.error('[dock archive]', e), null));
-    return NextResponse.json({ ok: true, checked: !!r, error: r?.error, archived: a?.moved ?? 0, report });
+    return NextResponse.json({ ok: true, checked: !!r, error: r?.error, archived: a?.moved ?? 0, exported });
   } catch (e) {
     return serverError('dock mail cron', e);
   }

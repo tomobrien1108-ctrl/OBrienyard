@@ -81,13 +81,13 @@ export async function graphPdfs(mailbox: string, since: string, want: (key: stri
 // Sends an email from a Microsoft 365 mailbox (needs "Application Mail.Send" for that mailbox, given by IT).
 // Microsoft takes at most about 4 MB in one send, so a bigger attachment is refused before trying.
 export const GRAPH_SEND_MAX = 3e6;
-export async function graphSendMail(from: string, m: { to: string[]; subject: string; text: string; attachments?: { filename: string; content: Buffer }[] }) {
+export async function graphSendMail(from: string, m: { to: string[]; subject: string; text: string; html?: string; attachments?: { filename: string; content: Buffer }[] }) {
   const size = (m.attachments ?? []).reduce((n, a) => n + a.content.length, 0);
   if (size > GRAPH_SEND_MAX) throw new Error(`Microsoft 365 can't send attachments over 3 MB from the app (this one is ${(size / 1e6).toFixed(1)} MB). Download the PDF and email it from Outlook instead.`);
   const t = await token();
   const message = {
     subject: m.subject,
-    body: { contentType: 'Text', content: m.text },
+    body: m.html ? { contentType: 'HTML', content: m.html } : { contentType: 'Text', content: m.text },
     toRecipients: m.to.map((address) => ({ emailAddress: { address } })),
     attachments: (m.attachments ?? []).map((a) => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.filename, contentType: /\.xlsx$/i.test(a.filename) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf', contentBytes: a.content.toString('base64') })),
   };
