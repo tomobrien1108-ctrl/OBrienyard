@@ -3,7 +3,7 @@ import { serverError } from '@/lib/api-error';
 import { logAdmin } from '@/lib/dock-log';
 import { getSession } from '@/lib/session';
 import { getStore } from '@/lib/store';
-import { sheetToText, sheetsToOrders, bookFromEmail, addresses, canSend, checkMailbox, rereadMailbox, getMailSettings, mailReader, getMailStatus, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
+import { sheetToText, sheetsToOrders, bookFromEmail, addresses, canSend, checkMailbox, rereadMailbox, getMailSettings, mailReader, getMailStatus, getMailStep, parseBookingEmail, setMailSettings } from '@/lib/dock-mail';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -22,10 +22,10 @@ export async function GET() {
   if (!s) return res;
   try {
     const store = getStore();
-    const [settings, status] = await Promise.all([getMailSettings(store), getMailStatus(store)]);
+    const [settings, status, step] = await Promise.all([getMailSettings(store), getMailStatus(store), getMailStep(store)]);
     const { done: _done, ...st } = status;
     const reader = mailReader(settings.mailbox);
-    return NextResponse.json({ settings, status: st, graph: reader.ready, reader: reader.kind, sender: canSend(settings.mailbox), isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ settings, status: st, step, graph: reader.ready, reader: reader.kind, sender: canSend(settings.mailbox), isAdmin: s.isAdmin }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {
     return serverError('dock mail', e);
   }

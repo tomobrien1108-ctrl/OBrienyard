@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import * as XLSX from 'xlsx';
 import { dockStore, XD_UNLOAD, type Doc } from './dock';
 import { graphGet, hasGraph } from './graph';
-import { gmailMessages, gmailSender, hasGmail, isGmail } from './gmail';
+import { gmailMessages, gmailSender, hasGmail, isGmail, type EachMail, type Watch } from './gmail';
 import { todayISO } from './days';
 import { checkNestle, rereadNestle } from './nestle-mail';
 import type { Store } from './store';
@@ -23,15 +23,24 @@ export type MailStatus = {
   seenUpTo?: string; // received time of the newest email already read
   recent?: { t: string; subject: string; result: string; booking?: number; k?: string }[];
   done?: string[]; // emails already read (so the one at the boundary isn't read twice)
+  warn?: string; // the booking emails were read, but the paperwork wasn't
+  more?: boolean; // ran out of time: the next check carries on from seenUpTo
+  opening?: { k: string; n: number }; // the email being read now, and how many checks have tried it
 };
 
 const SETTINGS_KEY = 'dock_mail';
 const STATUS_KEY = 'dock_mail_status';
+const STEP_KEY = 'dock_mail_step';
 const EVERY_MS = 2 * 60e3;
+const BUDGET_MS = 30e3; // no email is started after this, as the server stops a check at 60 seconds
+const HARD_MS = 45e3; // whatever is still going then is cut off, so there's time to say where it was stuck
+const TRIES = 10; // for an email that can't be opened. Plenty, so Gmail being down for a while doesn't lose one
 const WHO = 'Warehouse email';
 
 export const getMailSettings = async (store: Store) => (await store.getSetting<MailSettings>(SETTINGS_KEY)) ?? { mailbox: process.env.DOCK_MAILBOX || '', subject: 'Pack', from: 'dotwms.com', on: !!process.env.DOCK_MAILBOX };
 export const setMailSettings = (store: Store, s: MailSettings) => store.setSetting(SETTINGS_KEY, s);
+// What the check running now is doing, or the last one was when the server stopped it ('' = it finished).
+export const getMailStep = async (store: Store) => (await store.getSetting<{ s: string; t: string }>(STEP_KEY))?.s ?? '';
 export const getMailStatus = async (store: Store) => (await store.getSetting<MailStatus>(STATUS_KEY)) ?? {};
 
 // ---------------- Reading the email ----------------
@@ -584,9 +593,10 @@ export const canSend = (mailbox: string) => (hasGmail() ? gmailSender(mailbox) :
 // How this mailbox is read, and whether that's set up.
 export const mailReader = (mailbox: string) => (isGmail(mailbox) ? { kind: 'gmail' as const, ready: hasGmail() } : { kind: 'microsoft' as const, ready: hasGraph() });
 
-// New emails in the inbox since `since`, oldest first, each with its spreadsheet attachments.
-async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?: Buffer[] })[]> {
-  if (isGmail(mailbox)) return gmailMessages(mailbox, since);
+// Hands over the emails in the inbox since `since`, oldest first, until `each` says stop.
+async function inbox(mailbox: string, since: string, each: EachMail, w: Watch) {
+  if (isGmail(mailbox)) return gmailMessages(mailbox, since, each, w);
+  await w.at?.('listing the emails');
   const q = new URLSearchParams({
     $filter: `receivedDateTime ge ${since}`,
     $orderby: 'receivedDateTime asc',
@@ -594,7 +604,9 @@ async function inbox(mailbox: string, since: string): Promise<(Mail & { sheets?:
     $top: '50',
   });
   const r = (await graphGet(`users/${encodeURIComponent(mailbox)}/mailFolders/inbox/messages?${q}`)) as { value?: Mail[] };
-  return r.value ?? [];
+  for (const m of r.value ?? []) {
+    if (!(await each(m, async () => ({ body: m.body, hasAttachments: m.hasAttachments, sheets: m.hasAttachments ? await readSheets(mailbox, m.id) : [] })))) break;
+  }
 }
 
 // Read the last `days` days of the inbox again (emails already booked are listed with their booking, not booked twice).
@@ -602,12 +614,17 @@ export async function rereadMailbox(store: Store, days = 3) {
   const status = await getMailStatus(store);
   // Forget which emails were read, so each one is listed again: an email already booked shows its booking and isn't booked twice.
   const from = new Date(Date.now() - days * 864e5).toISOString();
-  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: from, done: [], recent: [] });
+  // Never forward: emails not read yet, from before then, are still to come.
+  await store.setSetting(STATUS_KEY, { ...status, seenUpTo: status.seenUpTo && status.seenUpTo < from ? status.seenUpTo : from, done: [], recent: [] });
   await rereadNestle(store, from);
   return checkMailbox(store, true);
 }
 
-export async function checkMailbox(store: Store, force = false): Promise<MailStatus | null> {
+// Reads new emails for up to `budget`. How far it got is saved as it goes, so if there's too much for one check, or the
+// server stops it, the next one carries on from there.
+export async function checkMailbox(store: Store, force = false, budget = BUDGET_MS, hard = HARD_MS): Promise<MailStatus | null> {
+  const began = Date.now();
+  const until = began + budget;
   const s = await getMailSettings(store);
   if (!s.on || !s.mailbox || !mailReader(s.mailbox).ready) return null;
   const status = await getMailStatus(store);
@@ -615,48 +632,127 @@ export async function checkMailbox(store: Store, force = false): Promise<MailSta
   const now = new Date().toISOString();
   await store.setSetting(STATUS_KEY, { ...status, lastTry: now });
   // First run: only emails from the last day, so turning it on doesn't book a backlog.
-  const since = status.seenUpTo ?? new Date(Date.now() - 864e5).toISOString();
-  const recent = [...(status.recent ?? [])];
+  let seenUpTo = status.seenUpTo ?? new Date(Date.now() - 864e5).toISOString();
+  let recent = [...(status.recent ?? [])];
   const done = new Set(status.done ?? []);
-  let seenUpTo = since;
-  // Nestle's paperwork first, whoever it's from. If that goes wrong the booking emails still go ahead.
-  const nestle = await checkNestle(store, s.mailbox).catch((e) => (console.error('[nestle email]', e), []));
-  const isNestle = new Set(nestle.map((n) => n.k));
-  try {
-    for (const m of await inbox(s.mailbox, since)) {
-      if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
+  let opening = status.opening;
+  let more = false;
+  let warn: string | undefined;
+  let over = false; // cut off: whatever is still running saves nothing more
+  let booked = false; // the booking emails are all read
+  const cut = new AbortController();
+  let step = 'starting';
+  let stepAt = began;
+  // Saved before each step, so it's known even if the server stops everything.
+  const at = async (s: string) => {
+    if (over) throw new Error('Stopped');
+    step = s;
+    stepAt = Date.now();
+    await store.setSetting(STEP_KEY, { s, t: new Date().toISOString() });
+  };
+  const w: Watch = { at, signal: cut.signal };
+  const save = async (x: Partial<MailStatus>) => {
+    if (over) throw new Error('Stopped');
+    return write(x);
+  };
+  const write = async (x: Partial<MailStatus>) => {
+    const next: MailStatus = { lastTry: now, lastOk: status.lastOk, ok: status.ok, error: status.error, seenUpTo, recent: recent.slice(0, 15), done: [...done].slice(-300), opening, warn, ...x };
+    await store.setSetting(STATUS_KEY, next);
+    return next;
+  };
+  // Nestle's paperwork, whoever it's from. If that goes wrong the booking emails still go ahead.
+  const isNestle = new Set<string>();
+  const paperwork = async () => {
+    if (Date.now() >= until) return void (more = true);
+    const nestle = await checkNestle(store, s.mailbox, undefined, until, { ...w, at: (x) => at('Nestle paperwork: ' + x) }).catch((e) => {
+      console.error('[nestle email]', e);
+      warn = `Nestle paperwork couldn't be read (${step.replace('Nestle paperwork: ', '')}): ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`;
+      return [];
+    });
+    if (over) throw new Error('Stopped');
+    for (const n of nestle) isNestle.add(n.k);
+    // In place of any "skipped" line the same email got before.
+    recent = [...nestle.map((n) => ({ ...n })).reverse(), ...recent.filter((r) => !(r.k && isNestle.has(r.k) && /^skipped/.test(r.result)))];
+  };
+  const run = async () => {
+    // Booking emails first, so paperwork can't hold them up. With no "Only emails from" set, any email could be a booking,
+    // so the paperwork is picked out before that.
+    if (!s.from) await paperwork();
+    await inbox(s.mailbox, seenUpTo, async (m, open) => {
       const key = m.internetMessageId || m.id;
-      if (done.has(key)) continue;
+      const read = () => {
+        if (m.receivedDateTime > seenUpTo) seenUpTo = m.receivedDateTime;
+        return true;
+      };
+      if (done.has(key)) return read();
       if (isNestle.has(key)) {
-        done.add(key); // listed below, and never a booking of its own
-        continue;
+        done.add(key); // listed already, and never a booking of its own
+        return read();
       }
       const skip = skipReason(m, s);
       if (skip) {
         // Shown once, so the office can see why an email in the inbox didn't become a booking.
         if (!recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: skip, k: key });
-        continue;
+        return read();
+      }
+      if (Date.now() >= until) {
+        more = true;
+        return false;
+      }
+      // Saved before it's opened: everything up to here is done, and one that can't be opened is only tried a few times.
+      opening = { k: key, n: opening?.k === key ? opening.n + 1 : 1 };
+      await save({});
+      const line = { t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) };
+      if (opening.n > TRIES) recent.unshift({ ...line, result: `failed: this email couldn't be opened after ${TRIES} tries. Save its attachment and add it below.`, k: key });
+      else {
+        const name = `"${line.subject.slice(0, 60)}"`;
+        await at(`opening ${name}`);
+        const { sheets, ...rest } = await open(); // if this fails the check stops here, and the next one tries it again
+        Object.assign(m, rest);
+        await at(`saving the booking from ${name}`);
+        try {
+          m.sheetText = sheets.map((b) => safeText(b)).join('\n');
+          if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
+          for (const out of await bookFromEmail(m))
+            // "already booked" happens when two checks run at once (two screens open): still list it, once.
+            if (out.result !== 'already booked' || !recent.some((r) => r.k === key)) recent.unshift({ ...line, subject: line.subject + (out.ref ? ` (order ${out.ref})` : ''), result: out.result, booking: out.booking, k: key });
+        } catch (e) {
+          recent.unshift({ ...line, result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
+        }
       }
       done.add(key);
-      try {
-        const sheets = m.sheets ?? (m.hasAttachments ? await readSheets(s.mailbox, m.id) : []);
-        m.sheetText = sheets.map((b) => safeText(b)).join('\n');
-        if (m.hasAttachments) m.orders = sheetsToOrders(sheets);
-        for (const out of await bookFromEmail(m))
-          // "already booked" happens when two checks run at once (two screens open): still list it, once.
-          if (out.result !== 'already booked' || !recent.some((r) => r.k === key)) recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) + (out.ref ? ` (order ${out.ref})` : ''), result: out.result, booking: out.booking, k: key });
-      } catch (e) {
-        recent.unshift({ t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120), result: 'failed: ' + (e instanceof Error ? e.message : String(e)).slice(0, 160) });
-      }
+      opening = undefined;
+      return read();
+    }, w);
+    booked = true;
+    if (s.from) {
+      await save({ lastOk: now, ok: true, error: undefined, more });
+      await paperwork();
     }
-    // In place of any "skipped" line the same email got before.
-    const list = [...nestle.map((n) => ({ ...n })).reverse(), ...recent.filter((r) => !(r.k && isNestle.has(r.k) && /^skipped/.test(r.result)))];
-    const next: MailStatus = { lastTry: now, lastOk: now, ok: true, seenUpTo, recent: list.slice(0, 15), done: [...done].slice(-300) };
-    await store.setSetting(STATUS_KEY, next);
-    return next;
+    await at('saving how far it got');
+    return save({ lastOk: now, ok: true, error: undefined, more });
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => {
+    timer = setTimeout(() => {
+      over = true;
+      no(new Error(`Stopped after ${Math.round((Date.now() - began) / 1e3)} seconds, stuck at: ${step} (${Math.round((Date.now() - stepAt) / 1e3)} seconds on that).`));
+      cut.abort();
+    }, hard);
+  });
+  const going = run();
+  going.catch(() => {}); // cut off: nobody is waiting for it any more
+  try {
+    return await Promise.race([going, late]);
   } catch (e) {
-    const next: MailStatus = { ...status, lastTry: now, ok: false, error: e instanceof Error ? e.message : String(e), recent: recent.slice(0, 15), done: [...done].slice(-300) };
-    await store.setSetting(STATUS_KEY, next);
-    return next;
+    const msg = e instanceof Error ? e.message : String(e);
+    const said = over ? msg : `${msg} (while ${step})`;
+    console.error('[dock mail]', said);
+    over = true;
+    // Only the paperwork was held up: the booking emails did get read.
+    return await write(booked ? { lastOk: now, ok: true, error: undefined, warn: said } : { ok: false, error: said });
+  } finally {
+    clearTimeout(timer);
+    await store.setSetting(STEP_KEY, { s: '', t: new Date().toISOString() });
   }
 }

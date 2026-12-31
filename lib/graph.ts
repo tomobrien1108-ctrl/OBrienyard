@@ -1,5 +1,5 @@
 import 'server-only';
-import type { Outgoing } from './gmail';
+import type { Outgoing, WantPdf, Watch } from './gmail';
 import type { PdfMail } from './nestle-mail';
 
 // Reads the workbooks (and the dock bookings mailbox) through Microsoft Graph with an Entra app registration (app-only).
@@ -60,7 +60,8 @@ export async function graphGet(path: string, headers: Record<string, string> = {
 }
 
 // The emails with a PDF on them, oldest first, until `each` says stop (Nestle's paperwork; Gmail's version is in lib/gmail.ts).
-export async function graphPdfs(mailbox: string, since: string, want: (key: string) => boolean, each: (m: PdfMail) => Promise<boolean>) {
+export async function graphPdfs(mailbox: string, since: string, want: WantPdf, each: (m: PdfMail) => Promise<boolean>, w: Watch = {}) {
+  await w.at?.('listing the emails');
   const box = `users/${encodeURIComponent(mailbox)}`;
   const q = new URLSearchParams({ $filter: `receivedDateTime ge ${since}`, $orderby: 'receivedDateTime asc', $select: 'id,internetMessageId,subject,from,receivedDateTime,hasAttachments', $top: '200' });
   const r = (await graphGet(`${box}/mailFolders/inbox/messages?${q}`)) as { value?: { id: string; internetMessageId?: string; subject?: string; receivedDateTime: string; hasAttachments?: boolean; from?: { emailAddress?: { address?: string } } }[] };
@@ -68,10 +69,11 @@ export async function graphPdfs(mailbox: string, since: string, want: (key: stri
   for (const m of r.value ?? []) {
     let more = true;
     const key = m.internetMessageId || m.id;
-    if (m.hasAttachments && want(key)) {
+    if (m.hasAttachments && (await want(key, { t: m.receivedDateTime, subject: (m.subject ?? '').slice(0, 120) }))) {
+      await w.at?.(`reading the PDFs on "${(m.subject ?? '').slice(0, 60)}"`);
       const at = (await graphGet(`${box}/messages/${encodeURIComponent(m.id)}/attachments`)) as { value?: { name?: string; contentType?: string; contentBytes?: string }[] };
       const pdfs = (at.value ?? []).filter((a) => a.contentBytes && (/\.pdf$/i.test(a.name ?? '') || /pdf/i.test(a.contentType ?? ''))).map((a) => ({ name: a.name ?? '', bytes: new Uint8Array(Buffer.from(a.contentBytes!, 'base64')) }));
-      if (pdfs.length) more = await each({ key, subject: m.subject ?? '', from: m.from?.emailAddress?.address ?? '', t: m.receivedDateTime, pdfs });
+      more = await each({ key, subject: m.subject ?? '', from: m.from?.emailAddress?.address ?? '', t: m.receivedDateTime, pdfs });
     }
     upTo = m.receivedDateTime;
     if (!more) break;
