@@ -151,6 +151,8 @@ export async function POST(req: Request) {
       d.dk = old ? (old.dk ?? '') : '';
       d.status = timed ? 'Requested' : old!.status;
       if (old) d.steps = old.steps;
+      if (old?.staged) d.staged = old.staged;
+      else delete d.staged;
     }
     // Bays and the carrier/supplier lists are changed on Operators, carriers & users, which is for Super users.
     if (role === 'supervisor' && body.col === 'docks' && body.op === 'del') return refuse('Only a Super user can remove an operator.');
