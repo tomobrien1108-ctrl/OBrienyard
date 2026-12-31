@@ -182,25 +182,27 @@ const finish = (store: Store, k: string) => change(store, (s) => ({ ...s, waitin
 
 // Called on every mailbox check (lib/dock-mail.ts). `read` is only swapped in tests.
 export type PdfReader = (mailbox: string, since: string, want: (key: string) => boolean, each: (m: PdfMail) => Promise<boolean>) => Promise<{ upTo: string }>;
-export async function checkNestle(store: Store, mailbox: string, read: PdfReader = isGmail(mailbox) ? gmailPdfs : graphPdfs): Promise<NestleOut[]> {
+export async function checkNestle(store: Store, mailbox: string, read: PdfReader = isGmail(mailbox) ? gmailPdfs : graphPdfs, until = Infinity): Promise<NestleOut[]> {
   let st = (await store.getSetting<State>(KEY)) ?? {};
   if (st.seenUpTo && st.v !== RULES) await rereadNestle(store, new Date(Date.now() - AGAIN_DAYS * 864e5).toISOString());
   if (st.v !== RULES) await change(store, (s) => ({ ...s, v: RULES }));
   st = (await store.getSetting<State>(KEY)) ?? {};
   const since = st.seenUpTo ?? new Date(Date.now() - FIRST_DAYS * 864e5).toISOString();
   const done = new Set(st.done ?? []);
-  const stop = Date.now() + BUDGET_MS;
+  const stop = Math.min(until, Date.now() + BUDGET_MS);
   const out = await retry(store);
   let from = ''; // the first email to try again: the next check starts there
   const { upTo } = await read(mailbox, since, (key) => !done.has(key), async (m) => {
+    // Counted before it's read, so a PDF that takes so long it ends the whole check isn't tried for ever.
+    const n = (((await store.getSetting<State>(KEY)) ?? {}).failed?.[m.key] ?? 0) + 1;
+    await change(store, (s) => ({ ...s, failed: { ...s.failed, [m.key]: n } }));
     try {
+      if (n > TRIES) throw new Error(`given up after ${TRIES} tries`);
       out.push(...(await takeMail(store, m)));
     } catch (e) {
       console.error('[nestle email]', e);
-      const n = (((await store.getSetting<State>(KEY)) ?? {}).failed?.[m.key] ?? 0) + 1;
       if (n < TRIES) {
         from ||= m.t;
-        await change(store, (s) => ({ ...s, failed: { ...s.failed, [m.key]: n } }));
         return Date.now() < stop;
       }
       out.push({ k: m.key, t: m.t, subject: m.subject.slice(0, 120), result: 'failed: the PDF on it could not be saved. "Re-read last 3 days" tries it again.' });
