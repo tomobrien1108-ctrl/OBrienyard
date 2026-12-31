@@ -4,6 +4,7 @@ import { serverError } from '@/lib/api-error';
 import { senders } from '@/lib/carrier-mail';
 import { dayBefore, dayReport } from '@/lib/day-report';
 import { allColumns, getExports, isType, setExports, startNext, type DayCond, type ExportDef } from '@/lib/dock-exports';
+import { logAdmin } from '@/lib/dock-log';
 import { addresses } from '@/lib/dock-mail';
 import { NOTIFY_EVENTS, notifyLog, ruleMatches, sendTest } from '@/lib/dock-notify';
 import { getSession } from '@/lib/session';
@@ -16,7 +17,8 @@ export const maxDuration = 60;
 // File exports (Settings > File exports in the dock app). Super users only, read fresh so a role change applies at once.
 async function superUser() {
   const s = await getSession();
-  return !!s && !!(await getStore().getStaff(s.sub))?.is_admin;
+  const p = s ? await getStore().getStaff(s.sub) : null;
+  return p?.is_admin ? p : null;
 }
 const refuse = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const str = (v: unknown, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -40,6 +42,9 @@ function read(v: unknown): ExportDef | string {
   if (r.dom != null && !cond(r.dom, 1, 31)) return 'The day of the month is a number from 1 to 31.';
   return { id: str(r.id, 64) || crypto.randomUUID(), customer: str(r.customer), carrier: str(r.carrier), task: TASKS.includes(str(r.task)) ? str(r.task) : '', type: r.type, time: r.type === 'daily' ? time : '', to, dow: cond(r.dow, 0, 6), dom: cond(r.dom, 1, 31), columns, on: r.on !== false };
 }
+
+// For the change log.
+const inWords = (r: ExportDef) => [r.customer || 'all customers', r.carrier, r.task, `${r.type === 'daily' ? 'daily' : NOTIFY_EVENTS[r.type]}${r.time ? ` at ${r.time}` : ''}`, `to ${r.to.join(', ')}`, r.on ? '' : 'turned off'].filter(Boolean).join(', ');
 
 async function state() {
   const [exports, log, via] = await Promise.all([getExports(), notifyLog(), senders()]);
@@ -67,10 +72,14 @@ export async function GET(req: Request) {
 // { op: 'save' | 'test', export } or { op: 'del', id }
 export async function POST(req: Request) {
   try {
-    if (!(await superUser())) return refuse('Only a Super user can use file exports.', 403);
+    const p = await superUser();
+    if (!p) return refuse('Only a Super user can use file exports.', 403);
     const b = (await req.json().catch(() => null)) as { op?: unknown; export?: unknown; id?: unknown } | null;
     if (b?.op === 'del') {
-      await setExports((await getExports()).filter((r) => r.id !== b.id));
+      const list = await getExports();
+      const gone = list.find((r) => r.id === b.id);
+      await setExports(list.filter((r) => r.id !== b.id));
+      if (gone) await logAdmin(p.name, `File export deleted: ${inWords(gone)}`);
       return await state();
     }
     if (b?.op !== 'save' && b?.op !== 'test') return refuse('Bad request');
@@ -90,6 +99,8 @@ export async function POST(req: Request) {
     if (!was && list.length >= 100) return refuse("That's the most exports there can be (100). Delete one first.");
     await startNext(r, was);
     await setExports(was ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r]);
+    if (!was) await logAdmin(p.name, `File export added: ${inWords(r)}`);
+    else if (JSON.stringify(was) !== JSON.stringify(r)) await logAdmin(p.name, `File export changed: ${inWords(r)}${inWords(was) === inWords(r) ? ' (days or columns)' : `. It was: ${inWords(was)}`}`);
     return await state();
   } catch (e) {
     return serverError('dock exports', e);

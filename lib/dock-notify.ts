@@ -2,11 +2,13 @@ import 'server-only';
 import crypto from 'node:crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { senders } from './carrier-mail';
-import { bookingRows, COLS, longDay, toExcel, type Row } from './day-report';
+import { carrierEmails, RECEIPT, receiptMail, receiptSample, sameCarrier } from './carrier-receipt';
+import { bookingRows, COLS, dayBefore, longDay, toExcel, type Row } from './day-report';
 import { dockStore, type Doc } from './dock';
 import { DAILY, dailyMail, eventRules, isDailySlot, onThisDay, queueDaily, type ExportDef } from './dock-exports';
 import { supabaseServiceKey, supabaseUrl } from './env';
 import type { Outgoing } from './gmail';
+import { yardNow } from './tv';
 
 // File exports sent when something happens to a booking, and the queue every file export goes through (see lib/dock-exports.ts).
 // Every booking save goes through noteChange (see dockStore), which puts an email in the dock_notify table.
@@ -28,6 +30,7 @@ export type NotifyEvent = keyof typeof NOTIFY_EVENTS;
 export const isEvent = (e: unknown): e is NotifyEvent => typeof e === 'string' && Object.hasOwn(NOTIFY_EVENTS, e);
 
 const SETTLE_MS = 60e3;
+const SETTLE_RECEIPT_MS = 5 * 60e3; // time to fix a count or a seal number before the carrier gets it
 const MAX_TRIES = 5;
 const MAX_TRIES_DAILY = 9; // about 8 hours: nothing else will send that day's file
 const GIVE_UP_MS = 24 * 3600e3;
@@ -37,7 +40,7 @@ const STUCK_MS = 10 * 60e3;
 
 const key = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 // Blank carrier, customer or task means any. A customer's file must only ever have that customer's bookings.
-export const ruleMatches = (r: Pick<ExportDef, 'carrier' | 'customer' | 'task'>, a: Doc) => (!r.carrier || key(r.carrier) === key(a.carrier)) && (!r.customer || key(r.customer) === key(a.supplier)) && (!r.task || r.task === a.task);
+export const ruleMatches = (r: Pick<ExportDef, 'carrier' | 'carriers' | 'customer' | 'task'>, a: Doc) => (!r.carriers || (a.task !== 'Task' && r.carriers.some((c) => sameCarrier(c, a.carrier)))) && (!r.carrier || key(r.carrier) === key(a.carrier)) && (!r.customer || key(r.customer) === key(a.supplier)) && (!r.task || r.task === a.task);
 
 const OFF = ['Cancelled', 'No-show'];
 const live = (a: Doc) => a.status !== 'Requested' && !OFF.includes(String(a.status));
@@ -63,6 +66,8 @@ const WORK_EVENTS: NotifyEvent[] = ['arrived', 'started', 'finished'];
 
 export function eventsFor(r: ExportDef, prev: Doc | null, next: Doc): { event: NotifyEvent; key: string }[] {
   if (!r.on || !isEvent(r.type) || !ruleMatches(r, next)) return [];
+  // The office tidying up old bookings mustn't send carriers receipts for them.
+  if (r.id === RECEIPT && String(next.date ?? '') < dayBefore(dayBefore(yardNow().date))) return [];
   const fitted = !!prev && ruleMatches(r, prev);
   const out: { event: NotifyEvent; key: string }[] = [];
   for (const event of [r.type]) {
@@ -106,7 +111,9 @@ type Outbox = {
   // Takes the emails that are due. Two servers asking at once never get the same one.
   claim(): Promise<NotifyRow[]>;
   mark(ids: string[], patch: Partial<NotifyRow>): Promise<void>;
-  latest(n: number): Promise<NotifyRow[]>;
+  // The log: the carrier receipts, or everything else.
+  latest(n: number, receipts: boolean): Promise<NotifyRow[]>;
+  get(id: string): Promise<NotifyRow | null>;
 };
 
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
@@ -121,9 +128,12 @@ class SupabaseOutbox implements Outbox {
     if (error) throw new Error(error.message);
   }
   async claim() {
-    // One left at 'sending' means the server stopped part way: try it again.
-    const stuck = await this.t().update({ status: 'pending' }).eq('status', 'sending').lt('next_at', iso(Date.now() - STUCK_MS));
+    // One left at 'sending' means the server stopped part way: try it again. A receipt may have reached the carrier, so it isn't.
+    const old = iso(Date.now() - STUCK_MS);
+    const stuck = await this.t().update({ status: 'pending' }).eq('status', 'sending').neq('rule_id', RECEIPT).lt('next_at', old);
     if (stuck.error) throw new Error(stuck.error.message);
+    const unsure = await this.t().update({ status: 'failed', error: MAYBE_SENT }).eq('status', 'sending').eq('rule_id', RECEIPT).lt('next_at', old);
+    if (unsure.error) throw new Error(unsure.error.message);
     const { data, error } = await this.t().update({ status: 'sending', next_at: iso() }).eq('status', 'pending').lte('next_at', iso()).select();
     if (error) throw new Error(error.message);
     return (data ?? []) as NotifyRow[];
@@ -132,10 +142,16 @@ class SupabaseOutbox implements Outbox {
     const { error } = await this.t().update(patch).in('id', ids);
     if (error) throw new Error(error.message);
   }
-  async latest(n: number) {
-    const { data, error } = await this.t().select('*').order('created_at', { ascending: false }).limit(n);
+  async latest(n: number, receipts: boolean) {
+    const q = this.t().select('*');
+    const { data, error } = await (receipts ? q.eq('rule_id', RECEIPT) : q.neq('rule_id', RECEIPT)).order('created_at', { ascending: false }).limit(n);
     if (error) throw new Error(error.message);
     return (data ?? []) as NotifyRow[];
+  }
+  async get(id: string) {
+    const { data, error } = await this.t().select('*').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data as NotifyRow | null;
   }
 }
 
@@ -153,8 +169,11 @@ class MemoryOutbox implements Outbox {
   async mark(ids: string[], patch: Partial<NotifyRow>) {
     this.rows.filter((r) => ids.includes(r.id)).forEach((r) => Object.assign(r, patch));
   }
-  async latest(n: number) {
-    return [...this.rows].reverse().slice(0, n);
+  async latest(n: number, receipts: boolean) {
+    return [...this.rows].reverse().filter((r) => (r.rule_id === RECEIPT) === receipts).slice(0, n);
+  }
+  async get(id: string) {
+    return this.rows.find((r) => r.id === id) ?? null;
   }
 }
 
@@ -166,7 +185,7 @@ function outbox(): Outbox {
   g.__dockOutbox = url && k ? new SupabaseOutbox(createClient(url, k, { auth: { persistSession: false } })) : new MemoryOutbox();
   return g.__dockOutbox;
 }
-export const notifyLog = (n = 50) => outbox().latest(n);
+export const notifyLog = (receipts = false, n = 50) => outbox().latest(n, receipts);
 export const queue = (rows: NotifyRow[]) => outbox().add(rows);
 
 export const newRow = (r: ExportDef, x: Pick<NotifyRow, 'appt_id' | 'event' | 'dedupe' | 'no'>, wait = 0): NotifyRow => ({ id: crypto.randomUUID(), rule_id: r.id, ...x, status: 'pending', sent_to: r.to.join(', '), error: null, tries: 0, next_at: iso(Date.now() + wait), created_at: iso(), sent_at: null });
@@ -174,7 +193,7 @@ export const newRow = (r: ExportDef, x: Pick<NotifyRow, 'appt_id' | 'event' | 'd
 // A booking was saved: queue an email for every rule it sets off.
 export async function noteChange(rules: ExportDef[], prev: Doc | null, next: Doc) {
   const rows = rules.filter((r) => onThisDay(r)).flatMap((r) =>
-    eventsFor(r, prev, next).map((e) => newRow(r, { appt_id: next.id, event: e.event, dedupe: e.key, no: Number(next.no) || null }, SETTLE_MS)),
+    eventsFor(r, prev, next).map((e) => newRow(r, { appt_id: next.id, event: e.event, dedupe: e.key, no: Number(next.no) || null }, r.id === RECEIPT ? SETTLE_RECEIPT_MS : SETTLE_MS)),
   );
   if (rows.length) await outbox().add(rows);
 }
@@ -215,12 +234,18 @@ async function compose(r: ExportDef, event: NotifyEvent, list: Doc[], docks: Doc
 }
 
 // The dock app's Microsoft 365 mailbox if it can send, otherwise its Gmail account.
-async function send(m: Outgoing) {
+// once: stop if a send may have gone through, rather than risk the same email twice.
+const MAYBE_SENT = "It may have been sent: the mail server didn't confirm. Check the mailbox's Sent folder before sending it again.";
+class MaybeSent extends Error {}
+// It definitely didn't go: turned down, or never connected.
+const refused = (e: unknown) => e instanceof Error && /^Gmail said no|^Microsoft sign-in failed|^Microsoft 365 couldn't send it|over 3 MB|ENOTFOUND|EAI_AGAIN|ECONNREFUSED/.test(e.message);
+async function send(m: Outgoing, once = false) {
   let error: unknown = new Error("Emailing isn't set up yet. Check the mailbox under Warehouse booking emails.");
   for (const s of await senders()) {
     try {
       return await s.send(m);
     } catch (e) {
+      if (once && !refused(e)) throw new MaybeSent(`${MAYBE_SENT}${e instanceof Error ? ` (${e.message.slice(0, 80)})` : ''}`);
       error = e;
     }
   }
@@ -241,7 +266,7 @@ export async function sendDue(force = false) {
   const [rules, docks] = await Promise.all([eventRules(), allDocks()]);
   const groups = new Map<string, NotifyRow[]>();
   for (const r of due) {
-    const k = [r.rule_id, r.event, r.event === DAILY ? r.dedupe : ''].join('|');
+    const k = [r.rule_id, r.event, r.event === DAILY ? r.dedupe : r.rule_id === RECEIPT ? r.appt_id : ''].join('|');
     groups.set(k, [...(groups.get(k) ?? []), r]);
   }
   let sent = 0;
@@ -256,8 +281,11 @@ export async function sendDue(force = false) {
     // Send each booking once, as it is now.
     const go: NotifyRow[] = [];
     const list: Doc[] = [];
+    const receipt = rule.id === RECEIPT;
+    let to: string[] = [];
     try {
       let mail: Omit<Outgoing, 'to'>;
+      to = rule.to;
       if (isDailySlot(rows[0].dedupe) && event === DAILY) {
         go.push(...rows);
         mail = await dailyMail(rule, rows[0].dedupe);
@@ -277,23 +305,53 @@ export async function sendDue(force = false) {
         }
         if (!go.length) continue;
         list.sort((x, y) => `${x.date} ${x.start}`.localeCompare(`${y.date} ${y.start}`));
-        mail = await compose(rule, ev, list, docks);
+        if (receipt) {
+          to = await carrierEmails(list[0].carrier);
+          if (!to.length) {
+            await skip(go.map((r) => r.id), `No email address for ${list[0].carrier}. Add one under Carriers & customers.`);
+            continue;
+          }
+          mail = await receiptMail(list[0], docks);
+        } else mail = await compose(rule, ev, list, docks);
       }
-      await send({ to: rule.to, ...mail });
+      await send({ to, ...mail }, receipt);
     } catch (e) {
       const error = (e instanceof Error ? e.message : String(e)).slice(0, 200);
       console.error('[dock export]', error);
       // Wait longer each time: 2, 4, 8, 16 minutes…
       for (const r of go.length ? go : rows) {
         const tries = r.tries + 1;
-        await box.mark([r.id], { status: tries >= (event === DAILY ? MAX_TRIES_DAILY : MAX_TRIES) ? 'failed' : 'pending', tries, error, next_at: iso(Date.now() + 2 ** tries * 60e3) });
+        await box.mark([r.id], { status: e instanceof MaybeSent || tries >= (event === DAILY ? MAX_TRIES_DAILY : MAX_TRIES) ? 'failed' : 'pending', tries, error, next_at: iso(Date.now() + 2 ** tries * 60e3) });
       }
       continue;
     }
-    await box.mark(go.map((r) => r.id), { status: 'sent', sent_at: iso(), sent_to: rule.to.join(', '), error: null });
+    await box.mark(go.map((r) => r.id), { status: 'sent', sent_at: iso(), sent_to: to.join(', '), error: null });
+    if (receipt) await noteSent(list[0].id, to).catch((e) => console.error('[carrier receipt] history', e));
     sent += go.length;
   }
   return sent;
+}
+
+// The booking's history says the carrier was sent the receipt.
+async function noteSent(id: string, to: string[]) {
+  const cur = await dockStore().get('appts', id); // read again: sending takes a few seconds
+  if (cur) await dockStore().put('appts', id, { ...cur, history: [...((cur.history as unknown[]) ?? []), { t: Date.now(), what: `Receipt emailed to the carrier (${to.join(', ')})`, by: 'Automatic' }] });
+}
+
+// Someone checked, and wants a receipt that failed (or had no address) sent after all.
+export async function resendReceipt(id: string) {
+  const r = await outbox().get(id);
+  if (r?.rule_id !== RECEIPT || !['failed', 'skipped'].includes(r.status)) return false;
+  await outbox().mark([id], { status: 'pending', tries: 0, error: null, next_at: iso(), created_at: iso() });
+  return true;
+}
+
+// A sample receipt, sent only to the address given, never to the carrier.
+export async function testReceipt(carrier: string, to: string[]) {
+  const { booking, docks, real } = await receiptSample(carrier);
+  const mail = await receiptMail(booking, docks);
+  const line = real ? `This is a test, using booking ${booking.no}. It was not sent to ${carrier}.` : `This is a test with made-up details. It was not sent to ${carrier}.`;
+  await send({ ...mail, to, subject: 'TEST: ' + mail.subject, text: line + '\n\n' + mail.text, html: `<p style="font-family:Arial,sans-serif;font-size:14px"><b>${line.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</b></p>` + mail.html }, true);
 }
 
 // A sample of what an export sends: the latest daily file, or the newest booking that fits it.
